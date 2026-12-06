@@ -119,7 +119,7 @@ impl<const N: usize> System<N> {
         &self,
         tasks: &'static [TaskConfig; N],
         regions: &'static [Region],
-        channels: &[Channel],
+        channels: &'static [Channel],
     ) {
         // SAFETY: the caller guarantees that nothing else refers to the
         // kernel or to the protection table yet.

@@ -3,8 +3,9 @@
 //! This is the architecture-independent part of the shell. On every trap it
 //! keeps the registers of the interrupted task, asks the board for the
 //! time, hands the event to the verified core (`dertos-core`), and carries
-//! out the decision: program the timer and hand back the registers of the
-//! task to resume. It makes no decisions of its own.
+//! out the decision: hand a message from the registers of one task to those
+//! of another, program the timer, and hand back the registers of the task
+//! to resume. It makes no decisions of its own.
 //!
 //! Before it uses its own state, it checks that the state is one that the
 //! core can have left (ADR 0010). The state is therefore kept as plain
@@ -23,7 +24,7 @@ use core::ops::Range;
 pub use dertos_core::config;
 
 use dertos_core::config::{Access, Channel, Owner, Region, TaskConfig, stack_holds, validate};
-use dertos_core::kernel::{Event, consistent, step, syscall};
+use dertos_core::kernel::{Decision, Event, SYS_SEND, consistent, step, syscall};
 use dertos_core::task::{Stored, restore, store};
 pub use dertos_core::task::{Task, TaskState};
 
@@ -40,10 +41,29 @@ pub enum Trap {
 
 /// The registers of an interrupted task, as an architecture saves them in
 /// kernel memory.
+///
+/// Six of them carry a system call and what comes back from it: its number
+/// (see [`dertos_core::kernel`]), the task that it names, and four words of
+/// message. "Sleep until" takes its time from the first two words of the
+/// message, low half first. A task that continues after a message was handed
+/// to it finds [`OK`], the task that the message is from, and the message. A
+/// call that hands nothing to its caller leaves the six words as they were,
+/// so the first of them is then not [`OK`].
 pub trait Registers: Copy {
-    /// The number and the argument of the system call that the task makes.
-    fn syscall(&self) -> (u32, u64);
+    /// The six words.
+    fn words(&self) -> [u32; 6];
+    /// Replaces the six words.
+    fn set_words(&mut self, words: [u32; 6]);
 }
+
+/// What a task finds in the first of the six words of [`Registers`] when a
+/// message was handed to it: the message that it waited for, or the answer
+/// to the one that it sent.
+pub const OK: u32 = 0;
+
+// A task that sent a message and got no answer finds the number of its call
+// there instead.
+const _: () = assert!(SYS_SEND != OK);
 
 /// The regions of task `tid`: the memory it may use, and how.
 // IMPLEMENTS: REQ-MPU-005
@@ -104,6 +124,7 @@ pub struct Kernel<'a, B: Board, C: Registers, const N: usize> {
     board: B,
     config: &'a [TaskConfig; N],
     regions: &'a [Region],
+    channels: &'a [Channel],
     /// The state of each task, in the form that can be examined.
     states: [Stored; N],
     contexts: [C; N],
@@ -127,7 +148,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
         mut board: B,
         config: &'a [TaskConfig; N],
         regions: &'a [Region],
-        channels: &[Channel],
+        channels: &'a [Channel],
         mut start: impl FnMut(usize, Region) -> Option<C>,
     ) -> Self {
         if !validate(config, regions, channels) {
@@ -144,6 +165,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
             board,
             config,
             regions,
+            channels,
             // Every task is due at time zero and none runs: a state that
             // the check at the first entry accepts, and that the first
             // entry turns into every task being runnable.
@@ -170,7 +192,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
             }
         }
         let current = (self.current != IDLE).then_some(self.current);
-        if !consistent(&tasks, current, self.last) {
+        if !consistent(&tasks, self.channels, current, self.last) {
             self.board.halt(Halt::StateCorrupt);
         }
         (tasks, current)
@@ -190,6 +212,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     // IMPLEMENTS: REQ-CTX-001
     // IMPLEMENTS: REQ-CTX-002
     // IMPLEMENTS: REQ-KRN-003
+    // IMPLEMENTS: REQ-IPC-005
     pub fn enter(&mut self, trap: Trap, context: &mut C, stack: Range<u64>) -> Option<usize> {
         let now = self.board.now();
         let (mut tasks, current) = self.resume();
@@ -203,18 +226,21 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
                 Event::Fault { tid }
             }
             (Some(tid), Trap::Syscall) => {
-                let (number, argument) = context.syscall();
-                syscall(tid, number, argument)
+                let [number, partner, low, high, ..] = context.words();
+                // A number too large for an index names no task.
+                let partner = usize::try_from(partner).unwrap_or(usize::MAX);
+                syscall(tid, number, partner, u64::from(high) << 32 | u64::from(low))
             }
             (Some(tid), Trap::Fault) => Event::Fault { tid },
             (None, Trap::Fault) => self.board.halt(Halt::KernelFault),
             (_, Trap::Timer) | (None, Trap::Syscall) => Event::Timer,
         };
 
-        let decision = step(&mut tasks, event, now);
+        let decision = step(&mut tasks, self.channels, event, now);
         self.states = tasks.map(|task| store(task.state));
         self.last = now;
         self.current = decision.run.unwrap_or(IDLE);
+        self.deliver(&decision);
 
         if decision.run.is_none() && decision.wake_at.is_none() {
             self.board.halt(Halt::NothingToRun);
@@ -226,6 +252,24 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
         let next = decision.run.and_then(|tid| self.contexts.get(tid))?;
         *context = *next;
         decision.run
+    }
+
+    // IMPLEMENTS: REQ-IPC-005
+    /// Hands the message of a decision over: the four words of it go from
+    /// the registers of the one task to those of the other, which also
+    /// finds there that a message has come, and from whom.
+    fn deliver(&mut self, decision: &Decision) {
+        let Some((from, to)) = decision.deliver else {
+            return;
+        };
+        let (Some(sender), Ok(name)) = (self.contexts.get(from), u32::try_from(from)) else {
+            return;
+        };
+        let [_, _, message @ ..] = sender.words();
+        if let Some(receiver) = self.contexts.get_mut(to) {
+            let [first, second, third, fourth] = message;
+            receiver.set_words([OK, name, first, second, third, fourth]);
+        }
     }
 }
 
@@ -239,7 +283,7 @@ mod tests {
 
     use super::*;
     use dertos_core::config::Access;
-    use dertos_core::kernel::SYS_SLEEP_UNTIL;
+    use dertos_core::kernel::{SYS_RECEIVE, SYS_REPLY, SYS_SLEEP_UNTIL};
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::string::String;
     use std::vec::Vec;
@@ -294,20 +338,36 @@ mod tests {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     struct Context {
         stack_pointer: u64,
-        call: (u32, u64),
+        words: [u32; 6],
     }
 
     impl Registers for Context {
-        fn syscall(&self) -> (u32, u64) {
-            self.call
+        fn words(&self) -> [u32; 6] {
+            self.words
+        }
+        fn set_words(&mut self, words: [u32; 6]) {
+            self.words = words;
         }
     }
 
     const fn at(stack_pointer: u64) -> Context {
         Context {
             stack_pointer,
-            call: (0, 0),
+            words: [0; 6],
         }
+    }
+
+    /// The words of the call "sleep until `wake_at`": the time is in the
+    /// first two words of the message, low half first.
+    const fn sleep_until(wake_at: u64) -> [u32; 6] {
+        [
+            SYS_SLEEP_UNTIL,
+            0,
+            wake_at as u32,
+            (wake_at >> 32) as u32,
+            0,
+            0,
+        ]
     }
 
     type TestKernel<'a> = Kernel<'a, &'a mut TestBoard, Context, 2>;
@@ -333,7 +393,7 @@ mod tests {
     fn sleep(kernel: &mut TestKernel, stack_pointer: u64, wake_at: u64) -> Option<u64> {
         let context = Context {
             stack_pointer,
-            call: (SYS_SLEEP_UNTIL, wake_at),
+            words: sleep_until(wake_at),
         };
         enter(kernel, Trap::Syscall, context)
     }
@@ -371,7 +431,7 @@ mod tests {
 
         let interrupted = Context {
             stack_pointer: 0x1F0,
-            call: (SYS_SLEEP_UNTIL, 50),
+            words: sleep_until(50),
         };
         let mut context = interrupted;
         let resumes = kernel.enter(Trap::Syscall, &mut context, 0x1F0..0x1F8);
@@ -414,10 +474,150 @@ mod tests {
         enter(&mut kernel, Trap::Timer, at(0));
         let unknown = Context {
             stack_pointer: 0x1F0,
-            call: (99, 0),
+            words: [99, 0, 0, 0, 0, 0],
         };
         assert_eq!(enter(&mut kernel, Trap::Syscall, unknown), Some(0x300));
         assert_eq!(sleep(&mut kernel, 0x2E0, 80), None);
+    }
+
+    // TESTS: REQ-SHL-001
+    #[test]
+    fn the_time_of_a_call_is_two_words_low_half_first() {
+        let mut board = TestBoard::default();
+        let mut kernel = boot(&mut board);
+        enter(&mut kernel, Trap::Timer, at(0));
+        sleep(&mut kernel, 0x1F0, 0x0000_0002_0000_0001);
+        assert_eq!(sleep(&mut kernel, 0x2E0, u64::MAX), None);
+        assert_eq!(kernel.board.alarm, Some(0x0000_0002_0000_0001));
+    }
+
+    /// Task 1 may send to task 0, which is the more urgent.
+    const CHANNELS: [Channel; 1] = [Channel { from: 1, to: 0 }];
+
+    /// A kernel with that channel, in which task 0 runs first.
+    fn messages(board: &mut TestBoard) -> TestKernel<'_> {
+        let mut kernel: TestKernel =
+            Kernel::boot(board, &TASKS, &REGIONS, &CHANNELS, |_, stack| {
+                Some(at(u64::from(stack.base)))
+            });
+        enter(&mut kernel, Trap::Timer, at(0));
+        kernel
+    }
+
+    /// The registers of task 0 when it traps with these words of a call.
+    fn server(words: [u32; 6]) -> Context {
+        Context {
+            stack_pointer: 0x100,
+            words,
+        }
+    }
+
+    /// The registers of task 1 when it traps with these words of a call.
+    fn client(words: [u32; 6]) -> Context {
+        Context {
+            stack_pointer: 0x200,
+            words,
+        }
+    }
+
+    /// Enters the kernel with a system call. Returns the task that resumes
+    /// and its registers.
+    fn call(kernel: &mut TestKernel, context: Context) -> (Option<usize>, Context) {
+        let mut context = context;
+        let stack = context.stack_pointer..context.stack_pointer + 8;
+        (kernel.enter(Trap::Syscall, &mut context, stack), context)
+    }
+
+    // TESTS: REQ-IPC-005
+    // TESTS: REQ-IPC-001
+    // TESTS: REQ-IPC-002
+    #[test]
+    fn a_message_and_its_answer_travel_between_the_registers_that_the_kernel_keeps() {
+        let mut board = TestBoard::default();
+        let mut kernel = messages(&mut board);
+        let receive = server([SYS_RECEIVE, 9, 9, 9, 9, 9]);
+
+        // The server waits for a message; the client runs and sends one.
+        assert_eq!(call(&mut kernel, receive).0, Some(1));
+        let request = client([SYS_SEND, 0, 11, 22, 33, 44]);
+        // The server continues: a message has come, from task 1, and this
+        // is it. Its stack pointer is its own.
+        let (resumes, context) = call(&mut kernel, request);
+        assert_eq!(
+            (resumes, context),
+            (Some(0), server([OK, 1, 11, 22, 33, 44]))
+        );
+
+        // It answers and keeps running, with its registers as they were.
+        let answer = server([SYS_REPLY, 1, 55, 66, 77, 88]);
+        assert_eq!(call(&mut kernel, answer), (Some(0), answer));
+        // When it waits again, the client continues with the answer.
+        let (resumes, context) = call(&mut kernel, receive);
+        assert_eq!(
+            (resumes, context),
+            (Some(1), client([OK, 0, 55, 66, 77, 88]))
+        );
+    }
+
+    // TESTS: REQ-IPC-005
+    // TESTS: REQ-IPC-001
+    #[test]
+    fn a_message_waits_in_the_registers_of_its_sender_until_it_is_taken() {
+        let mut board = TestBoard::default();
+        let mut kernel = messages(&mut board);
+        let asleep = Context {
+            words: sleep_until(50),
+            ..server([0; 6])
+        };
+        assert_eq!(call(&mut kernel, asleep).0, Some(1));
+        // The receiver sleeps: the sender waits, and nothing runs.
+        let request = client([SYS_SEND, 0, 11, 22, 33, 44]);
+        assert_eq!(call(&mut kernel, request).0, None);
+
+        kernel.board.now = 50;
+        assert_eq!(enter(&mut kernel, Trap::Timer, at(0)), Some(0x100));
+        let (resumes, context) = call(&mut kernel, server([SYS_RECEIVE, 0, 0, 0, 0, 0]));
+        assert_eq!(
+            (resumes, context),
+            (Some(0), server([OK, 1, 11, 22, 33, 44]))
+        );
+    }
+
+    // TESTS: REQ-IPC-005
+    // TESTS: REQ-IPC-003
+    #[test]
+    fn a_task_whose_message_failed_finds_its_registers_as_they_were() {
+        let mut board = TestBoard::default();
+        let mut kernel = messages(&mut board);
+        // The receiver faults, before the message and after it.
+        assert_eq!(enter(&mut kernel, Trap::Fault, at(0x100)), Some(0x200));
+        let request = client([SYS_SEND, 0, 11, 22, 33, 44]);
+        assert_eq!(call(&mut kernel, request), (Some(1), request));
+        assert_ne!(request.words[0], OK);
+
+        let mut board = TestBoard::default();
+        let mut kernel = messages(&mut board);
+        call(&mut kernel, server([SYS_RECEIVE, 0, 0, 0, 0, 0]));
+        call(&mut kernel, request);
+        let (resumes, context) = call(&mut kernel, server([99, 0, 0, 0, 0, 0]));
+        assert_eq!(
+            (resumes, context),
+            (Some(1), client([SYS_SEND, 0, 11, 22, 33, 44]))
+        );
+    }
+
+    // TESTS: REQ-IPC-001
+    #[test]
+    fn a_task_that_sends_where_it_has_no_channel_is_stopped() {
+        // To the less urgent task, and to numbers that name no task.
+        for to in [1, 2, u32::MAX] {
+            let mut board = TestBoard::default();
+            let mut kernel = messages(&mut board);
+            let (resumes, _) = call(&mut kernel, server([SYS_SEND, to, 0, 0, 0, 0]));
+            assert_eq!(resumes, Some(1));
+            assert_eq!(sleep(&mut kernel, 0x200, 80), None);
+            assert_eq!(kernel.board.alarm, Some(80));
+        }
     }
 
     // TESTS: REQ-CTX-002
@@ -657,5 +857,16 @@ mod tests {
         assert!(!notices(false, |kernel| kernel.last = 50));
         // A task that does not sleep has a time.
         assert!(notices(false, |kernel| kernel.states[1].time = 1));
+    }
+
+    // TESTS: REQ-KRN-003
+    // TESTS: REQ-IPC-004
+    #[test]
+    fn a_task_that_waits_as_the_kernel_would_not_have_let_it_halts_the_system() {
+        // A task that waits for no task names one.
+        assert!(notices(false, |kernel| kernel.states[1].partner = 1));
+        // A task waits for a task that it has no channel to.
+        let waits = store(TaskState::Sending(1));
+        assert!(notices(true, |kernel| kernel.states[0] = waits));
     }
 }

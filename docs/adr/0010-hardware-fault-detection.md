@@ -54,13 +54,16 @@ or the clock on purpose.
   safe to examine. A value that Rust could not represent is recognised as
   raw data before it is used as a task state.
 - What the check of Phase 2 covers (REQ-KRN-003). The state of each task
-  is kept as a code and a time; the three codes differ in four bits, so up
-  to three changed bits in a code are always noticed. The task that runs
-  must be the one that the scheduler selects from the table, so any change
-  to it is noticed, and so is a change of state that alters the choice. No
-  task may sleep until a time before the last entry. The proofs show that
-  every entry leaves such a state and that the check accepts exactly such
-  states, so it raises no false alarm.
+  is kept as a code, a time and the number of a task; the six codes
+  differ in four bits, so up to three changed bits in a code are always
+  noticed, and a time or a task where the state has none is noticed too.
+  The task that runs must be the one that the scheduler selects from the
+  table, so any change to it is noticed, and so is a change of state that
+  alters the choice. No task may sleep until a time before the last entry,
+  and since Phase 3 every task that waits for another must have a channel
+  to it (ADR 0015). The proofs show that every entry leaves such a state
+  and that the check accepts exactly such states, so it raises no false
+  alarm.
 - What it does not cover: a wake-up time that changes to another time that
   is not in the past, a code that changes in four or more bits into
   another code without altering the scheduler's choice, and the saved

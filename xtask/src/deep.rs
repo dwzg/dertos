@@ -258,6 +258,42 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
     ),
     (
         Fault {
+            about: "A message that failed is taken for answered",
+            file: USER,
+            original: "(status == OK).then_some(answer)",
+            seeded: "Some(answer)",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "A task takes every message to be from the first task",
+            file: USER,
+            original: "    (from, message)\n",
+            seeded: "    (from.saturating_sub(from), message)\n",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "Cortex-M: the last word of a message is not read back",
+            file: USER,
+            original: r#"inout("r11") fourth"#,
+            seeded: r#"in("r11") fourth, lateout("r11") _"#,
+        },
+        "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "RISC-V: the last word of a message is not read back",
+            file: USER,
+            original: r#"inout("a5") fourth"#,
+            seeded: r#"in("a5") fourth, lateout("a5") _"#,
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
             about: "RISC-V: the alarm is set two milliseconds late",
             file: RISCV_CLOCK,
             original: "let wake_at = wake_at.unwrap_or(u64::MAX);",

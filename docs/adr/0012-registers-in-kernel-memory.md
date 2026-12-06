@@ -51,8 +51,8 @@ every save, or do not save through it at all.
    compiler lets a function pass values in them, and the handler saves
    them in kernel memory. *Added with Phase 3; before that the kernel read
    r0 to r2 from the frame, after the check of item 3.* What the kernel
-   will hand back to a task, such as a message, it can then write into its
-   own memory as well.
+   hands back to a task, a message (ADR 0015), it writes into the same
+   registers in its own memory.
 
 ## Consequences
 

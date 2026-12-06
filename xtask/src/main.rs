@@ -126,7 +126,7 @@ const BOARD_CRATE: &str = "dertos-board-qemu";
 const TASKS_CRATE: &str = "dertos-qemu-tasks";
 const DEVICE_CRATES: &[&str] = &["-p", BOARD_CRATE, "-p", TASKS_CRATE];
 const SYSTEMS_DIR: &str = "boards/qemu/systems";
-const SCENARIOS: &[&str] = &["schedule", "faults", "isolation", "selftest"];
+const SCENARIOS: &[&str] = &["schedule", "faults", "isolation", "ipc", "selftest"];
 const EXPECTED_DIR: &str = "boards/qemu/expected";
 
 /// How long a scenario may run before it counts as hung. It takes a second

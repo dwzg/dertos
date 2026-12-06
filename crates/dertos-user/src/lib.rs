@@ -32,7 +32,15 @@
 use core::arch::asm;
 use core::panic::PanicInfo;
 
-use dertos_core::kernel::SYS_SLEEP_UNTIL;
+use dertos_core::kernel::{SYS_RECEIVE, SYS_REPLY, SYS_SEND, SYS_SLEEP_UNTIL};
+
+/// What a task sends to another, and what it gets as an answer: four words,
+/// which travel in registers. What they mean is for the two tasks to agree.
+pub type Message = [u32; 4];
+
+/// What the kernel leaves in the first word of a call when it has handed a
+/// message to the caller (`dertos_kernel::OK`).
+const OK: u32 = 0;
 
 /// Declares the function that the task runs: one that takes nothing and
 /// never returns.
@@ -52,34 +60,77 @@ macro_rules! task {
 /// Sleeps until kernel time reaches `wake_at` ticks. Returns at once if that
 /// time has already passed.
 pub fn sleep_until(wake_at: u64) {
-    syscall(SYS_SLEEP_UNTIL, wake_at);
+    syscall(
+        SYS_SLEEP_UNTIL,
+        0,
+        [wake_at as u32, (wake_at >> 32) as u32, 0, 0],
+    );
+}
+
+/// Sends `message` to task `to` and waits for its answer.
+///
+/// Returns `None` if there is no answer and never will be: the task has
+/// faulted, before it took the message or before it answered. A task that
+/// sends to a task that its system does not let it send to is stopped.
+// IMPLEMENTS: REQ-IPC-005
+pub fn send(to: usize, message: Message) -> Option<Message> {
+    let (status, _, answer) = syscall(SYS_SEND, to, message);
+    (status == OK).then_some(answer)
+}
+
+/// Waits for a message. Returns the task that sent it, and the message.
+/// That task waits until it is answered with [`reply`].
+// IMPLEMENTS: REQ-IPC-005
+pub fn receive() -> (usize, Message) {
+    let (_, from, message) = syscall(SYS_RECEIVE, 0, [0; 4]);
+    (from, message)
+}
+
+/// Answers the message of task `to`, which continues with `message`. A task
+/// that answers a task that does not wait for its answer is stopped.
+// IMPLEMENTS: REQ-IPC-005
+pub fn reply(to: usize, message: Message) {
+    syscall(SYS_REPLY, to, message);
 }
 
 /// Stops the calling task for good, by making a system call that does not
 /// exist: the kernel stops the task as faulted.
 pub fn stop() -> ! {
     loop {
-        syscall(u32::MAX, 0);
+        syscall(u32::MAX, 0, [0; 4]);
     }
 }
 
-/// Makes system call `number` with `argument`.
+/// Makes system call `number`, which names task `partner` and carries
+/// `message`. Returns the same three as the kernel has left them.
 ///
 /// This is safe to call with any values: the kernel validates everything,
 /// and an unknown number stops the calling task as faulted.
-pub fn syscall(number: u32, argument: u64) {
-    let (low, high) = (argument as u32, (argument >> 32) as u32);
-    // SAFETY: the instruction traps into the kernel, which reads the number
-    // and the two halves of the argument from three registers and restores
-    // every register before the task continues. On Cortex-M these are
-    // registers that the kernel saves in its own memory, so that it need
-    // not read the task's stack.
+pub fn syscall(number: u32, partner: usize, message: Message) -> (u32, usize, Message) {
+    let (mut number, mut partner) = (number, partner);
+    let [mut first, mut second, mut third, mut fourth] = message;
+    // SAFETY: the instruction traps into the kernel, which reads six
+    // registers, writes to none but these six, and restores every other
+    // register before the task continues. On Cortex-M these are registers
+    // that the kernel saves in its own memory, so that it need not read the
+    // task's stack.
     unsafe {
         #[cfg(target_arch = "arm")]
-        asm!("svc 0", in("r4") number, in("r5") low, in("r8") high, options(nostack));
+        asm!(
+            "svc 0",
+            inout("r4") number, inout("r5") partner,
+            inout("r8") first, inout("r9") second, inout("r10") third, inout("r11") fourth,
+            options(nostack),
+        );
         #[cfg(target_arch = "riscv32")]
-        asm!("ecall", in("a0") number, in("a1") low, in("a2") high, options(nostack));
+        asm!(
+            "ecall",
+            inout("a0") number, inout("a1") partner,
+            inout("a2") first, inout("a3") second, inout("a4") third, inout("a5") fourth,
+            options(nostack),
+        );
     }
+    (number, partner, [first, second, third, fourth])
 }
 
 /// A task that panics stops, and no other task is affected.

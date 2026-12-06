@@ -107,20 +107,25 @@ title = "Every kernel entry applies the event, wakes due sleepers and decides"
 text = """
 When the kernel handles an event at time `now`, the task named by a sleep \
 request becomes a sleeper with the requested wake-up time, the task named by \
-a fault becomes faulted, and a timer event changes no task. Then every \
-sleeper due at `now` is woken. The decision returned names the task selected \
-by the scheduler and the next wake-up time, both for the resulting task \
-table. Only a runnable task can cause an event: an event that names a task \
-that is not runnable, or a task outside the table, changes no task."""
+a fault becomes faulted, a timer event changes no task, and a message that \
+is sent, asked for or answered changes the tasks as REQ-IPC-001 to \
+REQ-IPC-003 say. Then every sleeper due at `now` is woken. The decision \
+returned names the task selected by the scheduler and the next wake-up time, \
+both for the resulting task table, and the message that is handed over, if \
+one is. Only a runnable task can cause an event: an event that names a task \
+that is not runnable, or a task outside the table, changes no task and \
+hands no message over."""
 verification = ["proof", "test"]
 
 [[requirement]]
 id = "REQ-KRN-003"
 title = "The kernel halts if its state is not one that it can have left"
 text = """
-Every kernel entry leaves a state in which the task that runs is the one \
-that the scheduler selects, and no task sleeps until a time before that \
-entry. The state of each task is kept as a code and a time; the codes \
+The kernel starts in a state, and every kernel entry that finds such a \
+state leaves one, in which the task that runs is the one that the scheduler \
+selects, no task sleeps until a time before that entry, and every task that \
+waits for another task has a channel to it. The state \
+of each task is kept as a code, a time and the number of a task; the codes \
 differ from each other in four bits. At the next entry, before the state is \
 used, the kernel checks all of this: if what is kept is the form of no \
 state, or the state is not one that an entry can have left, the system \
@@ -133,9 +138,76 @@ id = "REQ-SYS-001"
 title = "System calls are decoded exactly; unknown calls are faults"
 text = """
 A system call with the sleep-until number becomes a sleep request for the \
-calling task with the given wake-up time. Any other system call number \
-becomes a fault of the calling task."""
+calling task with the given wake-up time. One with the number for sending \
+or for answering becomes that request of the calling task, to the task that \
+the call names; one with the number for receiving becomes that request of \
+the calling task. Any other system call number becomes a fault of the \
+calling task."""
 verification = ["proof", "test"]
+
+[[requirement]]
+id = "REQ-IPC-001"
+title = "A message is handed over once, along a channel, most urgent sender first"
+text = """
+When a runnable task sends a message to a task to which the configuration \
+gives it a channel, and that task waits for a message, the message is handed \
+to it: it becomes runnable, and the sender waits for its answer. If that \
+task neither waits for a message nor has faulted, the sender waits until its \
+message is taken. When a runnable task asks for a message, it is handed the \
+message of the most urgent task that waits to send to it, the one with the \
+lowest index among equally urgent ones, and that sender then waits for the \
+answer; if no task waits to send to it, it waits for a message. Apart from \
+an answer (REQ-IPC-002), a kernel entry hands a message over in no other \
+case, and never more than one. A task that \
+sends to a task to which it has no channel, or to a task that does not \
+exist, becomes faulted, and no message is handed over."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-IPC-002"
+title = "An answer goes to the task that waits for it"
+text = """
+When a runnable task answers a task that waits for an answer from it, the \
+answer is handed to that task, which becomes runnable; the task that answers \
+stays runnable. A task that answers a task that does not wait for an answer \
+from it, or a task that does not exist, becomes faulted, and nothing is \
+handed over."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-IPC-003"
+title = "No task keeps waiting for a task that has faulted"
+text = """
+When a task becomes faulted, every task that waits for it to take a message \
+or to answer one becomes runnable, and no message is handed to it. A message \
+to a task that has faulted fails at once: the sender stays runnable and \
+nothing is handed over."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-IPC-004"
+title = "A task waits only for a more urgent task"
+text = """
+A kernel entry that finds every waiting task with a channel to the task it \
+waits for leaves it so, and the kernel checks this at the next entry \
+(REQ-KRN-003). Under an accepted configuration (REQ-CFG-007) every task that \
+waits for another therefore waits for a task that exists and is more urgent \
+than itself, so no tasks wait for each other in a circle."""
+verification = ["proof", "test"]
+
+[[requirement]]
+id = "REQ-IPC-005"
+title = "A message is four words, handed over between registers that the kernel keeps"
+text = """
+A message is four words, which a system call passes in registers that the \
+kernel has saved in its own memory. When the core decides that a message is \
+handed over, the shell copies the four words from the saved registers of the \
+one task to those of the other, and leaves there the number of the task \
+that the message is from, and zero in place of the number of the call. It \
+changes no other register of any task, and reads and writes no memory of a \
+task. A task whose message failed continues with its registers as they were, \
+so it does not find zero there."""
+verification = ["test"]
 
 [[requirement]]
 id = "REQ-SHL-001"
@@ -145,9 +217,10 @@ On every trap the shell reads the time, passes the trap to the core as an \
 event of the task that was running, requests the timer for the wake-up time \
 the core decided, and resumes the task the core selected with exactly the \
 registers it had when it last stopped. When the core selects no task the \
-processor idles until the next trap. A system call passes its number and its \
-64-bit argument in three registers that the kernel has saved in its own \
-memory."""
+processor idles until the next trap. A system call passes six words in \
+registers that the kernel has saved in its own memory: its number, the task \
+that it names, and four more, of which the first two are the wake-up time of \
+a sleep request, low half first."""
 verification = ["test"]
 
 [[requirement]]

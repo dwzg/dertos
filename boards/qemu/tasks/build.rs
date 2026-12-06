@@ -20,6 +20,15 @@ fn main() {
 
     for scenario in layout::SCENARIOS {
         let system = layout::system(machine, Path::new("../systems"), scenario);
+        // The number of each task under its name, for tasks that name
+        // each other.
+        let number = |(tid, name): (usize, &String)| {
+            let constant = name.to_uppercase();
+            format!("/// Task `{name}`.\npub const {constant}: usize = {tid};\n")
+        };
+        let numbers: String = system.names.iter().enumerate().map(number).collect();
+        fs::write(out.join(format!("{scenario}.rs")), numbers)
+            .expect("the numbers of the tasks can be written");
         // The linker script for tasks includes `memory.x`: the code region
         // and the data region of the task, and nothing else.
         for (name, link) in system.names.iter().zip(&system.links) {

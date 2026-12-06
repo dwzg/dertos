@@ -10,6 +10,13 @@ pub enum TaskState {
     Sleeping(u64),
     /// Stopped after a fault; only the supervisor can restart it.
     Faulted,
+    /// Waiting for a message from any task that may send it one.
+    Receiving,
+    /// Has sent a message to the given task, which has not taken it yet.
+    Sending(usize),
+    /// Waiting for the answer of the given task, which has taken its
+    /// message.
+    Awaiting(usize),
 }
 
 /// One entry of the static task table.
@@ -22,15 +29,17 @@ pub struct Task {
     pub state: TaskState,
 }
 
-/// The state of a task as the kernel keeps it between two entries: two plain
-/// numbers. Memory can change under a hardware fault, and whatever these
+/// The state of a task as the kernel keeps it between two entries: three
+/// plain numbers. Memory can change under a hardware fault, and whatever these
 /// numbers then hold can be examined, which is not true of a [`TaskState`].
 #[derive(Clone, Copy)]
 pub struct Stored {
-    /// Which state it is: one of three codes.
+    /// Which state it is: one of six codes.
     pub kind: u8,
     /// The time until which the task sleeps; zero if it does not sleep.
     pub time: u64,
+    /// The task that the task waits for; zero if it waits for none.
+    pub partner: usize,
 }
 
 // The codes differ from each other in four bits, so that a code in which up
@@ -38,6 +47,9 @@ pub struct Stored {
 const RUNNABLE: u8 = 0x0F;
 const SLEEPING: u8 = 0x33;
 const FAULTED: u8 = 0x55;
+const RECEIVING: u8 = 0x3C;
+const SENDING: u8 = 0x5A;
+const AWAITING: u8 = 0x66;
 
 /// The form in which `state` is kept.
 ///
@@ -46,18 +58,20 @@ const FAULTED: u8 = 0x55;
 // IMPLEMENTS: REQ-KRN-001
 pub fn store(state: TaskState) -> Stored {
     match state {
-        TaskState::Runnable => Stored {
-            kind: RUNNABLE,
-            time: 0,
-        },
-        TaskState::Sleeping(wake_at) => Stored {
-            kind: SLEEPING,
-            time: wake_at,
-        },
-        TaskState::Faulted => Stored {
-            kind: FAULTED,
-            time: 0,
-        },
+        TaskState::Runnable => kept(RUNNABLE, 0, 0),
+        TaskState::Sleeping(wake_at) => kept(SLEEPING, wake_at, 0),
+        TaskState::Faulted => kept(FAULTED, 0, 0),
+        TaskState::Receiving => kept(RECEIVING, 0, 0),
+        TaskState::Sending(to) => kept(SENDING, 0, to),
+        TaskState::Awaiting(to) => kept(AWAITING, 0, to),
+    }
+}
+
+const fn kept(kind: u8, time: u64, partner: usize) -> Stored {
+    Stored {
+        kind,
+        time,
+        partner,
     }
 }
 
@@ -69,12 +83,26 @@ pub fn store(state: TaskState) -> Stored {
 // IMPLEMENTS: REQ-KRN-001
 pub fn restore(stored: Stored) -> Option<TaskState> {
     if stored.kind == SLEEPING {
-        Some(TaskState::Sleeping(stored.time))
+        if stored.partner == 0 {
+            Some(TaskState::Sleeping(stored.time))
+        } else {
+            None
+        }
     } else if stored.time == 0 {
-        if stored.kind == RUNNABLE {
-            Some(TaskState::Runnable)
-        } else if stored.kind == FAULTED {
-            Some(TaskState::Faulted)
+        if stored.kind == SENDING {
+            Some(TaskState::Sending(stored.partner))
+        } else if stored.kind == AWAITING {
+            Some(TaskState::Awaiting(stored.partner))
+        } else if stored.partner == 0 {
+            if stored.kind == RUNNABLE {
+                Some(TaskState::Runnable)
+            } else if stored.kind == FAULTED {
+                Some(TaskState::Faulted)
+            } else if stored.kind == RECEIVING {
+                Some(TaskState::Receiving)
+            } else {
+                None
+            }
         } else {
             None
         }
@@ -93,15 +121,23 @@ mod tests {
             TaskState::Runnable => (0, 0),
             TaskState::Sleeping(wake_at) => (1, wake_at),
             TaskState::Faulted => (2, 0),
+            TaskState::Receiving => (3, 0),
+            TaskState::Sending(to) => (4, to as u64),
+            TaskState::Awaiting(to) => (5, to as u64),
         })
     }
 
-    const STATES: [TaskState; 5] = [
+    const STATES: [TaskState; 10] = [
         TaskState::Runnable,
         TaskState::Sleeping(0),
         TaskState::Sleeping(77),
         TaskState::Sleeping(u64::MAX),
         TaskState::Faulted,
+        TaskState::Receiving,
+        TaskState::Sending(0),
+        TaskState::Sending(usize::MAX),
+        TaskState::Awaiting(0),
+        TaskState::Awaiting(3),
     ];
 
     // TESTS: REQ-KRN-003
@@ -131,10 +167,28 @@ mod tests {
     // TESTS: REQ-KRN-003
     #[test]
     fn a_time_where_none_belongs_is_noticed() {
-        for state in [TaskState::Runnable, TaskState::Faulted] {
+        for state in STATES {
+            if matches!(state, TaskState::Sleeping(_)) {
+                continue;
+            }
             for bit in 0..64 {
                 let mut stored = store(state);
                 stored.time ^= 1 << bit;
+                assert!(restore(stored).is_none());
+            }
+        }
+    }
+
+    // TESTS: REQ-KRN-003
+    #[test]
+    fn a_partner_where_none_belongs_is_noticed() {
+        for state in STATES {
+            if matches!(state, TaskState::Sending(_) | TaskState::Awaiting(_)) {
+                continue;
+            }
+            for bit in 0..usize::BITS {
+                let mut stored = store(state);
+                stored.partner ^= 1 << bit;
                 assert!(restore(stored).is_none());
             }
         }

@@ -1,0 +1,40 @@
+# The tasks of the `ipc` scenario (tasks/src/bin/ipc-*.rs). Two tasks may
+# send to the server, which is the most urgent; the other two may send to
+# nobody.
+
+[[task]]
+name = "server"
+priority = 0
+criticality = 0
+stack = 1024
+code = 4096
+
+[[task]]
+name = "client"
+priority = 1
+criticality = 0
+stack = 1024
+code = 4096
+sends = ["server"]
+
+[[task]]
+name = "second"
+priority = 2
+criticality = 0
+stack = 1024
+code = 4096
+sends = ["server"]
+
+[[task]]
+name = "stranger"
+priority = 3
+criticality = 0
+stack = 1024
+code = 4096
+
+[[task]]
+name = "answers"
+priority = 4
+criticality = 0
+stack = 1024
+code = 4096

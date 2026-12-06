@@ -27,13 +27,13 @@ fn main() -> ! {
         asm!(
             "mov {own}, sp", "mov sp, {elsewhere}", "svc 0", "mov sp, {own}",
             own = out(reg) _, elsewhere = in(reg) elsewhere,
-            in("r4") 0, in("r5") 0, in("r8") 0,
+            in("r4") 0, in("r8") 0, in("r9") 0,
         );
         #[cfg(target_arch = "riscv32")]
         asm!(
             "mv {own}, sp", "mv sp, {elsewhere}", "ecall", "mv sp, {own}",
             own = out(reg) _, elsewhere = in(reg) elsewhere,
-            in("a0") 0, in("a1") 0, in("a2") 0,
+            in("a0") 0, in("a2") 0, in("a3") 0,
         );
     }
     survived()

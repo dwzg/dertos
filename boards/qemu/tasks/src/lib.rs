@@ -9,7 +9,12 @@
 #![forbid(unsafe_code)]
 #![cfg(any(target_arch = "arm", target_arch = "riscv32"))]
 
-use dertos_user::{sleep_until, stop};
+use dertos_user::{Message, sleep_until, stop};
+
+/// The tasks of the scenario `ipc`, as its system numbers them.
+pub mod ipc {
+    include!(concat!(env!("OUT_DIR"), "/ipc.rs"));
+}
 
 /// Clock ticks per millisecond; the clock rate differs between machines.
 const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
@@ -40,4 +45,21 @@ pub fn survive() -> ! {
 /// output, a second later.
 pub fn survived() -> ! {
     periodic(1000, 1)
+}
+
+/// What a task does that finds something other than it must: the same.
+pub fn check(holds: bool) {
+    if !holds {
+        survived()
+    }
+}
+
+/// The message over which the server of the scenario `ipc` stops, without
+/// an answer.
+pub const QUIT: Message = [u32::MAX; 4];
+
+/// What that server answers the `count`th message it takes with: a
+/// message that depends on each word of it, and on the count.
+pub fn answer(message: Message, count: u32) -> Message {
+    message.map(|word| word.wrapping_add(count))
 }

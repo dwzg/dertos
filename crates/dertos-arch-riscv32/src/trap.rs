@@ -19,9 +19,8 @@ use dertos_kernel::{Registers, Trap};
 // Positions of registers within a context.
 const RA: usize = 0;
 const SP: usize = 1;
-const A0: usize = 9;
-const A1: usize = 10;
-const A2: usize = 11;
+/// Where the six words of a system call are: a0 to a5.
+const WORDS: Range<usize> = 9..15;
 
 /// A return address at which nothing can be executed, so a task that
 /// returns from its entry function is stopped as faulted instead of running
@@ -73,13 +72,17 @@ impl Context {
     }
 }
 
+// IMPLEMENTS: REQ-SHL-001
+// IMPLEMENTS: REQ-IPC-005
 impl Registers for Context {
-    /// The number is in a0, and the 64-bit argument in a1 (low half) and a2
-    /// (high half).
-    // IMPLEMENTS: REQ-SHL-001
-    fn syscall(&self) -> (u32, u64) {
-        let [number, low, high] = [A0, A1, A2].map(|register| self.registers[register]);
-        (number, u64::from(high) << 32 | u64::from(low))
+    fn words(&self) -> [u32; 6] {
+        let mut words = [0; 6];
+        words.copy_from_slice(&self.registers[WORDS]);
+        words
+    }
+
+    fn set_words(&mut self, words: [u32; 6]) {
+        self.registers[WORDS].copy_from_slice(&words);
     }
 }
 
@@ -299,16 +302,25 @@ mod tests {
     }
 
     // TESTS: REQ-SHL-001
+    // TESTS: REQ-IPC-005
     #[test]
-    fn a_system_call_is_read_from_the_context() {
+    fn the_words_of_a_system_call_are_six_registers_of_the_context() {
+        // Each register holds its number: a0 is x10.
         let mut context = Context {
-            registers: [0; 31],
+            registers: core::array::from_fn(|index| index as u32 + 1),
             pc: 0,
         };
-        context.registers[A0] = 7;
-        context.registers[A1] = 0x89AB_CDEF;
-        context.registers[A2] = 0x0123_4567;
-        assert_eq!(context.syscall(), (7, 0x0123_4567_89AB_CDEF));
+        assert_eq!(context.words(), [10, 11, 12, 13, 14, 15]);
+        context.set_words([1, 2, 3, 4, 5, 6]);
+        assert_eq!(context.words(), [1, 2, 3, 4, 5, 6]);
+        // No other register has changed.
+        let others = |index: &usize| !WORDS.contains(index);
+        assert!(
+            (0..31)
+                .filter(others)
+                .all(|index| context.registers[index] == index as u32 + 1)
+        );
+        assert_eq!(context.pc, 0);
     }
 
     // TESTS: REQ-SHL-001

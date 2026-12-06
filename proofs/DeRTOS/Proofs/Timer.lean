@@ -1,4 +1,5 @@
 import DeRTOS.Spec.Timer
+import DeRTOS.Proofs.Lists
 
 /-!
 # Timer proofs
@@ -51,42 +52,14 @@ theorem wake_not_due {now : Nat} {t : Task} {w : U64}
     (hs : t.state = .Sleeping w) (hw : ¬ w.val ≤ now) : wake now t = t := by
   simp [wake, hs, hw]
 
-theorem wake_runnable {now : Nat} {t : Task} (hs : t.state = .Runnable) : wake now t = t := by
-  simp [wake, hs]
+/-- Only a sleeper is woken. -/
+theorem wake_awake {now : Nat} {t : Task} (hs : wakeTime t = none) : wake now t = t := by
+  unfold wakeTime at hs
+  unfold wake
+  split <;> simp_all
 
-theorem wake_faulted {now : Nat} {t : Task} (hs : t.state = .Faulted) : wake now t = t := by
-  simp [wake, hs]
-
-/-- The loop invariant of `wake_expired`: the first `i` tasks of `orig` have
-been woken in `cur`, and the rest are untouched. -/
-def WokenUpTo (now : Nat) (orig cur : List Task) (i : Nat) : Prop :=
-  ∀ j, cur[j]? = if j < i then orig[j]?.map (wake now) else orig[j]?
-
-theorem WokenUpTo.start (now : Nat) (l : List Task) : WokenUpTo now l l 0 := by
-  simp [WokenUpTo]
-
-theorem WokenUpTo.set {now : Nat} {orig cur : List Task} {i : Nat} {t : Task}
-    (h : WokenUpTo now orig cur i) (ht : cur[i]? = some t) :
-    WokenUpTo now orig (cur.set i (wake now t)) (i + 1) := by
-  intro j
-  have := h j
-  have := h i
-  grind
-
-theorem WokenUpTo.same {now : Nat} {orig cur : List Task} {i : Nat} {t : Task}
-    (h : WokenUpTo now orig cur i) (ht : cur[i]? = some t) (hw : wake now t = t) :
-    WokenUpTo now orig cur (i + 1) := by
-  intro j
-  have := h j
-  have := h i
-  grind
-
-theorem WokenUpTo.finish {now : Nat} {orig cur : List Task} {i : Nat}
-    (h : WokenUpTo now orig cur i) (hi : orig.length ≤ i) : cur = orig.map (wake now) := by
-  apply List.ext_getElem?
-  intro j
-  have := h j
-  grind
+theorem wake_faulted {now : Nat} {t : Task} (hs : t.state = .Faulted) : wake now t = t :=
+  wake_awake (by simp [wakeTime, hs])
 
 /-! ## The code meets the specification -/
 
@@ -121,9 +94,7 @@ theorem next_deadline_loop_spec (tasks : Slice Task) (earliest : Option U64) (i 
       rw [hi2, List.take_succ_eq_append_getElem hlt, ← ht]
       exact h'
     cases hs : t.state <;> simp only []
-    · step as ⟨i2, hi2⟩
-      exact next hi2 (NextDeadline.skip h (by simp [wakeTime, hs]))
-    · rename_i w
+    case Sleeping w =>
       have hw : wakeTime t = some w.val := by simp [wakeTime, hs]
       cases earliest with
       | none =>
@@ -136,7 +107,8 @@ theorem next_deadline_loop_spec (tasks : Slice Task) (earliest : Option U64) (i 
           exact next hi2 (NextDeadline.earlier h hw (by scalar_tac))
         · step as ⟨i2, hi2⟩
           exact next hi2 (NextDeadline.keep h hw (by scalar_tac))
-    · step as ⟨i2, hi2⟩
+    all_goals
+      step as ⟨i2, hi2⟩
       exact next hi2 (NextDeadline.skip h (by simp [wakeTime, hs]))
 
 -- PROVES: REQ-KRN-001
@@ -151,18 +123,18 @@ theorem next_deadline_spec (tasks : Slice Task) :
 /-- The loop of `wake_expired`. Invariant: the first `i` tasks of the original
 table `orig` have been woken in the current table `cur`. -/
 theorem wake_expired_loop_spec (orig cur : Slice Task) (now : U64) (i : Usize)
-    (h : cur.length = orig.length ∧ WokenUpTo now.val orig.val cur.val i.val) :
+    (h : cur.length = orig.length ∧ MappedUpTo (wake now.val) orig.val cur.val i.val) :
     timer.wake_expired_loop cur now i ⦃ r => r.val = orig.val.map (wake now.val) ⦄ := by
   unfold timer.wake_expired_loop
   apply loop.spec_decr_nat (fun p => orig.length - p.2.val)
-    (fun p => p.1.length = orig.length ∧ WokenUpTo now.val orig.val p.1.val p.2.val) _ _ _ ?_ h
+    (fun p => p.1.length = orig.length ∧ MappedUpTo (wake now.val) orig.val p.1.val p.2.val) _ _ _ ?_ h
   rintro ⟨cur, i⟩ ⟨hlen, h⟩
   simp only [timer.wake_expired_loop.body]
   simp only at hlen h
   split
   case isFalse =>
     -- The whole table is scanned.
-    have := WokenUpTo.finish h (by scalar_tac)
+    have := MappedUpTo.finish h (by scalar_tac)
     simp_all
   case isTrue =>
     have hlt : i.val < cur.length := by scalar_tac
@@ -171,16 +143,14 @@ theorem wake_expired_loop_spec (orig cur : Slice Task) (now : U64) (i : Usize)
     -- What every branch must show once the index has advanced to `i2`.
     have next {cur' : Slice Task} {i2 : Usize} (hi2 : i2.val = i.val + 1)
         (hlen' : cur'.length = orig.length)
-        (h' : WokenUpTo now.val orig.val cur'.val (i.val + 1)) :
-        cur'.length = orig.length ∧ WokenUpTo now.val orig.val cur'.val i2.val ∧
+        (h' : MappedUpTo (wake now.val) orig.val cur'.val (i.val + 1)) :
+        cur'.length = orig.length ∧ MappedUpTo (wake now.val) orig.val cur'.val i2.val ∧
           orig.length - i2.val < orig.length - i.val := by
       refine ⟨hlen', ?_, by scalar_tac⟩
       rw [hi2]
       exact h'
     cases hs : t.state <;> simp only []
-    · step as ⟨i2, hi2⟩
-      exact next hi2 hlen (h.same hcur (wake_runnable hs))
-    · rename_i w
+    case Sleeping w =>
       split
       · step as ⟨t1, back, ht1, hback⟩
         step as ⟨i2, hi2⟩
@@ -190,8 +160,9 @@ theorem wake_expired_loop_spec (orig cur : Slice Task) (now : U64) (i : Usize)
         exact next hi2 (by simp [hlen]) (by simpa [hwake] using h.set hcur)
       · step as ⟨i2, hi2⟩
         exact next hi2 hlen (h.same hcur (wake_not_due hs (by scalar_tac)))
-    · step as ⟨i2, hi2⟩
-      exact next hi2 hlen (h.same hcur (wake_faulted hs))
+    all_goals
+      step as ⟨i2, hi2⟩
+      exact next hi2 hlen (h.same hcur (wake_awake (by simp [wakeTime, hs])))
 
 -- PROVES: REQ-KRN-001
 -- PROVES: REQ-TIME-002
@@ -201,6 +172,6 @@ come, and leaves every other task unchanged. -/
 theorem wake_expired_spec (tasks : Slice Task) (now : U64) :
     timer.wake_expired tasks now ⦃ r => r.val = tasks.val.map (wake now.val) ⦄ := by
   apply wake_expired_loop_spec
-  exact ⟨rfl, WokenUpTo.start _ _⟩
+  exact ⟨rfl, MappedUpTo.start _ _⟩
 
 end DeRTOS.Proofs

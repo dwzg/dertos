@@ -52,10 +52,11 @@ pub struct Context {
     callee_saved: [u32; 8],
 }
 
-// Positions of registers within `callee_saved`.
-const R4: usize = 0;
-const R5: usize = 1;
-const R8: usize = 4;
+/// Where the six words of a system call are within `callee_saved`: r4, r5
+/// and r8 to r11. The handler saves these in kernel memory, and the
+/// compiler lets a function pass values in them. (It keeps r6 and r7 for
+/// itself.)
+const WORDS: [usize; 6] = [0, 1, 4, 5, 6, 7];
 
 impl Context {
     /// Prepares a task that starts at `entry` on `stack`: writes the frame
@@ -87,15 +88,17 @@ impl Context {
     }
 }
 
+// IMPLEMENTS: REQ-SHL-001
+// IMPLEMENTS: REQ-IPC-005
 impl Registers for Context {
-    /// The number is in r4, and the 64-bit argument in r5 (low half) and r8
-    /// (high half): registers that the handler saves in kernel memory, and
-    /// that the compiler lets a function pass values in. (It keeps r6 and
-    /// r7 for itself.)
-    // IMPLEMENTS: REQ-SHL-001
-    fn syscall(&self) -> (u32, u64) {
-        let [number, low, high] = [R4, R5, R8].map(|register| self.callee_saved[register]);
-        (number, u64::from(high) << 32 | u64::from(low))
+    fn words(&self) -> [u32; 6] {
+        WORDS.map(|register| self.callee_saved[register])
+    }
+
+    fn set_words(&mut self, words: [u32; 6]) {
+        for (register, word) in WORDS.into_iter().zip(words) {
+            self.callee_saved[register] = word;
+        }
     }
 }
 
@@ -305,15 +308,20 @@ mod tests {
     }
 
     // TESTS: REQ-SHL-001
+    // TESTS: REQ-IPC-005
     #[test]
-    fn a_system_call_is_read_from_the_context() {
+    fn the_words_of_a_system_call_are_six_registers_of_the_context() {
         // The stack pointer points nowhere: the stack is not read.
-        let context = Context {
+        let mut context = Context {
             stack_pointer: 0,
             padding: 0,
-            callee_saved: [7, 0x89AB_CDEF, 6, 7, 0x0123_4567, 9, 10, 11],
+            callee_saved: [4, 5, 6, 7, 8, 9, 10, 11],
         };
-        assert_eq!(context.syscall(), (7, 0x0123_4567_89AB_CDEF));
+        assert_eq!(context.words(), [4, 5, 8, 9, 10, 11]);
+        context.set_words([1, 2, 3, 4, 5, 6]);
+        // r6 and r7 are not among them, nor is the stack pointer.
+        assert_eq!(context.callee_saved, [1, 2, 6, 7, 3, 4, 5, 6]);
+        assert_eq!((context.stack_pointer, context.padding), (0, 0));
     }
 
     // TESTS: REQ-SHL-001

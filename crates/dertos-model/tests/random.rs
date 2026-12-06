@@ -12,10 +12,10 @@
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use dertos_core::config::{Access, Owner, Region, TaskConfig};
-use dertos_core::kernel::{self, Event, SYS_SLEEP_UNTIL};
+use dertos_core::config::{Access, Channel, Owner, Region, TaskConfig};
+use dertos_core::kernel::{self, Event, SYS_RECEIVE, SYS_REPLY, SYS_SEND, SYS_SLEEP_UNTIL};
 use dertos_core::task::{Task, TaskState};
-use dertos_kernel::{Board, Halt, Kernel, Registers, Trap};
+use dertos_kernel::{Board, Halt, Kernel, OK, Registers, Trap};
 use dertos_model as model;
 use proptest::prelude::*;
 
@@ -32,6 +32,9 @@ enum StateRecipe {
     Runnable,
     Faulted,
     Sleeping(u64),
+    Receiving,
+    Sending(usize),
+    Awaiting(usize),
 }
 
 impl TaskRecipe {
@@ -40,6 +43,9 @@ impl TaskRecipe {
             StateRecipe::Runnable => TaskState::Runnable,
             StateRecipe::Faulted => TaskState::Faulted,
             StateRecipe::Sleeping(wake_at) => TaskState::Sleeping(wake_at),
+            StateRecipe::Receiving => TaskState::Receiving,
+            StateRecipe::Sending(to) => TaskState::Sending(to),
+            StateRecipe::Awaiting(to) => TaskState::Awaiting(to),
         };
         Task {
             priority: self.0,
@@ -54,6 +60,9 @@ fn any_task() -> impl Strategy<Value = TaskRecipe> {
         Just(StateRecipe::Faulted),
         any::<u64>().prop_map(StateRecipe::Sleeping),
         (0..100u64).prop_map(StateRecipe::Sleeping),
+        Just(StateRecipe::Receiving),
+        (0..TASKS + 1).prop_map(StateRecipe::Sending),
+        (0..TASKS + 1).prop_map(StateRecipe::Awaiting),
     ];
     (0..4u8, state).prop_map(|(priority, state)| TaskRecipe(priority, state))
 }
@@ -64,6 +73,9 @@ enum Recipe {
     Timer,
     Fault(usize),
     Sleep(usize, u64),
+    Send(usize, usize),
+    Receive(usize),
+    Reply(usize, usize),
 }
 
 impl Recipe {
@@ -72,17 +84,35 @@ impl Recipe {
             Recipe::Timer => Event::Timer,
             Recipe::Fault(tid) => Event::Fault { tid },
             Recipe::Sleep(tid, wake_at) => Event::Sleep { tid, wake_at },
+            Recipe::Send(tid, to) => Event::Send { tid, to },
+            Recipe::Receive(tid) => Event::Receive { tid },
+            Recipe::Reply(tid, to) => Event::Reply { tid, to },
         }
     }
+}
+
+/// Pairs of tasks to make channels of: tasks that exist, and now and then
+/// one that does not.
+fn any_pairs() -> impl Strategy<Value = Vec<(usize, usize)>> {
+    prop::collection::vec((0..TASKS + 1, 0..TASKS + 1), 0..12)
+}
+
+fn channels(pairs: &[(usize, usize)]) -> Vec<Channel> {
+    let channel = |&(from, to)| Channel { from, to };
+    pairs.iter().map(channel).collect()
 }
 
 fn any_recipe() -> impl Strategy<Value = Recipe> {
     let tid = prop_oneof![0..TASKS + 2, any::<usize>()];
     let wake_at = prop_oneof![0..200u64, any::<u64>()];
+    let to = prop_oneof![0..TASKS + 2, any::<usize>()];
     prop_oneof![
         Just(Recipe::Timer),
         tid.clone().prop_map(Recipe::Fault),
-        (tid, wake_at).prop_map(|(tid, wake_at)| Recipe::Sleep(tid, wake_at)),
+        (tid.clone(), wake_at).prop_map(|(tid, wake_at)| Recipe::Sleep(tid, wake_at)),
+        (tid.clone(), to.clone()).prop_map(|(tid, to)| Recipe::Send(tid, to)),
+        tid.clone().prop_map(Recipe::Receive),
+        (tid, to).prop_map(|(tid, to)| Recipe::Reply(tid, to)),
     ]
 }
 
@@ -92,43 +122,57 @@ proptest! {
     // TESTS: REQ-SCHED-002
     // TESTS: REQ-TIME-001
     // TESTS: REQ-TIME-002
+    // TESTS: REQ-IPC-001
+    // TESTS: REQ-IPC-002
+    // TESTS: REQ-IPC-003
     #[test]
     fn core_follows_the_model_through_a_sequence_of_events(
         tasks in prop::collection::vec(any_task(), 0..=TASKS),
+        pairs in any_pairs(),
         steps in prop::collection::vec((any_recipe(), 0..20u64), 0..40),
     ) {
         let mut core_tasks: Vec<Task> = tasks.iter().map(|recipe| recipe.task()).collect();
         let mut model_tasks = core_tasks.clone();
+        let channels = channels(&pairs);
         let mut now = 0u64;
         for (recipe, pause) in steps {
             now += pause;
-            let decided = kernel::step(&mut core_tasks, recipe.event(), now);
-            let expected = model::step(&mut model_tasks, recipe.event(), now);
+            let decided = kernel::step(&mut core_tasks, &channels, recipe.event(), now);
+            let expected = model::step(&mut model_tasks, &channels, recipe.event(), now);
             prop_assert_eq!(decided.run, expected.run);
             prop_assert_eq!(decided.wake_at, expected.wake_at);
+            prop_assert_eq!(decided.deliver, expected.deliver);
             prop_assert!(model::same_tasks(&core_tasks, &model_tasks));
         }
     }
 
     // TESTS: REQ-SYS-001
     #[test]
-    fn syscall_decoding_follows_the_model(tid: usize, number in 0..3u32, argument: u64) {
-        let decoded = kernel::syscall(tid, number, argument);
-        prop_assert!(model::same_event(&decoded, &model::syscall(tid, number, argument)));
+    fn syscall_decoding_follows_the_model(
+        tid: usize,
+        number in 0..6u32,
+        partner: usize,
+        time: u64,
+    ) {
+        let decoded = kernel::syscall(tid, number, partner, time);
+        prop_assert!(model::same_event(&decoded, &model::syscall(tid, number, partner, time)));
     }
 }
 
-/// The registers of a task in the test below: one number, and what a
-/// system call passes.
+/// The registers of a task in the test below: one number, and the six
+/// words that a system call passes.
 #[derive(Clone, Copy)]
 struct Saved {
     id: usize,
-    call: (u32, u64),
+    words: [u32; 6],
 }
 
 impl Registers for Saved {
-    fn syscall(&self) -> (u32, u64) {
-        self.call
+    fn words(&self) -> [u32; 6] {
+        self.words
+    }
+    fn set_words(&mut self, words: [u32; 6]) {
+        self.words = words;
     }
 }
 
@@ -159,7 +203,8 @@ impl Board for &TestBoard {
 /// What a running task, or the hardware, does next.
 #[derive(Clone, Copy, Debug)]
 enum Action {
-    Syscall(u32, u64),
+    /// A system call with these six words.
+    Syscall([u32; 6]),
     Timer,
     Fault,
     /// The timer interrupts a task whose stack pointer has left its stack.
@@ -167,10 +212,25 @@ enum Action {
 }
 
 fn any_action() -> impl Strategy<Value = Action> {
-    let number = prop_oneof![4 => Just(SYS_SLEEP_UNTIL), 1 => any::<u32>()];
-    let argument = prop_oneof![0..200u64, any::<u64>()];
+    let number = prop_oneof![
+        3 => Just(SYS_SLEEP_UNTIL),
+        3 => Just(SYS_SEND),
+        3 => Just(SYS_RECEIVE),
+        3 => Just(SYS_REPLY),
+        1 => any::<u32>(),
+    ];
+    let partner = prop_oneof![8 => 0..TASKS as u32 + 1, 1 => any::<u32>()];
+    // The first word is also the low half of a time, the second its high.
+    let message = (
+        0..200u32,
+        prop_oneof![9 => Just(0u32), 1 => any::<u32>()],
+        any::<[u32; 2]>(),
+    );
+    let call = (number, partner, message).prop_map(|(number, partner, (low, high, rest))| {
+        Action::Syscall([number, partner, low, high, rest[0], rest[1]])
+    });
     prop_oneof![
-        6 => (number, argument).prop_map(|(number, argument)| Action::Syscall(number, argument)),
+        9 => call,
         3 => Just(Action::Timer),
         1 => Just(Action::Fault),
         1 => Just(Action::Stray),
@@ -181,16 +241,26 @@ proptest! {
     // TESTS: REQ-SHL-001
     // TESTS: REQ-CTX-001
     // TESTS: REQ-CTX-002
+    // TESTS: REQ-IPC-005
     #[test]
     fn kernel_glue_carries_out_what_the_model_decides(
         priorities in prop::array::uniform::<_, TASKS>(0..3u8),
-        actions in prop::collection::vec((any_action(), 0..20u64), 1..60),
+        pairs in prop::collection::vec((0..TASKS, 0..TASKS), 0..16),
+        actions in prop::collection::vec((any_action(), 0..20u64), 1..80),
     ) {
         let tasks = priorities.map(|priority| Task { priority, state: TaskState::Runnable });
         // The registers of a task are one number here. It is unique and
         // changes every time the task is interrupted, so a mixed-up or
         // stale one is noticed.
         let mut registers: [usize; TASKS] = std::array::from_fn(|tid| 1000 * (tid + 1));
+        // The six words that each task finds when it continues.
+        let mut words = [[0u32; 6]; TASKS];
+        // Of the pairs of tasks, those that may be channels.
+        let permitted: Vec<_> = pairs
+            .into_iter()
+            .filter(|(from, to)| priorities[*to] < priorities[*from])
+            .collect();
+        let channels = channels(&permitted);
         let mut model_tasks = tasks;
         let mut current: Option<usize> = None;
 
@@ -208,8 +278,8 @@ proptest! {
             access: Access::ReadWrite,
             shared: false,
         });
-        let mut kernel = Kernel::boot(&board, &config, &regions, &[], |tid, _| {
-            Some(Saved { id: registers[tid], call: (0, 0) })
+        let mut kernel = Kernel::boot(&board, &config, &regions, &channels, |tid, _| {
+            Some(Saved { id: registers[tid], words: words[tid] })
         });
         // A position in the stack of a task, and one in no stack.
         let in_stack = |tid: usize| {
@@ -224,14 +294,14 @@ proptest! {
             let now = board.now.get() + pause;
             board.now.set(now);
 
-            let nothing = (0, 0);
+            let nothing = [0; 6];
             let (trap, call, stack, event) = match (action, current) {
-                (Action::Syscall(number, argument), Some(tid)) => (
-                    Trap::Syscall,
-                    (number, argument),
-                    in_stack(tid),
-                    model::syscall(tid, number, argument),
-                ),
+                (Action::Syscall(call), Some(tid)) => {
+                    let [number, partner, low, high, ..] = call;
+                    let time = u64::from(high) << 32 | u64::from(low);
+                    let event = model::syscall(tid, number, partner as usize, time);
+                    (Trap::Syscall, call, in_stack(tid), event)
+                }
                 (Action::Fault, Some(tid)) => {
                     (Trap::Fault, nothing, in_stack(tid), Event::Fault { tid })
                 }
@@ -245,8 +315,17 @@ proptest! {
                 registers[tid] -= 8;
                 registers[tid]
             });
-            let mut context = Saved { id, call };
-            let expected = model::step(&mut model_tasks, event, now);
+            let mut context = Saved { id, words: call };
+            if let Some(tid) = current {
+                words[tid] = call;
+            }
+            let expected = model::step(&mut model_tasks, &channels, event, now);
+            // A message that is handed over replaces the words of the task
+            // that gets it; nothing else changes any.
+            if let Some((from, to)) = expected.deliver {
+                let [_, _, message @ ..] = words[from];
+                words[to] = [OK, from as u32, message[0], message[1], message[2], message[3]];
+            }
 
             let entered = catch_unwind(AssertUnwindSafe(|| {
                 kernel.enter(trap, &mut context, stack)
@@ -259,6 +338,7 @@ proptest! {
             prop_assert!(expected.run.is_some() || expected.wake_at.is_some());
             prop_assert_eq!(resumes, expected.run);
             prop_assert_eq!(resumes.map(|_| context.id), expected.run.map(|tid| registers[tid]));
+            prop_assert_eq!(resumes.map(|_| context.words), expected.run.map(|tid| words[tid]));
             prop_assert_eq!(board.alarm.get(), expected.wake_at);
             current = expected.run;
         }

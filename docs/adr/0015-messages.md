@@ -1,10 +1,10 @@
 # ADR 0015: Messages are small, synchronous, and sent only to a more urgent task
 
-Date: 2026-12-06. Status: accepted; the table of channels and its rule are built, the three system calls follow.
+Date: 2026-12-06. Status: accepted and built.
 
 ## TL;DR
 
-A task asks another task for something by sending it a message and waiting for the answer. Who may send to whom is a third table of the static configuration. The proven validator accepts a channel only if the receiver is more urgent than the sender; from that alone it follows that tasks cannot wait for each other in a circle and that no task waits for a less critical one. A message is four words that travel in registers, which the kernel already keeps in its own memory, so the kernel never touches the memory of a task. Larger data goes through memory that two tasks share.
+A task asks another task for something by sending it a message and waiting for the answer. Who may send to whom is a third table of the static configuration. The proven validator accepts a channel only if the receiver is more urgent than the sender; from that alone it follows that tasks cannot wait for each other in a circle and that no task waits for a less critical one. A message is four words that travel in registers, which the kernel already keeps in its own memory, so the kernel never touches the memory of a task. Larger data goes through memory that two tasks share. A task that sends where it has no channel is stopped, and a task whose server is stopped continues with an error instead of waiting for ever.
 
 ## ELI5
 
@@ -54,7 +54,33 @@ critical one.
    judges like every other, and pass each other where in it the data is.
 6. **A waiting task is never lost.** If a server is stopped by a fault,
    every task that waits for it continues and is told that its message
-   failed.
+   failed (REQ-IPC-003). A message to a server that has already been
+   stopped fails at once.
+7. **A call that the configuration does not allow is a fault of the
+   caller.** A task that sends to a task to which it has no channel, or
+   answers a task that does not wait for its answer, is stopped like a
+   task that reaches outside its memory (REQ-IPC-001, REQ-IPC-002). Both
+   are errors of the program, not conditions to handle, and a task that
+   probes for channels gets no second try.
+8. **The most urgent sender is served first.** A server that asks for a
+   message gets the one of the most urgent task that waits to send to it,
+   the first in the table among equals: the rule of the scheduler, and in
+   the core the same proven loop.
+9. **The core decides, the shell carries.** The core keeps three more
+   states (waits for a message, waits to send to a task, waits for the
+   answer of a task) and returns, with the task to run and the time to
+   wake, at most one message to hand over: from which task to which. The
+   shell copies the four words between the registers it keeps
+   (REQ-IPC-005), in safe code. The receiver finds zero in the register
+   that held the number of its call, and the number of the sender in the
+   next: a server learns from the kernel who asks, and a task cannot
+   pretend to be another. Whoever is handed nothing finds its registers
+   as they were, which is how a sender sees that its message failed.
+10. **Every waiting task has a channel to the task it waits for.** This
+    is part of the state that the kernel checks at every entry
+    (ADR 0010): the core is proven to keep it, and with the rule of item 3
+    it means that at run time, too, every task waits for a more urgent
+    one (REQ-IPC-004).
 
 ## Consequences
 
@@ -70,3 +96,12 @@ critical one.
   command and a value, a reading and its time. A product that needs more
   shares memory, and the kernel stays out of it.
 - The kernel now validates three tables at boot (REQ-CFG-004).
+- There is no time-out: a client waits as long as its server takes. The
+  server is more urgent and at least as critical, so the client depends on
+  it by design. A server that hangs without faulting is found by the time
+  budgets and the watchdog of Phase 5.
+- A server must not trust what a message says: the kernel guarantees who
+  sent it and that a channel allows it, not that its four words make
+  sense.
+- A system call now passes six words where it passed three. The time of
+  "sleep until" moved into the first two words of the message.

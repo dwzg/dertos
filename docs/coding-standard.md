@@ -98,6 +98,12 @@ written in the subset Aeneas handles well.
   carries data: write `let state = tasks[i].state;` and match on `state`.
   Matching on `tasks[i].state` directly fails in Aeneas with "Not allowed to
   expand enumerations with several variants".
+- A function that writes to a slice does not also loop over it: Aeneas
+  answers "Unimplemented". Put the loop in a function of its own (`fault`
+  writes one state and calls `release`, which loops).
+- Combine conditions that are more than a comparison with nested `if`s, not
+  with `&&`: Aeneas translates `a && b` into two copies of what follows, and
+  every copy has to be proven.
 - Do not bind the result of a `match` that negates a `bool` together with
   the value matched on (`let owned = match region.owner { .. => !region.shared,
   .. }` followed by another use of `region`): Aeneas emits a pair whose
@@ -107,8 +113,10 @@ written in the subset Aeneas handles well.
   crate (for example `task` when there is a module `task`): in the generated
   code it shadows the module and types from it no longer resolve. A task
   index is called `tid`.
-- Do not name a variable after a Lean keyword (`until`, `end`, `from`, `at`,
-  `show`, `have`, ...): it comes out quoted in the generated code.
+- Do not name a variable after a Lean keyword (`until`, `end`, `from`, `to`,
+  `at`, `show`, `have`, ...): it comes out quoted in the generated code. In
+  the specifications and proofs the same holds, and there it does not
+  parse.
 - Plain arithmetic is allowed: the proofs show it cannot overflow.
 - Every public function has a specification in `proofs/DeRTOS/Spec/` and a
   theorem in `proofs/DeRTOS/Proofs/` before it is merged.
