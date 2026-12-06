@@ -69,10 +69,18 @@ protection units.
 - Every task can read all of the flash: the code and constants of the
   kernel and of every other task. Nothing secret may be placed there. It
   cannot write the flash, and kernel code that it runs itself runs
-  unprivileged, with the task's own memory only. Planned: each task linked
-  separately into a flash region of its own (with the drivers of Phase 3),
-  and a region for secrets that no task's code region covers (with key
-  storage in Phase 6).
+  unprivileged, with the task's own memory only. Decided for the start of
+  Phase 3: each task is a crate of its own, linked separately into a flash
+  region of its own. For Phase 6, with key storage: a region for secrets
+  that no task's code region covers.
+- Memory protection stays the mechanism that isolation rests on. It holds
+  whatever the code of a task is: a compiler fault, unsafe code, or memory
+  that a hardware fault has changed. Decided as a second barrier, from the
+  start of Phase 3: task crates forbid `unsafe`, a check of `cargo xtask`
+  fails the build if one does not, and exceptions (register access for a
+  device, the system call stub, test tasks) are listed by name with a
+  reason. The safety argument does not lean on this rule: it is a property
+  of the source that the kernel cannot verify.
 - A task has no access to any peripheral. Drivers get device regions with
   Phase 3.
 - Loading costs a handful of register writes per kernel entry. With no
