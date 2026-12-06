@@ -1,7 +1,8 @@
 # ADR 0009: Separating tasks of different criticality
 
-Date: 2026-12-06. Status: accepted; takes effect with the static
-configuration in Phase 2.
+Date: 2026-12-06. Status: accepted. The rules about memory and urgency are
+in the validator (ADR 0011); those about dependencies and faults follow
+with communication in Phase 3, and time budgets in Phase 5.
 
 ## TL;DR
 
@@ -53,8 +54,9 @@ task is wrong or hostile.
 
 - A product can develop its less critical tasks to a lower standard, or
   take them from elsewhere, and argue that they cannot affect the safety
-  function. The argument is the validator's proof plus the isolation
-  proofs of Phase 2.
+  function. The argument is the validator's proof (`Valid.isolation`,
+  `Valid.write_xor_execute`, `Valid.stack_private`) plus the enforcement
+  by memory protection (ADR 0013).
 - Some configurations that would work are rejected, for example a
   high-priority low-criticality driver without a budget. That is intended:
   the rules are simple enough to prove and to review.

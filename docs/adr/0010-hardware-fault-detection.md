@@ -28,12 +28,12 @@ or the clock on purpose.
 1. **Detect and react; never continue silently.** Every detected hardware
    fault ends either in the stop of the affected task with a report to the
    supervisor, or in the safe state of the device (`Board::halt`).
-2. **The proven invariants are checked while running** (Phase 2). At every
+2. **The proven invariants are checked while running** (since Phase 2). At every
    kernel entry, before the core is asked to decide, the kernel checks that
    its state satisfies the invariant that the proofs establish for every
    reachable state. The proofs make this check free of false alarms: a
    violation cannot come from the software. The validator of the static
-   configuration, which Phase 2 builds anyway, is the same kind of check
+   configuration (ADR 0011) is the same kind of check
    for the tables that never change.
 3. **Diagnostics in Phase 5**, each traced to a hazard in
    `docs/safety/hazard-analysis.md`: a windowed watchdog on an independent

@@ -5,18 +5,24 @@ written in Rust and formally verified from the first line of kernel code. It
 is built for low energy consumption, functional safety and cyber security,
 using only open-source tools.
 
-**Status: Phase 1 (boot and schedule).** DeRTOS boots on three emulated
-boards and schedules unprivileged tasks by priority and time, without a
-periodic tick. The scheduling logic is proven; the same scenario produces
-the same trace on all three architectures. Requirements, code, proofs and
-tests are tied together by checks that fail when one changes without the
-others, and the checks are themselves tested with planted faults. Phase 2
-(isolation) is under way: a system is generated from a description of its
-tasks, the check that the result keeps tasks apart is proven and runs
-again at boot, and memory protection enforces it on all three
-architectures: a task that reaches outside its own memory is stopped. At
-every entry the kernel checks that its own state is one the proofs say is
-possible, and halts if a hardware fault has changed it.
+**Status: Phase 2 (isolation) is complete; Phase 3 (communication between
+tasks) is next.** DeRTOS boots on three emulated boards and schedules
+unprivileged tasks by priority and time, without a periodic tick. A system
+is generated from a description of its tasks; the check that the result
+keeps tasks apart is proven and runs again at boot, and memory protection
+enforces it on all three architectures: a task that reaches outside its
+own memory is stopped. At every entry the kernel checks that its own state
+is one the proofs say is possible, and halts if a hardware fault has
+changed it. The same scenarios produce the same trace on all three
+architectures. Requirements, code, proofs and tests are tied together by
+checks that fail when one changes without the others, and the checks are
+themselves tested with planted faults.
+
+What is proven and what is tested: the scheduling logic, the validator of
+the configuration and the check of the kernel's state are proven in Lean.
+The step from the configuration to the registers of the protection unit
+is model-checked and tested on the emulators, not proven; and no real
+board has run DeRTOS yet (Phase 4).
 
 ## TL;DR
 

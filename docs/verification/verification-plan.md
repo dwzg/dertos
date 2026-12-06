@@ -13,7 +13,7 @@ Different checks for different parts: mathematics for the thinking part, trying 
 | Method | Applies to | Tool | Run by |
 |---|---|---|---|
 | Proof | Kernel core (`dertos-core`) | Charon and Aeneas translate Rust to Lean 4; proofs in `proofs/` | `cargo xtask lean` |
-| Model check | Pure functions of the shell; the core against its reference model, for small tables | Kani | `cargo xtask kani` |
+| Model check | Pure functions of the shell, among them the encodings for the three memory protection units; the core against its reference model, for small tables | Kani | `cargo xtask kani` |
 | Undefined-behaviour check | Host tests of all crates | Miri | `cargo xtask miri` |
 | Test | Everything that builds on the development machine | `cargo test`, including random inputs and event sequences against the reference model | `cargo xtask test` |
 | Test on target | The whole kernel with its shell; the compiled core against its reference model | The scenarios in `boards/qemu` (`schedule`, `faults`, `isolation`, `selftest`), on QEMU machines for the three architectures; one expected output for all | `cargo xtask qemu` |
