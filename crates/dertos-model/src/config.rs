@@ -3,7 +3,7 @@
 
 use core::ops::Range;
 
-use dertos_core::config::{self, Access, Owner, Region, TaskConfig};
+use dertos_core::config::{self, Access, Channel, Owner, Region, TaskConfig};
 
 /// The task that owns a region, unless the kernel does.
 fn task_of(region: &Region) -> Option<usize> {
@@ -73,10 +73,18 @@ pub fn tasks_valid(tasks: &[TaskConfig], regions: &[Region]) -> bool {
         && tasks.iter().all(|a| tasks.iter().all(|b| in_order(a, b)))
 }
 
+/// Whether every channel leads from a task to a more urgent one.
+pub fn channels_valid(tasks: &[TaskConfig], channels: &[Channel]) -> bool {
+    let priority = |tid: usize| tasks.get(tid).map(|task| task.priority);
+    channels.iter().all(|channel| {
+        matches!((priority(channel.from), priority(channel.to)), (Some(from), Some(to)) if to < from)
+    })
+}
+
 /// Whether the configuration keeps every task from disturbing the kernel
 /// and every more critical task.
-pub fn validate(tasks: &[TaskConfig], regions: &[Region]) -> bool {
-    regions_valid(tasks, regions) && tasks_valid(tasks, regions)
+pub fn validate(tasks: &[TaskConfig], regions: &[Region], channels: &[Channel]) -> bool {
+    regions_valid(tasks, regions) && tasks_valid(tasks, regions) && channels_valid(tasks, channels)
 }
 
 /// Whether the addresses from `low` up to `high` lie in the stack of task
@@ -107,14 +115,21 @@ fn agree_on_stack(
 
 /// Compares the core's validator with the model on one configuration.
 /// Returns the name of the first function whose result differs.
-pub fn compare(tasks: &[TaskConfig], regions: &[Region]) -> Result<(), &'static str> {
+pub fn compare(
+    tasks: &[TaskConfig],
+    regions: &[Region],
+    channels: &[Channel],
+) -> Result<(), &'static str> {
     if config::regions_valid(tasks, regions) != regions_valid(tasks, regions) {
         return Err("regions_valid");
     }
     if config::tasks_valid(tasks, regions) != tasks_valid(tasks, regions) {
         return Err("tasks_valid");
     }
-    if config::validate(tasks, regions) != validate(tasks, regions) {
+    if config::channels_valid(tasks, channels) != channels_valid(tasks, channels) {
+        return Err("channels_valid");
+    }
+    if config::validate(tasks, regions, channels) != validate(tasks, regions, channels) {
         return Err("validate");
     }
     Ok(())
@@ -122,7 +137,7 @@ pub fn compare(tasks: &[TaskConfig], regions: &[Region]) -> Result<(), &'static 
 
 /// A valid configuration: a critical task and a less critical one, each
 /// with a stack, the kernel's memory, and a buffer that the first writes and
-/// the second reads.
+/// the second reads. The second may send messages to the first.
 const TASKS: [TaskConfig; 2] = [task(0, 1, 1), task(1, 0, 2)];
 const REGIONS: [Region; 5] = [
     region(Owner::Kernel, 0x2000_0000, 0x1000, false),
@@ -134,6 +149,8 @@ const REGIONS: [Region; 5] = [
         ..region(Owner::Task(1), 0x2000_2000, 0x100, true)
     },
 ];
+
+const CHANNELS: [Channel; 1] = [Channel { from: 1, to: 0 }];
 
 const fn task(priority: u8, criticality: u8, stack: usize) -> TaskConfig {
     TaskConfig {
@@ -166,6 +183,7 @@ const BASES: [u32; 3] = [0x2000_0000, 0x2000_1200, 0xFFFF_FF00];
 const SIZES: [u32; 3] = [0, 0x100, 0x1000];
 const ACCESSES: [Access; 3] = [Access::ReadOnly, Access::ReadWrite, Access::ReadExecute];
 const SHARED: [bool; 2] = [false, true];
+const ENDS: [usize; 3] = [0, 1, TASKS.len()];
 
 /// Tasks and ranges of addresses to look for in a stack: around the stack of
 /// the first task, in the other one's, empty, and ending before it starts.
@@ -179,15 +197,25 @@ const RANGES: [(u64, u64); 6] = [
     (0x2000_1020, 0x2000_1000),
 ];
 
-/// The number of ways to change one field of a task, of a region, and of
-/// the configuration; the last one of these is to change nothing.
+/// The number of ways to change one field of a task, of a region, of a
+/// channel, and of the configuration; the last one of these is to change
+/// nothing.
 const TASK_CHANGES: usize = SMALL.len() + SMALL.len() + STACKS.len();
 const REGION_CHANGES: usize =
     OWNERS.len() + BASES.len() + SIZES.len() + ACCESSES.len() + SHARED.len();
-const CHANGES: usize = TASKS.len() * TASK_CHANGES + REGIONS.len() * REGION_CHANGES + 1;
+const CHANNEL_CHANGES: usize = ENDS.len() + ENDS.len();
+const CHANGES: usize = TASKS.len() * TASK_CHANGES
+    + REGIONS.len() * REGION_CHANGES
+    + CHANNELS.len() * CHANNEL_CHANGES
+    + 1;
 
 /// Makes change number `change` to the configuration.
-fn apply(change: usize, tasks: &mut [TaskConfig], regions: &mut [Region]) {
+fn apply(
+    change: usize,
+    tasks: &mut [TaskConfig],
+    regions: &mut [Region],
+    channels: &mut [Channel],
+) {
     let (tid, field) = (change / TASK_CHANGES, change % TASK_CHANGES);
     if let Some(task) = tasks.get_mut(tid) {
         match (field / SMALL.len(), field % SMALL.len()) {
@@ -200,6 +228,13 @@ fn apply(change: usize, tasks: &mut [TaskConfig], regions: &mut [Region]) {
     let change = change - TASKS.len() * TASK_CHANGES;
     let (index, mut field) = (change / REGION_CHANGES, change % REGION_CHANGES);
     let Some(region) = regions.get_mut(index) else {
+        let change = change - REGIONS.len() * REGION_CHANGES;
+        if let Some(channel) = channels.get_mut(change / CHANNEL_CHANGES) {
+            match (change % CHANNEL_CHANGES / ENDS.len(), change % ENDS.len()) {
+                (0, value) => channel.from = ENDS[value],
+                (_, value) => channel.to = ENDS[value],
+            }
+        }
         return;
     };
     // The first table that `field` fits into says which field to change.
@@ -234,10 +269,10 @@ pub fn check() -> Result<(u32, u32), &'static str> {
     let (mut cases, mut valid) = (0u32, 0u32);
     for first in 0..CHANGES {
         for second in 0..CHANGES {
-            let (mut tasks, mut regions) = (TASKS, REGIONS);
-            apply(first, &mut tasks, &mut regions);
-            apply(second, &mut tasks, &mut regions);
-            compare(&tasks, &regions)?;
+            let (mut tasks, mut regions, mut channels) = (TASKS, REGIONS, CHANNELS);
+            apply(first, &mut tasks, &mut regions, &mut channels);
+            apply(second, &mut tasks, &mut regions, &mut channels);
+            compare(&tasks, &regions, &channels)?;
             for tid in TIDS {
                 if !RANGES
                     .iter()
@@ -247,7 +282,7 @@ pub fn check() -> Result<(u32, u32), &'static str> {
                 }
             }
             cases += 1;
-            valid += u32::from(validate(&tasks, &regions));
+            valid += u32::from(validate(&tasks, &regions, &channels));
         }
     }
     Ok((cases, valid))
@@ -260,6 +295,7 @@ mod tests {
     // TESTS: REQ-CFG-001
     // TESTS: REQ-CFG-002
     // TESTS: REQ-CFG-003
+    // TESTS: REQ-CFG-007
     #[test]
     fn core_agrees_with_model_on_every_small_change_of_a_valid_configuration() {
         let (cases, valid) = check().unwrap();
@@ -270,8 +306,8 @@ mod tests {
 
     #[test]
     fn the_configuration_that_is_changed_is_valid() {
-        assert!(validate(&TASKS, &REGIONS));
-        assert!(config::validate(&TASKS, &REGIONS));
+        assert!(validate(&TASKS, &REGIONS, &CHANNELS));
+        assert!(config::validate(&TASKS, &REGIONS, &CHANNELS));
     }
 
     // TESTS: REQ-CTX-002
@@ -291,11 +327,13 @@ mod proofs {
 
     const MAX_TASKS: usize = 2;
     const MAX_REGIONS: usize = 2;
+    const MAX_CHANNELS: usize = 2;
 
     // MODEL-CHECKS: REQ-CFG-001
     // MODEL-CHECKS: REQ-CFG-002
     // MODEL-CHECKS: REQ-CFG-003
     // MODEL-CHECKS: REQ-CFG-006
+    // MODEL-CHECKS: REQ-CFG-007
     #[kani::proof]
     #[kani::unwind(5)]
     fn validate_agrees_with_model() {
@@ -319,9 +357,14 @@ mod proofs {
             },
             shared: kani::any(),
         });
+        let channels: [Channel; MAX_CHANNELS] = core::array::from_fn(|_| Channel {
+            from: kani::any(),
+            to: kani::any(),
+        });
+        let channels = &channels[..kani::any_where(|count| *count <= MAX_CHANNELS)];
         for task_count in 0..=MAX_TASKS {
             for region_count in 0..=MAX_REGIONS {
-                assert!(compare(&tasks[..task_count], &regions[..region_count]).is_ok());
+                assert!(compare(&tasks[..task_count], &regions[..region_count], channels).is_ok());
             }
         }
     }

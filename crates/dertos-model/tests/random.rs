@@ -208,7 +208,7 @@ proptest! {
             access: Access::ReadWrite,
             shared: false,
         });
-        let mut kernel = Kernel::boot(&board, &config, &regions, |tid, _| {
+        let mut kernel = Kernel::boot(&board, &config, &regions, &[], |tid, _| {
             Some(Saved { id: registers[tid], call: (0, 0) })
         });
         // A position in the stack of a task, and one in no stack.

@@ -320,20 +320,80 @@ theorem tasks_valid_spec (tasks : Slice TaskConfig) (regions : Slice Region) :
   apply tasks_valid_loop_spec
   simp
 
+/-! ## Channels -/
+
+@[step]
+theorem channel_valid_spec (tasks : Slice TaskConfig) (c : Channel) :
+    config.channel_valid tasks c ⦃ r => r = true ↔ ChannelOk tasks.val c ⦄ := by
+  unfold config.channel_valid
+  simp only []
+  split
+  · have hfrom : c.from.val < tasks.val.length := by scalar_tac
+    split
+    · have hto : c.to.val < tasks.val.length := by scalar_tac
+      step as ⟨sender, hsender⟩
+      step as ⟨receiver, hreceiver⟩
+      have hsender' : tasks.val[c.from.val]? = some sender := by
+        rw [List.getElem?_eq_getElem hfrom, hsender]
+      have hreceiver' : tasks.val[c.to.val]? = some receiver := by
+        rw [List.getElem?_eq_getElem hto, hreceiver]
+      simp [ChannelOk, hsender', hreceiver']
+    · have : tasks.val[c.to.val]? = none := by simp; scalar_tac
+      simp [ChannelOk, this]
+  · have : tasks.val[c.from.val]? = none := by simp; scalar_tac
+    simp [ChannelOk, this]
+
+/-- The loop of `channels_valid`. Invariant: `ok1` says whether the first
+`i` channels are in order. -/
+theorem channels_valid_loop_spec (tasks : Slice TaskConfig) (channels : Slice Channel)
+    (ok1 : Bool) (i : Usize)
+    (h : ok1 = true ↔ ∀ c ∈ channels.val.take i.val, ChannelOk tasks.val c) :
+    config.channels_valid_loop tasks channels ok1 i
+      ⦃ r => r = true ↔ ∀ c ∈ channels.val, ChannelOk tasks.val c ⦄ := by
+  unfold config.channels_valid_loop
+  apply loop.spec_decr_nat (fun p => channels.length - p.2.val)
+    (fun p => p.1 = true ↔ ∀ c ∈ channels.val.take p.2.val, ChannelOk tasks.val c) _ _ _ ?_ h
+  rintro ⟨ok1, i⟩ h
+  simp only [config.channels_valid_loop.body]
+  simp only at h
+  split
+  case isFalse =>
+    have : channels.val.take i.val = channels.val := List.take_of_length_le (by scalar_tac)
+    simp_all
+  case isTrue =>
+    have hlt : i.val < channels.val.length := by scalar_tac
+    step as ⟨c, hc⟩
+    step as ⟨b, hb⟩
+    split <;> step as ⟨i2, hi2⟩ <;>
+      refine ⟨?_, by scalar_tac⟩ <;>
+      simp_all [forall_take_succ hlt]
+
+-- PROVES: REQ-KRN-001
+/-- `channels_valid` never fails, and says whether every channel is in
+order. -/
+@[step]
+theorem channels_valid_spec (tasks : Slice TaskConfig) (channels : Slice Channel) :
+    config.channels_valid tasks channels
+      ⦃ r => r = true ↔ ∀ c ∈ channels.val, ChannelOk tasks.val c ⦄ := by
+  unfold config.channels_valid
+  apply channels_valid_loop_spec
+  simp
+
 /-! ## The whole configuration -/
 
-/-- A valid configuration is one in which every region and every task is in
-order. -/
-theorem valid_iff (tasks : List TaskConfig) (regions : List Region) :
-    Valid tasks regions ↔
+/-- A valid configuration is one in which every region, every task and
+every channel is in order. -/
+theorem valid_iff (tasks : List TaskConfig) (regions : List Region) (channels : List Channel) :
+    Valid tasks regions channels ↔
       (∀ r ∈ regions, RegionOk tasks regions r) ∧
-      (∀ t x, tasks[t]? = some x → TaskOk tasks regions t x) := by
+      (∀ t x, tasks[t]? = some x → TaskOk tasks regions t x) ∧
+      (∀ c ∈ channels, ChannelOk tasks c) := by
   constructor
   · intro h
     exact ⟨fun r hr => ⟨h.wellFormed r hr, h.apart r hr⟩,
-      fun t x hx => ⟨h.ownStack t x hx, h.yields x (List.mem_of_getElem? hx)⟩⟩
-  · rintro ⟨hr, ht⟩
-    refine ⟨fun r h => (hr r h).1, fun a h => (hr a h).2, fun t x hx => (ht t x hx).1, ?_⟩
+      fun t x hx => ⟨h.ownStack t x hx, h.yields x (List.mem_of_getElem? hx)⟩, h.channels⟩
+  · rintro ⟨hr, ht, hc⟩
+    refine ⟨fun r h => (hr r h).1, fun a h => (hr a h).2, fun t x hx => (ht t x hx).1, ?_, hc⟩
     intro a ha
     obtain ⟨t, hx⟩ := List.getElem?_of_mem ha
     exact (ht t a hx).2
@@ -342,16 +402,22 @@ theorem valid_iff (tasks : List TaskConfig) (regions : List Region) :
 -- PROVES: REQ-CFG-001
 -- PROVES: REQ-CFG-002
 -- PROVES: REQ-CFG-003
+-- PROVES: REQ-CFG-007
 /-- `validate` never fails, and accepts exactly the valid configurations. -/
 @[step]
-theorem validate_spec (tasks : Slice TaskConfig) (regions : Slice Region) :
-    config.validate tasks regions ⦃ r => r = true ↔ Valid tasks.val regions.val ⦄ := by
+theorem validate_spec (tasks : Slice TaskConfig) (regions : Slice Region)
+    (channels : Slice Channel) :
+    config.validate tasks regions channels
+      ⦃ r => r = true ↔ Valid tasks.val regions.val channels.val ⦄ := by
   unfold config.validate
   step as ⟨b, hb⟩
   split
   · step as ⟨b1, hb1⟩
-    simp_all [valid_iff]
-    exact fun _ => hb
+    split
+    · step as ⟨b2, hb2⟩
+      simp_all [valid_iff]
+      exact ⟨fun h => ⟨hb, hb1, h⟩, fun h => h.2.2⟩
+    · simp_all [valid_iff]
   · simp_all [valid_iff]
 
 /-- Two regions that have an address in common overlap. -/
@@ -367,7 +433,7 @@ is in memory that two tasks both declared shared, and neither task can
 write it unless it is at least as critical as the other. In particular, no
 task has any access to an address the kernel uses. -/
 theorem Valid.isolation {tasks : List TaskConfig} {regions : List Region}
-    (h : Valid tasks regions) {a b : Region} (ha : a ∈ regions) (hb : b ∈ regions)
+    {channels : List Channel} (h : Valid tasks regions channels) {a b : Region} (ha : a ∈ regions) (hb : b ∈ regions)
     {x : Nat} (hxa : Contains a x) (hxb : Contains b x) (hne : a.owner ≠ b.owner) :
     MayOverlap tasks a b := by
   rcases (h.apart a ha b hb).2 with heq | hno | hmay
@@ -380,7 +446,7 @@ theorem Valid.isolation {tasks : List TaskConfig} {regions : List Region}
 region can be executed through none, whoever owns the two: no task can run
 what it or another task has written. -/
 theorem Valid.write_xor_execute {tasks : List TaskConfig} {regions : List Region}
-    (h : Valid tasks regions) {a b : Region} (ha : a ∈ regions) (hb : b ∈ regions)
+    {channels : List Channel} (h : Valid tasks regions channels) {a b : Region} (ha : a ∈ regions) (hb : b ∈ regions)
     {x : Nat} (hxa : Contains a x) (hxb : Contains b x) (hw : a.access = .ReadWrite) :
     b.access ≠ .ReadExecute :=
   fun hx => (h.apart a ha b hb).1 ⟨hw, hx, Overlap.of_common hxa hxb⟩
@@ -443,7 +509,7 @@ theorem stack_holds_spec (tasks : Slice TaskConfig) (regions : Slice Region)
 region of the kernel or of another task: what the kernel reads there, only
 that task can have written. -/
 theorem Valid.stack_private {tasks : List TaskConfig} {regions : List Region}
-    (h : Valid tasks regions) {tid low high : Nat} (hs : StackHolds tasks regions tid low high)
+    {channels : List Channel} (h : Valid tasks regions channels) {tid low high : Nat} (hs : StackHolds tasks regions tid low high)
     {x : Nat} (hx : low ≤ x ∧ x < high) {b : Region} (hb : b ∈ regions) (hxb : Contains b x) :
     ownerTask b.owner = some tid := by
   obtain ⟨entry, stack, hentry, hstack, hlow, _, hhigh⟩ := hs
@@ -456,5 +522,25 @@ theorem Valid.stack_private {tasks : List TaskConfig} {regions : List Region}
   · rw [← heq]; exact howner
   · exact absurd (Overlap.of_common hxs hxb) hno
   · simp_all
+
+/-! ## What a valid configuration says about waiting -/
+
+-- PROVES: REQ-CFG-007
+/-- In a valid configuration, a task sends only to a task that is more
+urgent than it and at least as critical. A sender waits for its receiver,
+so no task waits for a less urgent or a less critical one; and because
+"more urgent" has no circles, tasks cannot wait for each other in one. -/
+theorem Valid.sends_upwards {tasks : List TaskConfig} {regions : List Region}
+    {channels : List Channel} (h : Valid tasks regions channels) {c : Channel}
+    (hc : c ∈ channels) :
+    ∃ sender receiver, tasks[c.from.val]? = some sender ∧ tasks[c.to.val]? = some receiver ∧
+      receiver.priority.val < sender.priority.val ∧
+      sender.criticality.val ≤ receiver.criticality.val := by
+  obtain ⟨sender, receiver, hsender, hreceiver, hurgent⟩ := h.channels c hc
+  refine ⟨sender, receiver, hsender, hreceiver, hurgent, ?_⟩
+  -- Were the receiver less critical, it could not be more urgent.
+  have := h.yields receiver (List.mem_of_getElem? hreceiver) sender (List.mem_of_getElem? hsender)
+  simp only [Yields] at this
+  omega
 
 end DeRTOS.Proofs

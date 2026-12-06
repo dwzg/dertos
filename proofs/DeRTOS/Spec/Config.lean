@@ -4,7 +4,7 @@ import DeRTOS.Extracted.DertosCore
 # Configuration specification
 
 What it means for a static configuration to keep tasks apart, stated over
-the task table and the region table as plain lists. This file uses the data
+the task table, the region table and the channel table as plain lists. This file uses the data
 types generated from `dertos-core` but none of its functions.
 -/
 
@@ -68,9 +68,16 @@ A smaller number is a more urgent priority. -/
 def Yields (a b : TaskConfig) : Prop :=
   a.criticality.val < b.criticality.val → b.priority.val ≤ a.priority.val
 
+/-- Both tasks of the channel exist, and the receiver is more urgent than
+the sender. A smaller number is a more urgent priority. -/
+def ChannelOk (tasks : List TaskConfig) (c : Channel) : Prop :=
+  ∃ sender receiver, tasks[c.from.val]? = some sender ∧ tasks[c.to.val]? = some receiver ∧
+    receiver.priority.val < sender.priority.val
+
 /-- A configuration that keeps every task from disturbing the kernel and
 every more critical task. -/
-structure Valid (tasks : List TaskConfig) (regions : List Region) : Prop where
+structure Valid (tasks : List TaskConfig) (regions : List Region) (channels : List Channel) :
+    Prop where
   -- Every region exists and has an owner that exists.
   wellFormed : ∀ r ∈ regions, WellFormed tasks r
   -- Every region leaves every other undisturbed.
@@ -80,6 +87,8 @@ structure Valid (tasks : List TaskConfig) (regions : List Region) : Prop where
     HasStack regions tid entry
   -- Every task yields to every more critical task.
   yields : ∀ a ∈ tasks, ∀ b ∈ tasks, Yields a b
+  -- Every task sends only to more urgent tasks.
+  channels : ∀ c ∈ channels, ChannelOk tasks c
 
 /-- The addresses from `low` up to, but not including, `high` lie in the
 stack of task `tid`. With `low = high`: that position does. -/

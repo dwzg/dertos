@@ -45,8 +45,8 @@ in a generated file.
    each architecture's encoder, which refuses a region it cannot express
    exactly (REQ-MPU-001, REQ-MPU-003, REQ-MPU-004; ADR 0013).
 6. **A generator writes the tables.** `system.toml` lists the tasks:
-   name, priority, criticality, and the sizes of the stack, of the code
-   and of the variables. The board's build script gives this description
+   name, priority, criticality, the sizes of the stack, of the code and of
+   the variables, and the tasks it sends messages to (ADR 0015). The board's build script gives this description
    and the machine's memory to `dertos-config`, which takes each task's
    stack and variables from the top of the RAM and its code from the top
    of the flash, and gives the kernel what is left of both. The same
@@ -81,6 +81,7 @@ in a generated file.
 - The check compares every region with every other one. That is quadratic,
   which is acceptable for the tens of regions a sensor has, and it runs
   once at build time and once at boot.
-- The rules of ADR 0009 about dependencies and about faults are not in the
-  tables yet. They need the communication rights of Phase 3 and the fault
-  policy, and extend `TaskConfig` then.
+- Who may send messages to whom is a third flat table, `channels`, added
+  with ADR 0015. It carries the rule of ADR 0009 about dependencies. The
+  rule about faults is not in the tables yet; it needs the fault policy
+  of Phase 3.

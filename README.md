@@ -13,7 +13,9 @@ keeps tasks apart is proven and runs again at boot, and memory protection
 enforces it on all three architectures: a task that reaches outside its
 own memory is stopped. Each task is a program of its own, with its own
 piece of flash: it cannot read the kernel's code or another task's, and
-it is written without unsafe code. At every entry the kernel checks that its own state
+it is written without unsafe code. Who may send messages to whom is part
+of the description, and proven to rule out tasks that wait for each other;
+the messages themselves come next. At every entry the kernel checks that its own state
 is one the proofs say is possible, and halts if a hardware fault has
 changed it. The same scenarios produce the same trace on all three
 architectures. Requirements, code, proofs and tests are tied together by

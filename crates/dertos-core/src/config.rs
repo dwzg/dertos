@@ -1,11 +1,12 @@
 //! The static configuration of a system, and the check that it keeps tasks
 //! apart.
 //!
-//! Two tables describe a system and never change while it runs: its tasks
-//! and its memory regions. [`validate`] accepts a configuration only if no
-//! task can disturb the kernel or a more critical task through memory or
-//! through its priority (ADR 0009). It runs when a system is built and again
-//! when it boots.
+//! Three tables describe a system and never change while it runs: its
+//! tasks, its memory regions, and its channels, which say who may send
+//! messages to whom. [`validate`] accepts a configuration only if no task
+//! can disturb the kernel or a more critical task through memory, through
+//! its priority or by making it wait (ADR 0009). It runs when a system is
+//! built and again when it boots.
 //!
 //! Proven in `proofs/DeRTOS/Proofs/Config.lean`.
 
@@ -58,6 +59,16 @@ pub struct TaskConfig {
     pub criticality: u8,
     /// The index of the region that holds the task's stack.
     pub stack: usize,
+}
+
+/// One entry of the static channel table: a task that may send messages,
+/// and the task that it may send them to. The sender waits for the answer.
+#[derive(Clone, Copy)]
+pub struct Channel {
+    /// The index of the task that sends.
+    pub from: usize,
+    /// The index of the task that receives and answers.
+    pub to: usize,
 }
 
 /// One past the last address there is.
@@ -227,14 +238,49 @@ pub fn tasks_valid(tasks: &[TaskConfig], regions: &[Region]) -> bool {
     ok
 }
 
+/// Whether both tasks of `channel` exist and the receiver is more urgent
+/// than the sender. The receiver is then at least as critical as well,
+/// because no task is more urgent than a more critical one.
+fn channel_valid(tasks: &[TaskConfig], channel: Channel) -> bool {
+    if channel.from < tasks.len() {
+        if channel.to < tasks.len() {
+            let from = tasks[channel.from];
+            let to = tasks[channel.to];
+            to.priority < from.priority
+        } else {
+            false
+        }
+    } else {
+        false
+    }
+}
+
+/// Whether every task sends only to tasks that are more urgent than it. A
+/// sender waits for its receiver, so no task then waits for a less urgent
+/// one, and tasks cannot wait for each other in a circle.
+// IMPLEMENTS: REQ-CFG-007
+// IMPLEMENTS: REQ-KRN-001
+pub fn channels_valid(tasks: &[TaskConfig], channels: &[Channel]) -> bool {
+    let mut ok = true;
+    let mut i: usize = 0;
+    while i < channels.len() {
+        if !channel_valid(tasks, channels[i]) {
+            ok = false;
+        }
+        i += 1;
+    }
+    ok
+}
+
 /// Whether the configuration keeps every task from disturbing the kernel
 /// and every more critical task.
 // IMPLEMENTS: REQ-CFG-001
 // IMPLEMENTS: REQ-CFG-002
 // IMPLEMENTS: REQ-CFG-003
+// IMPLEMENTS: REQ-CFG-007
 // IMPLEMENTS: REQ-KRN-001
-pub fn validate(tasks: &[TaskConfig], regions: &[Region]) -> bool {
-    regions_valid(tasks, regions) && tasks_valid(tasks, regions)
+pub fn validate(tasks: &[TaskConfig], regions: &[Region], channels: &[Channel]) -> bool {
+    regions_valid(tasks, regions) && tasks_valid(tasks, regions) && channels_valid(tasks, channels)
 }
 
 /// Whether the addresses from `low` up to, but not including, `high` lie in
@@ -301,6 +347,11 @@ mod tests {
     const STACK_0: Region = region(Owner::Task(0), 0x2000_1000, 0x400, Access::ReadWrite);
     const STACK_1: Region = region(Owner::Task(1), 0x2000_1400, 0x400, Access::ReadWrite);
     const REGIONS: [Region; 3] = [KERNEL, STACK_0, STACK_1];
+
+    /// Whether a configuration without channels is valid.
+    fn validate(tasks: &[TaskConfig], regions: &[Region]) -> bool {
+        super::validate(tasks, regions, &[])
+    }
 
     /// The valid configuration with one more region.
     fn with(extra: Region) -> [Region; 4] {
@@ -451,6 +502,42 @@ mod tests {
         assert!(!order([task(1, 2, 1), task(0, 1, 2)]));
         // Among equals, any order.
         assert!(order([task(1, 1, 1), task(0, 1, 2)]));
+    }
+
+    // TESTS: REQ-CFG-007
+    #[test]
+    fn a_task_sends_only_to_a_more_urgent_task() {
+        let sends = |tasks: [TaskConfig; 2], from, to| {
+            super::validate(&tasks, &REGIONS, &[Channel { from, to }])
+        };
+        // Task 1 is less urgent than task 0.
+        assert!(sends(TASKS, 1, 0));
+        assert!(!sends(TASKS, 0, 1));
+        // As urgent is not enough.
+        assert!(!sends([task(1, 2, 1), task(1, 1, 2)], 1, 0));
+        // The receiver is then no less critical: the other way round, the
+        // tasks alone are refused.
+        assert!(!sends([task(0, 1, 1), task(1, 2, 2)], 1, 0));
+        assert!(!validate(&[task(0, 1, 1), task(1, 2, 2)], &REGIONS));
+        // No task sends to itself, or to or from a task that does not exist.
+        assert!(!sends(TASKS, 0, 0));
+        assert!(!sends(TASKS, 1, 2));
+        assert!(!sends(TASKS, 2, 0));
+    }
+
+    // TESTS: REQ-CFG-007
+    #[test]
+    fn every_channel_is_checked() {
+        let good = Channel { from: 1, to: 0 };
+        let bad = Channel { from: 0, to: 1 };
+        assert!(channels_valid(&TASKS, &[]));
+        assert!(channels_valid(&TASKS, &[good, good]));
+        for channels in [[bad, good, good], [good, bad, good], [good, good, bad]] {
+            assert!(!channels_valid(&TASKS, &channels));
+            assert!(!super::validate(&TASKS, &REGIONS, &channels));
+        }
+        // Valid channels do not make up for regions or tasks that are not.
+        assert!(!super::validate(&TASKS, &[KERNEL], &[good]));
     }
 
     // TESTS: REQ-CTX-002

@@ -198,8 +198,8 @@ range of addresses that exists and belongs to the kernel or to a task that \
 exists, and if two regions of different owners have an address in common \
 only when both belong to tasks, both are declared shared, and neither is \
 writable by a task less critical than the owner of the other. It accepts \
-every configuration that meets these conditions and those of REQ-CFG-002 \
-and REQ-CFG-003."""
+every configuration that meets these conditions and those of REQ-CFG-002, \
+REQ-CFG-003, REQ-CFG-006 and REQ-CFG-007."""
 verification = ["proof", "model-check", "test"]
 
 [[requirement]]
@@ -230,6 +230,17 @@ No task can then execute what it or another task has written."""
 verification = ["proof", "model-check", "test"]
 
 [[requirement]]
+id = "REQ-CFG-007"
+title = "A task sends messages only to a more urgent task"
+text = """
+The validator accepts a configuration only if, for every channel, the task \
+that sends and the task that receives both exist and the receiver has a \
+more urgent priority than the sender. A sender waits for its receiver, so \
+in an accepted configuration no task waits for a task that is less urgent \
+or less critical than itself, and no tasks wait for each other in a circle."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
 id = "REQ-CFG-004"
 title = "No task runs under a configuration that the validator refuses"
 text = """
@@ -249,7 +260,8 @@ which it can read and execute but not write; and, if it has variables, a \
 private, writable region for them. Each has the described size, which is a \
 power of two, and is aligned to its size; stack and variables lie inside \
 the RAM and code inside the flash. The kernel gets two regions: the RAM and \
-the flash that the tasks leave. For the kernel and for each task the \
+the flash that the tasks leave. For every task that a task is described to \
+send messages to, there is a channel from the one to the other. For the kernel and for each task the \
 generator also gives the memory to link it into, which is exactly its code \
 and its variables. It refuses a description that cannot become such tables, \
 and gives the reason."""

@@ -34,7 +34,7 @@ use dertos_arch_riscv32::{
     pmp::{Protection, protect},
     trap,
 };
-use dertos_kernel::config::{Region, TaskConfig};
+use dertos_kernel::config::{Channel, Region, TaskConfig};
 use dertos_kernel::{Board, Halt, Kernel, entry_of};
 use dertos_semihosting::{Console, exit};
 pub use trap::Context;
@@ -58,7 +58,7 @@ const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
 #[macro_export]
 macro_rules! scenario {
     ($name:literal) => {
-        // `TASKS` and `REGIONS`.
+        // `TASKS`, `REGIONS` and `CHANNELS`.
         include!(concat!(env!("OUT_DIR"), "/", $name, "/system.rs"));
 
         static SYSTEM: $crate::System<{ TASKS.len() }> = $crate::System::new();
@@ -67,7 +67,7 @@ macro_rules! scenario {
         extern "C" fn dertos_init() {
             // SAFETY: the reset code calls this once, before the first
             // trap, and the tables are the ones generated for this image.
-            unsafe { SYSTEM.init(&TASKS, &REGIONS) }
+            unsafe { SYSTEM.init(&TASKS, &REGIONS, &CHANNELS) }
         }
 
         #[unsafe(no_mangle)]
@@ -115,7 +115,12 @@ impl<const N: usize> System<N> {
     /// regions of the tasks are then memory, and the linker keeps the
     /// kernel out of it.
     // IMPLEMENTS: REQ-TSK-001
-    pub unsafe fn init(&self, tasks: &'static [TaskConfig; N], regions: &'static [Region]) {
+    pub unsafe fn init(
+        &self,
+        tasks: &'static [TaskConfig; N],
+        regions: &'static [Region],
+        channels: &[Channel],
+    ) {
         // SAFETY: the caller guarantees that nothing else refers to the
         // kernel or to the protection table yet.
         let (kernel, protection) =
@@ -142,7 +147,7 @@ impl<const N: usize> System<N> {
             clock: CLOCK,
             entries: 0,
         };
-        kernel.write(Kernel::boot(board, tasks, regions, start));
+        kernel.write(Kernel::boot(board, tasks, regions, channels, start));
     }
 
     /// Handles a trap. `context` holds the registers of what was

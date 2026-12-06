@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace dertos_core
 
 /-- [dertos_core::config::Access]
-    Source: 'crates/dertos-core/src/config.rs', lines 18:0-25:1
+    Source: 'crates/dertos-core/src/config.rs', lines 19:0-26:1
     Visibility: public -/
 @[discriminant isize]
 inductive config.Access where
@@ -30,28 +30,28 @@ inductive config.Access where
 | ReadExecute : config.Access
 
 /-- [dertos_core::config::{impl core::clone::Clone for dertos_core::config::Access}::clone]:
-    Source: 'crates/dertos-core/src/config.rs', lines 17:9-17:14
+    Source: 'crates/dertos-core/src/config.rs', lines 18:9-18:14
     Visibility: public -/
 def config.Access.Insts.CoreCloneClone.clone
   (self : config.Access) : Result config.Access := do
   ok self
 
 /-- Trait implementation: [dertos_core::config::{impl core::clone::Clone for dertos_core::config::Access}]
-    Source: 'crates/dertos-core/src/config.rs', lines 17:9-17:14 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 18:9-18:14 -/
 @[reducible]
 def config.Access.Insts.CoreCloneClone : core.clone.Clone config.Access := {
   clone := config.Access.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [dertos_core::config::{impl core::marker::Copy for dertos_core::config::Access}]
-    Source: 'crates/dertos-core/src/config.rs', lines 17:16-17:20 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 18:16-18:20 -/
 @[reducible]
 def config.Access.Insts.CoreMarkerCopy : core.marker.Copy config.Access := {
   cloneInst := config.Access.Insts.CoreCloneClone
 }
 
 /-- [dertos_core::config::Owner]
-    Source: 'crates/dertos-core/src/config.rs', lines 29:0-34:1
+    Source: 'crates/dertos-core/src/config.rs', lines 30:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive config.Owner where
@@ -59,28 +59,28 @@ inductive config.Owner where
 | Task : Std.Usize → config.Owner
 
 /-- [dertos_core::config::{impl core::clone::Clone for dertos_core::config::Owner}::clone]:
-    Source: 'crates/dertos-core/src/config.rs', lines 28:9-28:14
+    Source: 'crates/dertos-core/src/config.rs', lines 29:9-29:14
     Visibility: public -/
 def config.Owner.Insts.CoreCloneClone.clone
   (self : config.Owner) : Result config.Owner := do
   ok self
 
 /-- Trait implementation: [dertos_core::config::{impl core::clone::Clone for dertos_core::config::Owner}]
-    Source: 'crates/dertos-core/src/config.rs', lines 28:9-28:14 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 29:9-29:14 -/
 @[reducible]
 def config.Owner.Insts.CoreCloneClone : core.clone.Clone config.Owner := {
   clone := config.Owner.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [dertos_core::config::{impl core::marker::Copy for dertos_core::config::Owner}]
-    Source: 'crates/dertos-core/src/config.rs', lines 28:16-28:20 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 29:16-29:20 -/
 @[reducible]
 def config.Owner.Insts.CoreMarkerCopy : core.marker.Copy config.Owner := {
   cloneInst := config.Owner.Insts.CoreCloneClone
 }
 
 /-- [dertos_core::config::Region]
-    Source: 'crates/dertos-core/src/config.rs', lines 39:0-50:1
+    Source: 'crates/dertos-core/src/config.rs', lines 40:0-51:1
     Visibility: public -/
 structure config.Region where
   owner : config.Owner
@@ -90,28 +90,28 @@ structure config.Region where
   shared : Bool
 
 /-- [dertos_core::config::{impl core::clone::Clone for dertos_core::config::Region}::clone]:
-    Source: 'crates/dertos-core/src/config.rs', lines 38:9-38:14
+    Source: 'crates/dertos-core/src/config.rs', lines 39:9-39:14
     Visibility: public -/
 def config.Region.Insts.CoreCloneClone.clone
   (self : config.Region) : Result config.Region := do
   ok self
 
 /-- Trait implementation: [dertos_core::config::{impl core::clone::Clone for dertos_core::config::Region}]
-    Source: 'crates/dertos-core/src/config.rs', lines 38:9-38:14 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 39:9-39:14 -/
 @[reducible]
 def config.Region.Insts.CoreCloneClone : core.clone.Clone config.Region := {
   clone := config.Region.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [dertos_core::config::{impl core::marker::Copy for dertos_core::config::Region}]
-    Source: 'crates/dertos-core/src/config.rs', lines 38:16-38:20 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 39:16-39:20 -/
 @[reducible]
 def config.Region.Insts.CoreMarkerCopy : core.marker.Copy config.Region := {
   cloneInst := config.Region.Insts.CoreCloneClone
 }
 
 /-- [dertos_core::config::TaskConfig]
-    Source: 'crates/dertos-core/src/config.rs', lines 54:0-61:1
+    Source: 'crates/dertos-core/src/config.rs', lines 55:0-62:1
     Visibility: public -/
 structure config.TaskConfig where
   priority : Std.U8
@@ -119,14 +119,14 @@ structure config.TaskConfig where
   stack : Std.Usize
 
 /-- [dertos_core::config::{impl core::clone::Clone for dertos_core::config::TaskConfig}::clone]:
-    Source: 'crates/dertos-core/src/config.rs', lines 53:9-53:14
+    Source: 'crates/dertos-core/src/config.rs', lines 54:9-54:14
     Visibility: public -/
 def config.TaskConfig.Insts.CoreCloneClone.clone
   (self : config.TaskConfig) : Result config.TaskConfig := do
   ok self
 
 /-- Trait implementation: [dertos_core::config::{impl core::clone::Clone for dertos_core::config::TaskConfig}]
-    Source: 'crates/dertos-core/src/config.rs', lines 53:9-53:14 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 54:9-54:14 -/
 @[reducible]
 def config.TaskConfig.Insts.CoreCloneClone : core.clone.Clone config.TaskConfig
   := {
@@ -134,27 +134,55 @@ def config.TaskConfig.Insts.CoreCloneClone : core.clone.Clone config.TaskConfig
 }
 
 /-- Trait implementation: [dertos_core::config::{impl core::marker::Copy for dertos_core::config::TaskConfig}]
-    Source: 'crates/dertos-core/src/config.rs', lines 53:16-53:20 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 54:16-54:20 -/
 @[reducible]
 def config.TaskConfig.Insts.CoreMarkerCopy : core.marker.Copy config.TaskConfig
   := {
   cloneInst := config.TaskConfig.Insts.CoreCloneClone
 }
 
+/-- [dertos_core::config::Channel]
+    Source: 'crates/dertos-core/src/config.rs', lines 67:0-72:1
+    Visibility: public -/
+structure config.Channel where
+  «from» : Std.Usize
+  «to» : Std.Usize
+
+/-- [dertos_core::config::{impl core::clone::Clone for dertos_core::config::Channel}::clone]:
+    Source: 'crates/dertos-core/src/config.rs', lines 66:9-66:14
+    Visibility: public -/
+def config.Channel.Insts.CoreCloneClone.clone
+  (self : config.Channel) : Result config.Channel := do
+  ok self
+
+/-- Trait implementation: [dertos_core::config::{impl core::clone::Clone for dertos_core::config::Channel}]
+    Source: 'crates/dertos-core/src/config.rs', lines 66:9-66:14 -/
+@[reducible]
+def config.Channel.Insts.CoreCloneClone : core.clone.Clone config.Channel := {
+  clone := config.Channel.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [dertos_core::config::{impl core::marker::Copy for dertos_core::config::Channel}]
+    Source: 'crates/dertos-core/src/config.rs', lines 66:16-66:20 -/
+@[reducible]
+def config.Channel.Insts.CoreMarkerCopy : core.marker.Copy config.Channel := {
+  cloneInst := config.Channel.Insts.CoreCloneClone
+}
+
 /-- [dertos_core::config::ADDRESS_SPACE]
-    Source: 'crates/dertos-core/src/config.rs', lines 64:0-64:41 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 75:0-75:41 -/
 @[global_simps, irreducible]
 def config.ADDRESS_SPACE : Std.U64 := 4294967296#u64
 
 /-- [dertos_core::config::limit]:
-    Source: 'crates/dertos-core/src/config.rs', lines 67:0-69:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 78:0-80:1 -/
 def config.limit (region : config.Region) : Result Std.U64 := do
   let i ← lift (UScalar.cast .U64 region.base)
   let i1 ← lift (UScalar.cast .U64 region.size)
   i + i1
 
 /-- [dertos_core::config::overlap]:
-    Source: 'crates/dertos-core/src/config.rs', lines 72:0-74:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 83:0-85:1 -/
 def config.overlap (a : config.Region) (b : config.Region) : Result Bool := do
   let i ← lift (UScalar.cast .U64 a.base)
   let i1 ← config.limit b
@@ -166,7 +194,7 @@ def config.overlap (a : config.Region) (b : config.Region) : Result Bool := do
   else ok false
 
 /-- [dertos_core::config::same_owner]:
-    Source: 'crates/dertos-core/src/config.rs', lines 76:0-87:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 87:0-98:1 -/
 def config.same_owner (a : config.Owner) (b : config.Owner) : Result Bool := do
   match a with
   | config.Owner.Kernel =>
@@ -179,7 +207,7 @@ def config.same_owner (a : config.Owner) (b : config.Owner) : Result Bool := do
     | config.Owner.Task tb => ok (ta = tb)
 
 /-- [dertos_core::config::criticality]:
-    Source: 'crates/dertos-core/src/config.rs', lines 91:0-97:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 102:0-108:1 -/
 def config.criticality
   (tasks : Slice config.TaskConfig) (tid : Std.Usize) : Result Std.U8 := do
   let i := Slice.len tasks
@@ -189,7 +217,7 @@ def config.criticality
   else ok 0#u8
 
 /-- [dertos_core::config::may_overlap]:
-    Source: 'crates/dertos-core/src/config.rs', lines 102:0-117:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 113:0-128:1 -/
 def config.may_overlap
   (tasks : Slice config.TaskConfig) (a : config.Region) (b : config.Region) :
   Result Bool
@@ -216,7 +244,7 @@ def config.may_overlap
       else ok false
 
 /-- [dertos_core::config::injects]:
-    Source: 'crates/dertos-core/src/config.rs', lines 122:0-132:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 133:0-143:1 -/
 def config.injects (a : config.Region) (b : config.Region) : Result Bool := do
   match a.access with
   | config.Access.ReadOnly => ok false
@@ -228,7 +256,7 @@ def config.injects (a : config.Region) (b : config.Region) : Result Bool := do
   | config.Access.ReadExecute => ok false
 
 /-- [dertos_core::config::apart]:
-    Source: 'crates/dertos-core/src/config.rs', lines 135:0-137:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 146:0-148:1 -/
 def config.apart
   (tasks : Slice config.TaskConfig) (a : config.Region) (b : config.Region) :
   Result Bool
@@ -247,7 +275,7 @@ def config.apart
       else ok true
 
 /-- [dertos_core::config::apart_from_all]: loop body 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 143:4-148:5 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 154:4-159:5 -/
 @[rust_loop_body]
 def config.apart_from_all_loop.body
   (tasks : Slice config.TaskConfig) (regions : Slice config.Region)
@@ -267,7 +295,7 @@ def config.apart_from_all_loop.body
   else ok (done ok1)
 
 /-- [dertos_core::config::apart_from_all]: loop 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 143:4-148:5 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 154:4-159:5 -/
 @[rust_loop]
 def config.apart_from_all_loop
   (tasks : Slice config.TaskConfig) (regions : Slice config.Region)
@@ -279,7 +307,7 @@ def config.apart_from_all_loop
     (ok1, i)
 
 /-- [dertos_core::config::apart_from_all]:
-    Source: 'crates/dertos-core/src/config.rs', lines 140:0-150:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 151:0-161:1 -/
 @[reducible]
 def config.apart_from_all
   (tasks : Slice config.TaskConfig) (regions : Slice config.Region)
@@ -289,7 +317,7 @@ def config.apart_from_all
   config.apart_from_all_loop tasks regions a true 0#usize
 
 /-- [dertos_core::config::owned]:
-    Source: 'crates/dertos-core/src/config.rs', lines 153:0-158:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 164:0-169:1 -/
 def config.owned
   (tasks : Slice config.TaskConfig) (owner : config.Owner) (shared : Bool) :
   Result Bool
@@ -300,7 +328,7 @@ def config.owned
                              ok (tid < i)
 
 /-- [dertos_core::config::well_formed]:
-    Source: 'crates/dertos-core/src/config.rs', lines 162:0-164:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 173:0-175:1 -/
 def config.well_formed
   (tasks : Slice config.TaskConfig) (region : config.Region) :
   Result Bool
@@ -314,7 +342,7 @@ def config.well_formed
   else ok false
 
 /-- [dertos_core::config::regions_valid]: loop body 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 172:4-178:5
+    Source: 'crates/dertos-core/src/config.rs', lines 183:4-189:5
     Visibility: public -/
 @[rust_loop_body]
 def config.regions_valid_loop.body
@@ -341,7 +369,7 @@ def config.regions_valid_loop.body
   else ok (done ok1)
 
 /-- [dertos_core::config::regions_valid]: loop 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 172:4-178:5
+    Source: 'crates/dertos-core/src/config.rs', lines 183:4-189:5
     Visibility: public -/
 @[rust_loop]
 def config.regions_valid_loop
@@ -354,7 +382,7 @@ def config.regions_valid_loop
     (ok1, i)
 
 /-- [dertos_core::config::regions_valid]:
-    Source: 'crates/dertos-core/src/config.rs', lines 169:0-180:1
+    Source: 'crates/dertos-core/src/config.rs', lines 180:0-191:1
     Visibility: public -/
 @[reducible]
 def config.regions_valid
@@ -364,7 +392,7 @@ def config.regions_valid
   config.regions_valid_loop tasks regions true 0#usize
 
 /-- [dertos_core::config::stack_valid]:
-    Source: 'crates/dertos-core/src/config.rs', lines 184:0-196:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 195:0-207:1 -/
 def config.stack_valid
   (regions : Slice config.Region) (tid : Std.Usize) (entry : config.TaskConfig)
   :
@@ -388,7 +416,7 @@ def config.stack_valid
   else ok false
 
 /-- [dertos_core::config::yields_to_all]: loop body 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 202:4-208:5 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 213:4-219:5 -/
 @[rust_loop_body]
 def config.yields_to_all_loop.body
   (tasks : Slice config.TaskConfig) (a : config.TaskConfig) (ok1 : Bool)
@@ -410,7 +438,7 @@ def config.yields_to_all_loop.body
   else ok (done ok1)
 
 /-- [dertos_core::config::yields_to_all]: loop 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 202:4-208:5 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 213:4-219:5 -/
 @[rust_loop]
 def config.yields_to_all_loop
   (tasks : Slice config.TaskConfig) (a : config.TaskConfig) (ok1 : Bool)
@@ -422,14 +450,14 @@ def config.yields_to_all_loop
     (ok1, i)
 
 /-- [dertos_core::config::yields_to_all]:
-    Source: 'crates/dertos-core/src/config.rs', lines 199:0-210:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 210:0-221:1 -/
 @[reducible]
 def config.yields_to_all
   (tasks : Slice config.TaskConfig) (a : config.TaskConfig) : Result Bool := do
   config.yields_to_all_loop tasks a true 0#usize
 
 /-- [dertos_core::config::tasks_valid]: loop body 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 220:4-226:5
+    Source: 'crates/dertos-core/src/config.rs', lines 231:4-237:5
     Visibility: public -/
 @[rust_loop_body]
 def config.tasks_valid_loop.body
@@ -456,7 +484,7 @@ def config.tasks_valid_loop.body
   else ok (done ok1)
 
 /-- [dertos_core::config::tasks_valid]: loop 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 220:4-226:5
+    Source: 'crates/dertos-core/src/config.rs', lines 231:4-237:5
     Visibility: public -/
 @[rust_loop]
 def config.tasks_valid_loop
@@ -469,7 +497,7 @@ def config.tasks_valid_loop
     (ok1, i)
 
 /-- [dertos_core::config::tasks_valid]:
-    Source: 'crates/dertos-core/src/config.rs', lines 217:0-228:1
+    Source: 'crates/dertos-core/src/config.rs', lines 228:0-239:1
     Visibility: public -/
 @[reducible]
 def config.tasks_valid
@@ -478,20 +506,87 @@ def config.tasks_valid
   := do
   config.tasks_valid_loop tasks regions true 0#usize
 
+/-- [dertos_core::config::channel_valid]:
+    Source: 'crates/dertos-core/src/config.rs', lines 244:0-256:1 -/
+def config.channel_valid
+  (tasks : Slice config.TaskConfig) (channel : config.Channel) :
+  Result Bool
+  := do
+  let i := Slice.len tasks
+  if channel.from < i
+  then
+    let i1 := Slice.len tasks
+    if channel.to < i1
+    then
+      let «from» ← Slice.index_usize tasks channel.from
+      let «to» ← Slice.index_usize tasks channel.to
+      ok («to».priority < «from».priority)
+    else ok false
+  else ok false
+
+/-- [dertos_core::config::channels_valid]: loop body 0:
+    Source: 'crates/dertos-core/src/config.rs', lines 266:4-271:5
+    Visibility: public -/
+@[rust_loop_body]
+def config.channels_valid_loop.body
+  (tasks : Slice config.TaskConfig) (channels : Slice config.Channel)
+  (ok1 : Bool) (i : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  let i1 := Slice.len channels
+  if i < i1
+  then
+    let c ← Slice.index_usize channels i
+    let b ← config.channel_valid tasks c
+    let ok2 ← if b
+                then ok ok1
+                else ok false
+    let i2 ← i + 1#usize
+    ok (cont (ok2, i2))
+  else ok (done ok1)
+
+/-- [dertos_core::config::channels_valid]: loop 0:
+    Source: 'crates/dertos-core/src/config.rs', lines 266:4-271:5
+    Visibility: public -/
+@[rust_loop]
+def config.channels_valid_loop
+  (tasks : Slice config.TaskConfig) (channels : Slice config.Channel)
+  (ok1 : Bool) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (ok2, i1) => config.channels_valid_loop.body tasks channels ok2 i1)
+    (ok1, i)
+
+/-- [dertos_core::config::channels_valid]:
+    Source: 'crates/dertos-core/src/config.rs', lines 263:0-273:1
+    Visibility: public -/
+@[reducible]
+def config.channels_valid
+  (tasks : Slice config.TaskConfig) (channels : Slice config.Channel) :
+  Result Bool
+  := do
+  config.channels_valid_loop tasks channels true 0#usize
+
 /-- [dertos_core::config::validate]:
-    Source: 'crates/dertos-core/src/config.rs', lines 236:0-238:1
+    Source: 'crates/dertos-core/src/config.rs', lines 282:0-284:1
     Visibility: public -/
 def config.validate
-  (tasks : Slice config.TaskConfig) (regions : Slice config.Region) :
+  (tasks : Slice config.TaskConfig) (regions : Slice config.Region)
+  (channels : Slice config.Channel) :
   Result Bool
   := do
   let b ← config.regions_valid tasks regions
   if b
-  then config.tasks_valid tasks regions
+  then
+    let b1 ← config.tasks_valid tasks regions
+    if b1
+    then config.channels_valid tasks channels
+    else ok false
   else ok false
 
 /-- [dertos_core::config::stack_holds]:
-    Source: 'crates/dertos-core/src/config.rs', lines 248:0-266:1
+    Source: 'crates/dertos-core/src/config.rs', lines 294:0-312:1
     Visibility: public -/
 def config.stack_holds
   (tasks : Slice config.TaskConfig) (regions : Slice config.Region)

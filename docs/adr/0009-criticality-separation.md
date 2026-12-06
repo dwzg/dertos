@@ -1,8 +1,8 @@
 # ADR 0009: Separating tasks of different criticality
 
-Date: 2026-12-06. Status: accepted. The rules about memory and urgency are
-in the validator (ADR 0011); those about dependencies and faults follow
-with communication in Phase 3, and time budgets in Phase 5.
+Date: 2026-12-06. Status: accepted. The rules about memory, urgency and
+dependencies are in the validator (ADR 0011, ADR 0015); the rule about
+faults follows with the supervisor in Phase 3, and time budgets in Phase 5.
 
 ## TL;DR
 
@@ -63,5 +63,7 @@ task is wrong or hostile.
 - The rules also serve security: a compromised communication task is a less
   critical task that turned hostile (see `docs/security/threat-model.md`).
 - The memory and time rules are REQ-CFG-001 to REQ-CFG-003, proven with
-  the configuration format of ADR 0011. The dependency and fault rules
-  follow with communication in Phase 3.
+  the configuration format of ADR 0011. The dependency rule follows from
+  REQ-CFG-003 and REQ-CFG-007: a task waits only for a more urgent task,
+  which is at least as critical (`Valid.sends_upwards`, ADR 0015). The
+  fault rule follows with the supervisor in Phase 3.
