@@ -2,6 +2,14 @@
 
 Date: 2026-12-06. Status: accepted.
 
+## TL;DR
+
+Every tool and dependency is open source and free of charge. The compiler is upstream `rustc` at a pinned version; whoever needs the certificate of a qualified compiler can switch to one without changing code.
+
+## ELI5
+
+We only use tools that anyone can pick up for free and look inside. Then anybody can rebuild and re-check everything we did, without buying something or trusting a sealed box.
+
 ## Decision
 
 Every tool, library and dependency DeRTOS needs has an open-source licence

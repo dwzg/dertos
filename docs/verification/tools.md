@@ -17,6 +17,14 @@ one only deliberately, in its own change, and re-run `cargo xtask ci`.
 The Aeneas tool and the Aeneas Lean library must be the same commit. When
 updating, change both and regenerate with `cargo xtask extract`.
 
+## TL;DR
+
+The exact version of every tool and how to install it. All of them are free and open source. A version changes only on purpose, followed by a full run of the checks.
+
+## ELI5
+
+The list of what is in our toolbox, down to the model number, so that anyone can build the same thing and get the same result.
+
 ## Installation (macOS with Homebrew)
 
 ```sh

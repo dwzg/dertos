@@ -2,6 +2,14 @@
 
 Date: 2026-12-06. Status: accepted.
 
+## TL;DR
+
+Tasks, priorities, memory and who may talk to whom are fixed when the system is built. Tasks are small programs kept apart from each other; the kernel only schedules them and passes messages.
+
+## ELI5
+
+A sensor is like a play with a fixed cast: nobody new walks on stage halfway through. Because the cast never changes, the whole play can be checked before the curtain rises. And every actor has a room of their own, so one who trips cannot knock the others over.
+
 ## Context
 
 Candidates were: a static microkernel (everything declared at build time), a

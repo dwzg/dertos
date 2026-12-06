@@ -2,6 +2,14 @@
 
 Date: 2026-12-06. Status: accepted.
 
+## TL;DR
+
+DeRTOS is developed the way the functional-safety standard IEC 61508 and the security standard IEC 62443 expect: numbered requirements, evidence for each, hazard and threat analyses kept current. No certificate is claimed.
+
+## ELI5
+
+It is like keeping your homework neat and showing your working from the first day, although no teacher is checking yet. When one does, nothing has to be done again.
+
 ## Decision
 
 DeRTOS is developed so that a later assessment against IEC 61508 (functional

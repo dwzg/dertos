@@ -3,6 +3,7 @@
 //! Run `cargo xtask` for the list of commands. `cargo xtask ci` runs every
 //! check; hosted CI, if any, only calls that.
 
+mod documents;
 mod trace;
 
 use std::error::Error;
@@ -31,15 +32,16 @@ const CHECKS: &[Check] = &[
         extract_check,
     ),
     ("lean", "check all Lean proofs and audit their axioms", lean),
-    (
-        "qemu",
-        "run the reference scenario on every board",
-        qemu_all,
-    ),
+    ("qemu", "run every scenario on every board", qemu_all),
     ("trace", "check requirements traceability", trace::check),
+    (
+        "documents",
+        "check that every document has a TL;DR and an ELI5",
+        documents::check,
+    ),
 ];
 
-/// A QEMU machine that the reference scenario runs on.
+/// A QEMU machine that the scenarios run on.
 struct Board {
     name: &'static str,
     target: &'static str,
@@ -68,16 +70,19 @@ const BOARDS: &[Board] = &[
     },
 ];
 
-/// The crate that runs on the boards, and the trace it must print on each.
+/// The crate that runs on the boards. Each scenario is one of its binaries,
+/// and must print the file of its name in `EXPECTED_DIR` on every board.
 const BOARD_CRATE: &str = "dertos-board-qemu";
-const EXPECTED_TRACE: &str = "boards/qemu/expected-trace.txt";
+const SCENARIOS: &[&str] = &["schedule", "faults", "selftest"];
+const EXPECTED_DIR: &str = "boards/qemu/expected";
 
-/// How long a board may run before the scenario counts as hung. It takes a
-/// fraction of a second: the emulated clock does not wait for real time.
+/// How long a scenario may run before it counts as hung. It takes a second
+/// or two at most: the emulated clock does not wait for real time.
 const QEMU_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Crates with host unit tests, which also run under Miri.
-const HOST_TESTED: &[&str] = &[
+/// Crates whose host tests also run under Miri, which looks for undefined
+/// behaviour.
+const MIRI_TESTED: &[&str] = &[
     "-p",
     "dertos-core",
     "-p",
@@ -87,6 +92,11 @@ const HOST_TESTED: &[&str] = &[
     "-p",
     "dertos-arch-riscv32",
 ];
+
+/// Crates with host tests that Miri does not run: the reference model has no
+/// unsafe code, and its hundreds of thousands of cases would take an
+/// interpreter hours.
+const HOST_ONLY_TESTED: &[&str] = &["-p", "dertos-model", "-p", "xtask"];
 
 /// The crate Aeneas translates to Lean, and where the result goes.
 const VERIFIED_CRATE: &str = "crates/dertos-core";
@@ -119,10 +129,7 @@ fn usage() {
     for (name, about, _) in CHECKS {
         println!("  {name:<14} {about}");
     }
-    println!(
-        "  {:<14} run the reference scenario on one board",
-        "qemu <board>"
-    );
+    println!("  {:<14} run every scenario on one board", "qemu <board>");
     println!("  {:<14} regenerate the extracted Lean code", "extract");
     let boards: Vec<_> = BOARDS.iter().map(|board| board.name).collect();
     println!("\nboards: {}", boards.join(", "));
@@ -174,16 +181,23 @@ fn build_board(board: &Board) -> Result {
 }
 
 fn test() -> Result {
-    run(&root(), "cargo", &[&["test"], HOST_TESTED].concat())
+    run(
+        &root(),
+        "cargo",
+        &[&["test"], MIRI_TESTED, HOST_ONLY_TESTED].concat(),
+    )
 }
 
 fn miri() -> Result {
-    let args = [&["run", "nightly", "cargo", "miri", "test"], HOST_TESTED].concat();
+    let args = [&["run", "nightly", "cargo", "miri", "test"], MIRI_TESTED].concat();
     run(&root(), "rustup", &args)
 }
 
+/// Model-checks the pure functions of the shell, and the core against its
+/// reference model.
 fn kani() -> Result {
-    run(&root(), "cargo", &["kani", "-p", "dertos-arch-cortex-m"])
+    let args = ["kani", "-p", "dertos-arch-cortex-m", "-p", "dertos-model"];
+    run(&root(), "cargo", &args)
 }
 
 fn qemu_all() -> Result {
@@ -197,21 +211,26 @@ fn qemu(name: &str) -> Result {
     }
 }
 
-/// Runs the reference scenario on `board` and compares what it prints with
-/// the expected trace. The scenario ends the emulation itself and reports
-/// success or failure through the emulator's exit status.
+/// Runs every scenario on `board`.
 fn run_board(board: &Board) -> Result {
     build_board(board)?;
+    SCENARIOS
+        .iter()
+        .try_for_each(|scenario| run_scenario(board, scenario))
+}
+
+/// Runs `scenario` on `board` and compares what it prints with what is
+/// expected. A scenario ends the emulation itself and reports success or
+/// failure through the emulator's exit status.
+fn run_scenario(board: &Board, scenario: &str) -> Result {
+    let name = format!("{} {scenario}", board.name);
     let image = root()
         .join("target")
         .join(board.target)
         .join("release")
-        .join(BOARD_CRATE);
-    let output = root()
-        .join("target/qemu")
-        .join(board.name)
-        .with_extension("trace");
-    fs::create_dir_all(output.parent().expect("trace path has a parent"))?;
+        .join(scenario);
+    let output = root().join(format!("target/qemu/{}-{scenario}.txt", board.name));
+    fs::create_dir_all(output.parent().expect("output path has a parent"))?;
     let file = File::create(&output)?;
 
     // Counting instructions instead of real time makes the run repeatable.
@@ -229,12 +248,6 @@ fn run_board(board: &Board) -> Result {
         "-semihosting-config",
         "enable=on,target=native",
     ];
-    println!(
-        "$ {} {} ... -kernel {}",
-        board.emulator,
-        board.machine.join(" "),
-        image.display()
-    );
     let mut emulator = Command::new(board.emulator)
         .args(board.machine)
         .args(emulation)
@@ -254,20 +267,23 @@ fn run_board(board: &Board) -> Result {
         if start.elapsed() > QEMU_TIMEOUT {
             emulator.kill()?;
             emulator.wait()?;
-            return Err(format!("{}: no result after {QEMU_TIMEOUT:?}", board.name).into());
+            return Err(format!("{name}: no result after {QEMU_TIMEOUT:?}").into());
         }
         thread::sleep(Duration::from_millis(20));
     };
 
-    let trace = fs::read_to_string(&output)?;
-    let expected = fs::read_to_string(root().join(EXPECTED_TRACE))?;
-    if trace != expected {
-        return Err(format!("{}: unexpected trace:\n{trace}", board.name).into());
+    let printed = fs::read_to_string(&output)?;
+    let expected_path = root()
+        .join(EXPECTED_DIR)
+        .join(scenario)
+        .with_extension("txt");
+    if printed != fs::read_to_string(expected_path)? {
+        return Err(format!("{name}: unexpected output:\n{printed}").into());
     }
     if !status.success() {
-        return Err(format!("{}: the scenario reported failure ({status})", board.name).into());
+        return Err(format!("{name}: the scenario reported failure ({status})").into());
     }
-    println!("{}: trace as expected", board.name);
+    println!("{name}: as expected");
     Ok(())
 }
 

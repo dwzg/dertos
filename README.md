@@ -11,6 +11,14 @@ periodic tick. The scheduling logic is proven; the same scenario produces
 the same trace on all three architectures. Tasks are not yet isolated from
 each other: memory protection is Phase 2.
 
+## TL;DR
+
+DeRTOS is a small real-time operating system for industrial sensors, written in Rust. The part that makes decisions is mathematically proven; the part that touches hardware is small and tested on three processor types. Today it boots and schedules tasks in an emulator; isolating tasks from each other comes next.
+
+## ELI5
+
+A sensor's little computer has several jobs to do, and something has to decide whose turn it is. DeRTOS is that referee. Most referees are trusted because people watched them for a long time and nothing went wrong. For this one we wrote the rules down as mathematics and had a computer check that the referee can never break them.
+
 ## How it is built
 
 The kernel is split in two (see `docs/adr/0001-verified-core-thin-shell.md`):
@@ -32,11 +40,12 @@ Targets: Arm Cortex-M33 (lead), Arm Cortex-M4 and RISC-V RV32IMAC.
 |---|---|
 | `crates/dertos-core` | Verified kernel core |
 | `crates/dertos-kernel` | Shell, architecture-independent part: connects the core to a board |
+| `crates/dertos-model` | Independent reference model of the core, and checks of the core against it |
 | `crates/dertos-arch-cortex-m` | Shell for Cortex-M33 and Cortex-M4 |
 | `crates/dertos-arch-riscv32` | Shell for RISC-V RV32 |
 | `crates/dertos-user` | What code in a task uses to call the kernel |
 | `crates/dertos-semihosting` | Console and exit on an emulator, for tests |
-| `boards/qemu` | Reference scenario on the three QEMU machines |
+| `boards/qemu` | Test scenarios on the three QEMU machines |
 | `proofs/` | Lean 4 specifications and proofs |
 | `xtask/` | Project automation |
 | `docs/adr/` | Design decisions |
@@ -51,7 +60,7 @@ Install the tools listed in `docs/verification/tools.md`, then:
 ```sh
 cargo xtask ci        # every check: format, lint, build, test, Miri, Kani, proofs, QEMU, traceability
 cargo xtask           # list the individual checks and the boards
-cargo xtask qemu mps2-an505   # run the reference scenario on one board
+cargo xtask qemu mps2-an505   # run the scenarios on one board
 cargo xtask extract   # regenerate the Lean code after changing dertos-core
 ```
 

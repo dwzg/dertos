@@ -2,6 +2,14 @@
 
 Date: 2026-12-06. Status: accepted.
 
+## TL;DR
+
+Every trap is one call of the proven core, and the shell carries out the answer. One trap path per architecture, no nesting, no periodic tick, and tasks are unprivileged from the start.
+
+## ELI5
+
+Whenever anything happens (a task asks for something, the alarm clock rings, a task breaks a rule) the helper asks the referee one question: what now? He never decides on his own. And there is only one door into the kernel, because one door is easier to guard than many.
+
 ## Context
 
 Phase 1 needs the first shell: boot, trap handling, context switch and a

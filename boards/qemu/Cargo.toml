@@ -1,6 +1,6 @@
 [package]
 name = "dertos-board-qemu"
-description = "The DeRTOS reference scenario on three QEMU machines: Cortex-M33, Cortex-M4 and RV32"
+description = "DeRTOS test scenarios on three QEMU machines: Cortex-M33, Cortex-M4 and RV32"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 dertos-kernel = { path = "../../crates/dertos-kernel" }
+dertos-model = { path = "../../crates/dertos-model" }
 dertos-semihosting = { path = "../../crates/dertos-semihosting" }
 dertos-user = { path = "../../crates/dertos-user" }
 

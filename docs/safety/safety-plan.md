@@ -2,6 +2,14 @@
 
 Status: outline, grows with each phase. No certificate is claimed (ADR 0005).
 
+## TL;DR
+
+DeRTOS's safety job is to run a sensor's tasks correctly, on time and without them disturbing each other, and to reach a safe state when it cannot. Every hazard gets requirements, every requirement gets evidence, and `cargo xtask ci` shows that all of it is there.
+
+## ELI5
+
+First we list what could go wrong. For each item we write a rule that prevents it, and for each rule we keep proof that it is followed. A machine checks that nothing on the list is missing its proof.
+
 ## Scope
 
 DeRTOS is a software element intended for use in industrial sensors with

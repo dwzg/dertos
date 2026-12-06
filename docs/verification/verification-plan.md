@@ -1,14 +1,22 @@
 # Verification plan
 
+## TL;DR
+
+Proof for the core, model checking for the shell's arithmetic, tests on the development machine and on three emulated processors, and a traceability check that ties all of it to the requirements. One command, `cargo xtask ci`, runs everything.
+
+## ELI5
+
+Different checks for different parts: mathematics for the thinking part, trying every case for the small calculations, and practice runs for the part that touches hardware. A checklist makes sure nothing was skipped.
+
 ## Methods
 
 | Method | Applies to | Tool | Run by |
 |---|---|---|---|
 | Proof | Kernel core (`dertos-core`) | Charon and Aeneas translate Rust to Lean 4; proofs in `proofs/` | `cargo xtask lean` |
-| Model check | Pure functions of the shell | Kani | `cargo xtask kani` |
+| Model check | Pure functions of the shell; the core against its reference model, for small tables | Kani | `cargo xtask kani` |
 | Undefined-behaviour check | Host tests of all crates | Miri | `cargo xtask miri` |
-| Test | Everything that builds on the development machine | `cargo test` | `cargo xtask test` |
-| Test on target | The whole kernel with its shell | The reference scenario in `boards/qemu`, on QEMU machines for the three architectures; one expected trace for all | `cargo xtask qemu` |
+| Test | Everything that builds on the development machine | `cargo test`, including random inputs and event sequences against the reference model | `cargo xtask test` |
+| Test on target | The whole kernel with its shell; the compiled core against its reference model | The scenarios in `boards/qemu` (`schedule`, `faults`, `selftest`), on QEMU machines for the three architectures; one expected output for all | `cargo xtask qemu` |
 | Traceability | Requirements to code and evidence | `cargo xtask trace` | same |
 
 `cargo xtask ci` runs all of them.

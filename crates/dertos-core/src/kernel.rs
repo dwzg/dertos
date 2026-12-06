@@ -12,6 +12,9 @@ use crate::timer::{next_deadline, wake_expired};
 pub const SYS_SLEEP_UNTIL: u32 = 0;
 
 /// Something the kernel must react to.
+///
+/// An event that names a task comes from that task, and only a runnable task
+/// can cause one. [`step`] ignores an event that names any other task.
 pub enum Event {
     /// A task asks to sleep until kernel time reaches `wake_at`.
     Sleep {
@@ -62,6 +65,7 @@ pub fn syscall(tid: usize, number: u32, argument: u64) -> Event {
 ///
 /// Proven in `proofs/DeRTOS/Proofs/Kernel.lean`.
 // IMPLEMENTS: REQ-KRN-002
+// IMPLEMENTS: REQ-FLT-001
 pub fn step(tasks: &mut [Task], event: Event, now: u64) -> Decision {
     match event {
         Event::Sleep { tid, wake_at } => set_state(tasks, tid, TaskState::Sleeping(wake_at)),
@@ -75,10 +79,17 @@ pub fn step(tasks: &mut [Task], event: Event, now: u64) -> Decision {
     }
 }
 
-/// Sets the state of task `tid`. An index outside the table is ignored.
+/// Changes the state of task `tid` at its own request.
+///
+/// Only a runnable task can make a request, so a request in the name of a
+/// task that sleeps, has faulted or is outside the table is ignored. This is
+/// what keeps a faulted task from ever running again.
 fn set_state(tasks: &mut [Task], tid: usize, state: TaskState) {
     if tid < tasks.len() {
-        tasks[tid].state = state;
+        let current = tasks[tid].state;
+        if let TaskState::Runnable = current {
+            tasks[tid].state = state;
+        }
     }
 }
 
@@ -167,6 +178,35 @@ mod tests {
         let decision = step(&mut tasks, Event::Fault { tid: 1 }, 0);
         assert_eq!(decision.run, None);
         assert_eq!(decision.wake_at, None);
+    }
+
+    // TESTS: REQ-FLT-001
+    #[test]
+    fn a_faulted_task_cannot_be_revived() {
+        let mut tasks = table();
+        step(&mut tasks, Event::Fault { tid: 0 }, 0);
+        // A request in its name, even one that is due at once, is ignored.
+        let decision = step(&mut tasks, Event::Sleep { tid: 0, wake_at: 5 }, 10);
+        assert!(matches!(tasks[0].state, TaskState::Faulted));
+        assert_eq!(decision.run, Some(1));
+        assert_eq!(decision.wake_at, None);
+    }
+
+    // TESTS: REQ-KRN-002
+    #[test]
+    fn event_in_the_name_of_a_sleeping_task_is_ignored() {
+        let mut tasks = table();
+        step(
+            &mut tasks,
+            Event::Sleep {
+                tid: 0,
+                wake_at: 100,
+            },
+            10,
+        );
+        step(&mut tasks, Event::Fault { tid: 0 }, 20);
+        let decision = step(&mut tasks, Event::Timer, 100);
+        assert_eq!(decision.run, Some(0));
     }
 
     // TESTS: REQ-KRN-002

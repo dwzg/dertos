@@ -20,6 +20,11 @@ the overview and `docs/adr/` for the decisions behind it.
 - **Safety and security documents move with the code.** Update
   `docs/safety/hazard-analysis.md` and `docs/security/threat-model.md` in
   the same change as a feature that affects them.
+- **Every document has a TL;DR and an ELI5.** `README.md` and every file in
+  `docs/` start with a `## TL;DR` section (the point in a few sentences) and
+  a `## ELI5` section (the same for someone with no background). Keep both
+  true when the document changes. `cargo xtask documents` checks that they
+  exist.
 - Commit and push at every logical checkpoint, once `cargo xtask ci` passes.
 
 ## Commands

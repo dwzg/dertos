@@ -2,6 +2,14 @@
 
 Date: 2026-12-06. Status: accepted.
 
+## TL;DR
+
+The kernel is split into a core that only decides (safe Rust, proven in Lean) and a shell that only does (unsafe code and assembly, tested). The core never calls the shell.
+
+## ELI5
+
+Picture a chess player who never touches the board and a helper who moves the pieces. The player only thinks, so every thought can be checked with mathematics. The helper only moves what he is told, so there is very little he can get wrong.
+
 ## Context
 
 DeRTOS is to be formally verified from the first line of kernel code, using

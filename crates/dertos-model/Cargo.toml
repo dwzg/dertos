@@ -1,0 +1,18 @@
+[package]
+name = "dertos-model"
+description = "An independent reference model of the DeRTOS kernel core, and checks of the core against it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dertos-core = { path = "../dertos-core" }
+
+[dev-dependencies]
+dertos-kernel = { path = "../dertos-kernel" }
+proptest = { version = "1", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

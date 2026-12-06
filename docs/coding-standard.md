@@ -1,5 +1,13 @@
 # Coding standard
 
+## TL;DR
+
+Choose the simplest design that works, make wrong states impossible to write down, and compute in pure functions so that hardware code only writes results. The core follows extra rules so that it can be translated to Lean; the shell is tested by breaking it on purpose.
+
+## ELI5
+
+These are the house rules for writing DeRTOS: keep everything small, tidy and unsurprising. Small things are easier to check, and here everything has to be checked.
+
 ## Principles
 
 1. **Simplicity and elegance first.** Choose the smallest design that does
@@ -28,6 +36,16 @@
   device.
 - Requirement tags (`// IMPLEMENTS: REQ-...`, `// TESTS: REQ-...`,
   `// MODEL-CHECKS: REQ-...`) on the code they refer to.
+
+## Documents
+
+- `README.md` and every document in `docs/` start with two sections:
+  `## TL;DR`, the point in a few sentences, and `## ELI5`, the same explained
+  to someone with no background, by comparison with something familiar.
+- A document is changed in the same change as what it describes, and its
+  TL;DR and ELI5 with it.
+- Write for a reader who arrives cold: full sentences, terms explained where
+  they first appear, no references to conversations or to earlier versions.
 
 ## The shell
 

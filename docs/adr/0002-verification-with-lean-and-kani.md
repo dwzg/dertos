@@ -2,6 +2,14 @@
 
 Date: 2026-12-06. Status: accepted.
 
+## TL;DR
+
+The core is translated from Rust to Lean 4 by Aeneas and proven there. The shell's arithmetic is model-checked with Kani. Verus was the fallback and was not needed.
+
+## ELI5
+
+Testing is trying a lock with a hundred keys. Proving is showing, from how the lock is built, that no wrong key can ever open it. We prove the thinking part, and for the small calculations next to the hardware a tool tries every possible key.
+
 ## Context
 
 Candidates were: Lean 4 through Aeneas; Verus (SMT-based, proofs inline in

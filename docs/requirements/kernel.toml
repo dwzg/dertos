@@ -67,7 +67,8 @@ request becomes a sleeper with the requested wake-up time, the task named by \
 a fault becomes faulted, and a timer event changes no task. Then every \
 sleeper due at `now` is woken. The decision returned names the task selected \
 by the scheduler and the next wake-up time, both for the resulting task \
-table. An event that names a task outside the table changes no task."""
+table. Only a runnable task can cause an event: an event that names a task \
+that is not runnable, or a task outside the table, changes no task."""
 verification = ["proof", "test"]
 
 [[requirement]]
@@ -105,6 +106,27 @@ verification = ["model-check", "test"]
 id = "REQ-PORT-001"
 title = "The kernel behaves identically on every supported architecture"
 text = """
-The reference scenario produces the same trace of task switches, with the \
-same times, on the Cortex-M33, Cortex-M4 and RV32 boards."""
+Every scenario in `boards/qemu` prints the same output, with the same times \
+and the same number of kernel entries, on the Cortex-M33, Cortex-M4 and RV32 \
+boards. One of the scenarios compares the compiled core with its reference \
+model over an enumerated set of cases."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-FLT-001"
+title = "A faulted task never runs again"
+text = """
+A kernel entry leaves every faulted task exactly as it was, whatever the \
+event and whichever task the event names, and never selects a task that is \
+not runnable."""
+verification = ["proof", "test"]
+
+[[requirement]]
+id = "REQ-FLT-002"
+title = "A task that misbehaves is stopped, and only that task"
+text = """
+When a task executes an undefined instruction or one reserved for the \
+kernel, accesses a device reserved for the kernel, or returns from its entry \
+function, the shell reports a fault of that task to the core. Every other \
+task continues as if nothing had happened."""
 verification = ["test"]

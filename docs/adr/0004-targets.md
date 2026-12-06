@@ -2,6 +2,14 @@
 
 Date: 2026-12-06. Status: accepted.
 
+## TL;DR
+
+Three processor families from the start: Cortex-M33 (the lead), Cortex-M4 and RISC-V RV32. A phase is finished only when all three pass the same tests with the same output.
+
+## ELI5
+
+We cook the same recipe in three different kitchens at once. If the dish only works in one of them, the recipe secretly depended on that kitchen, and we find out straight away.
+
 ## Decision
 
 DeRTOS supports three architectures from the start, developed in parallel

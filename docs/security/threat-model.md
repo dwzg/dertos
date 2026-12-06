@@ -2,6 +2,14 @@
 
 Status: initial. Updated in the same change as any feature that affects it.
 
+## TL;DR
+
+What an attacker on the network, inside a compromised task or in the supply chain could try, and what stops them. The largest open items are that tasks are not yet isolated from each other (THR-01, THR-10); both are closed in Phase 2.
+
+## ELI5
+
+Imagine a burglar: where could they get in, and what would they want? We write down every door and window, and say which already have a lock and which get one next.
+
 ## What is protected
 
 | Asset | Property |
@@ -41,3 +49,4 @@ Status: initial. Updated in the same change as any feature that affects it.
 | THR-08 | A malicious or vulnerable dependency enters the build | Core has no dependencies; others are few, pinned and audited | Lock file today; audit tooling when the first target dependency is added |
 | THR-09 | A tool miscompiles or mistranslates | Pinned versions; trusted base documented; tests on three architectures | See `docs/verification/trusted-base.md` |
 | THR-10 | A compromised task sets its stack pointer to memory it does not own and traps, so that the kernel writes the task's registers there | The kernel must not write through a task's stack pointer without checking it against the task's own memory | **Open.** The shell saves a task's context on the task's stack with kernel rights. Closed in Phase 2 together with THR-01, by checking the stack pointer or by saving contexts in kernel memory |
+| THR-11 | A compromised task switches off or reprograms the kernel's timer, or uses an instruction reserved for the kernel | Tasks run unprivileged; the processor refuses the operation and the kernel stops the task | Done for the timer and for kernel-only instructions, tested on three architectures (REQ-FLT-002). Other devices need memory protection: Phase 2 |

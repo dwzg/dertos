@@ -3,6 +3,14 @@
 Everything the proofs take for granted. An entry is added in the same change
 as the proof that needs it.
 
+## TL;DR
+
+The proofs use only Lean's three standard axioms and hold for every input. The shell assumes one processor core, a kernel that is never interrupted, and timers that behave as documented.
+
+## ELI5
+
+This is the small print: it works as long as these things are true. We write every such condition down so that nobody is surprised later.
+
 ## Axioms
 
 DeRTOS theorems depend only on the three standard axioms of Lean:

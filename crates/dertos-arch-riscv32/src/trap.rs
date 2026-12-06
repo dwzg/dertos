@@ -65,6 +65,7 @@ pub fn init_stack<const N: usize>(stack: &mut [u32; N], entry: extern "C" fn() -
 /// If `context` is not null it must point to [`CONTEXT_WORDS`] readable
 /// words.
 // IMPLEMENTS: REQ-SHL-001
+// IMPLEMENTS: REQ-FLT-002
 pub unsafe fn cause(mcause: u32, context: *const u32) -> Cause {
     match mcause {
         MCAUSE_SYSCALL if !context.is_null() => {

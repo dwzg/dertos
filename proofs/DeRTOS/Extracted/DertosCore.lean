@@ -26,7 +26,7 @@ namespace dertos_core
 @[global_simps, irreducible] def kernel.SYS_SLEEP_UNTIL : Std.U32 := 0#u32
 
 /-- [dertos_core::kernel::Event]
-    Source: 'crates/dertos-core/src/kernel.rs', lines 15:0-30:1
+    Source: 'crates/dertos-core/src/kernel.rs', lines 18:0-33:1
     Visibility: public -/
 @[discriminant isize]
 inductive kernel.Event where
@@ -35,14 +35,14 @@ inductive kernel.Event where
 | Timer : kernel.Event
 
 /-- [dertos_core::kernel::Decision]
-    Source: 'crates/dertos-core/src/kernel.rs', lines 33:0-39:1
+    Source: 'crates/dertos-core/src/kernel.rs', lines 36:0-42:1
     Visibility: public -/
 structure kernel.Decision where
   run : Option Std.Usize
   wake_at : Option Std.U64
 
 /-- [dertos_core::kernel::syscall]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 47:0-56:1
+    Source: 'crates/dertos-core/src/kernel.rs', lines 50:0-59:1
     Visibility: public -/
 def kernel.syscall
   (tid : Std.Usize) (number : Std.U32) (argument : Std.U64) :
@@ -217,7 +217,7 @@ def sched.pick_next (tasks : Slice task.Task) : Result (Option Std.Usize) := do
   sched.pick_next_loop tasks none 0#usize
 
 /-- [dertos_core::kernel::set_state]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 79:0-83:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 87:0-94:1 -/
 def kernel.set_state
   (tasks : Slice task.Task) (tid : Std.Usize) (state : task.TaskState) :
   Result (Slice task.Task)
@@ -225,12 +225,17 @@ def kernel.set_state
   let i := Slice.len tasks
   if tid < i
   then
-    let (t, index_mut_back) ← Slice.index_mut_usize tasks tid
-    ok (index_mut_back { t with state })
+    let t ← Slice.index_usize tasks tid
+    match t.state with
+    | task.TaskState.Runnable =>
+      let (t1, index_mut_back) ← Slice.index_mut_usize tasks tid
+      ok (index_mut_back { t1 with state })
+    | task.TaskState.Sleeping _ => ok tasks
+    | task.TaskState.Faulted => ok tasks
   else ok tasks
 
 /-- [dertos_core::kernel::step]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 65:0-76:1
+    Source: 'crates/dertos-core/src/kernel.rs', lines 69:0-80:1
     Visibility: public -/
 def kernel.step
   (tasks : Slice task.Task) (event : kernel.Event) (now : Std.U64) :

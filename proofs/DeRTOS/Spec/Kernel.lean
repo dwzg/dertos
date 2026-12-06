@@ -18,11 +18,18 @@ other number is a fault of the caller. -/
 def decode (tid : Usize) (number : U32) (argument : U64) : kernel.Event :=
   if number.val = 0 then .Sleep tid argument else .Fault tid
 
+/-- A task once a change to `state` has been requested in its name. Only a
+runnable task can make a request; for any other task nothing changes. -/
+def request (state : TaskState) (t : Task) : Task :=
+  match t.state with
+  | .Runnable => { t with state := state }
+  | _ => t
+
 /-- The task table once an event has been applied to it. An event that names
 a task outside the table changes nothing. -/
 def apply (tasks : List Task) : kernel.Event → List Task
-  | .Sleep tid wakeAt => tasks.modify tid.val ({ · with state := .Sleeping wakeAt })
-  | .Fault tid => tasks.modify tid.val ({ · with state := .Faulted })
+  | .Sleep tid wakeAt => tasks.modify tid.val (request (.Sleeping wakeAt))
+  | .Fault tid => tasks.modify tid.val (request .Faulted)
   | .Timer => tasks
 
 /-- What one kernel entry at time `now` must achieve: the new task table is
@@ -33,5 +40,13 @@ structure Step (tasks : List Task) (event : kernel.Event) (now : Nat)
   table : tasks' = (apply tasks event).map (wake now)
   run : PickNext tasks' run
   wakeAt : NextDeadline tasks' wakeAt
+
+/-- What a kernel entry must never do: it leaves every faulted task exactly
+as it was, and the task it selects, if any, is runnable. Together: a faulted
+task never runs again. -/
+structure Contained (tasks tasks' : List Task) (run : Option Nat) : Prop where
+  faulted : ∀ (i : Nat) (t : Task),
+    tasks[i]? = some t → t.state = .Faulted → tasks'[i]? = some t
+  run : ∀ (i : Nat), run = some i → ∃ t, tasks'[i]? = some t ∧ Runnable t
 
 end DeRTOS.Spec
