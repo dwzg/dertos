@@ -1,0 +1,72 @@
+# The environment in which `cargo xtask ci` runs: every tool at the version
+# that docs/verification/tools.md pins. `cargo xtask tools` fails inside it
+# if the two ever disagree.
+#
+#   docker build -t dertos-ci -f ci/Containerfile ci
+#   docker run --rm -v "$PWD:/work" -w /work dertos-ci cargo xtask ci
+
+FROM ubuntu:24.04
+
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        bison build-essential bubblewrap bzip2 ca-certificates curl flex git \
+        libglib2.0-dev libgmp-dev libpixman-1-dev m4 ninja-build opam patch \
+        pkg-config python3 python3-venv rsync unzip xz-utils zlib1g-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# QEMU, from source: distributions carry other versions.
+ARG QEMU=11.1.4
+RUN curl -fsSL "https://download.qemu.org/qemu-${QEMU}.tar.xz" | tar -xJ -C /tmp \
+    && cd "/tmp/qemu-${QEMU}" \
+    && ./configure --target-list=arm-softmmu,riscv32-softmmu \
+        --disable-docs --disable-tools --disable-user --disable-guest-agent \
+    && make -j"$(nproc)" install \
+    && rm -rf "/tmp/qemu-${QEMU}"
+
+ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo ELAN_HOME=/opt/elan \
+    OPAMROOT=/opt/opam OPAMROOTISOK=1 DERTOS_TOOLS=/opt/dertos-tools
+ENV PATH=/opt/cargo/bin:/opt/elan/bin:$PATH
+
+# Rust: the stable toolchain that builds everything, and the nightly that
+# runs Miri. The targets and components repeat rust-toolchain.toml. Miri
+# prepares its copy of the standard library when it first runs: one prepared
+# here could not be replaced on the layered file system of a container.
+ARG RUST=1.100.0
+ARG MIRI_NIGHTLY=nightly-2026-12-06
+RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "${RUST}" \
+        --component clippy,rustfmt,llvm-tools \
+        --target thumbv8m.main-none-eabi,thumbv7em-none-eabi,riscv32imac-unknown-none-elf \
+    && rustup toolchain install "${MIRI_NIGHTLY}" --profile minimal --component miri,rust-src
+
+# Kani and the cargo tools.
+RUN cargo install --locked kani-verifier --version 0.68.0 \
+    && cargo kani setup \
+    && cargo install --locked cargo-deny --version 0.22.3 \
+    && cargo install --locked cargo-llvm-cov --version 0.9.4 \
+    && cargo install --locked cargo-mutants --version 27.1.0 \
+    && rm -rf /opt/cargo/registry
+
+# Lean, through elan. The version repeats proofs/lean-toolchain. elan fetches
+# a toolchain when it is first used, so use it once here.
+ARG LEAN=4.36.0
+RUN curl -fsSL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+        | sh -s -- -y --default-toolchain "leanprover/lean4:v${LEAN}" \
+    && lean --version
+
+# Aeneas and Charon, from source at the pinned commit.
+ARG AENEAS=7d2dc3990a5947c7769da8ef5e16c028fc49b592
+RUN git clone https://github.com/AeneasVerif/aeneas "${DERTOS_TOOLS}/aeneas" \
+    && cd "${DERTOS_TOOLS}/aeneas" \
+    && git checkout "${AENEAS}" \
+    && opam init --bare --no-setup --disable-sandboxing \
+    && opam switch create dertos-aeneas ocaml-base-compiler.5.3.0 \
+    && eval "$(opam env --switch=dertos-aeneas --set-switch)" \
+    && opam install -y ./src --deps-only \
+    && (make setup-charon || true) \
+    && opam install -y ./charon --deps-only \
+    && make \
+    && opam clean -a -c -s --logs \
+    && rm -rf charon/charon/target /opt/cargo/registry
+
+# The repository is mounted from outside and belongs to another user.
+RUN git config --system --add safe.directory '*'

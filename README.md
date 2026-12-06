@@ -50,6 +50,7 @@ Targets: Arm Cortex-M33 (lead), Arm Cortex-M4 and RISC-V RV32IMAC.
 | `boards/qemu` | Test scenarios on the three QEMU machines |
 | `proofs/` | Lean 4 specifications and proofs |
 | `xtask/` | Project automation: every check is a `cargo xtask` command |
+| `ci/` | The container in which hosted CI runs the checks |
 | `docs/adr/` | Design decisions |
 | `docs/requirements/` | Numbered requirements |
 | `docs/safety/`, `docs/security/` | Hazard analysis, threat model |

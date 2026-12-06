@@ -22,7 +22,8 @@ Different checks for different parts: mathematics for the thinking part, trying 
 | Seeded faults | The checks themselves | Lean with a planted `sorry` and a planted axiom; the scenarios with planted faults in assembly and timer code; cargo-mutants on the Rust code | `cargo xtask deep` |
 
 `cargo xtask ci` runs all of them except the last, which takes several
-minutes more.
+minutes more. Hosted CI runs both on every change (`ci/Containerfile`
+describes the environment, with every tool at its pinned version).
 
 ## How a proof is connected to the code
 

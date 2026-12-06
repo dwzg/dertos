@@ -191,11 +191,14 @@ fn usage() {
 }
 
 fn ci() -> Result {
+    let mut seconds = Vec::new();
     for (name, _, run) in CHECKS {
         println!("\n== {name} ==");
+        let start = Instant::now();
         run()?;
+        seconds.push(format!("{name} {}", start.elapsed().as_secs()));
     }
-    println!("\nAll checks passed.");
+    println!("\nAll checks passed. Seconds: {}.", seconds.join(", "));
     Ok(())
 }
 
