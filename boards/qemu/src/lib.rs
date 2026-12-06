@@ -17,7 +17,7 @@ use core::cell::UnsafeCell;
 use core::fmt::Write;
 use core::mem::MaybeUninit;
 use core::panic::PanicInfo;
-use core::{ptr, slice};
+use core::slice;
 
 #[cfg(target_arch = "arm")]
 use dertos_arch_cortex_m::{systick::SysTick as Clock, trap};
@@ -26,6 +26,7 @@ use dertos_arch_riscv32::{clint::Clint as Clock, trap};
 use dertos_kernel::config::{Region, TaskConfig};
 use dertos_kernel::{Board, Halt, Kernel};
 use dertos_semihosting::{Console, exit};
+pub use trap::Context;
 
 #[cfg(target_arch = "arm")]
 const CLOCK: Clock = Clock::new();
@@ -50,7 +51,7 @@ pub type Entry = extern "C" fn() -> !;
 ///
 /// Before `init` it is uninitialised, so it takes up no space in the image.
 pub struct System<const N: usize> {
-    kernel: UnsafeCell<MaybeUninit<Kernel<Qemu, N>>>,
+    kernel: UnsafeCell<MaybeUninit<Kernel<'static, Qemu, Context, N>>>,
 }
 
 // SAFETY: see above; the processor has a single core.
@@ -72,21 +73,28 @@ impl<const N: usize> System<N> {
     ///
     /// Must be called once, by the reset code, before the first trap, and
     /// with the tables that the build script generated for this image: the
-    /// linker then keeps everything else out of the memory of the tasks.
-    pub unsafe fn init(&self, tasks: &[TaskConfig; N], regions: &[Region], entries: [Entry; N]) {
-        let init_stack = |tid: usize, stack: Region| {
-            let (base, words) = (stack.base as *mut u32, stack.size as usize / 4);
-            if base.is_null() || !base.is_aligned() {
+    /// regions of the tasks are then memory, and the linker keeps everything
+    /// else out of it.
+    pub unsafe fn init(
+        &self,
+        tasks: &'static [TaskConfig; N],
+        regions: &'static [Region],
+        entries: [Entry; N],
+    ) {
+        let start = |tid: usize, stack: Region| {
+            let (base, bytes) = (stack.base as *mut u32, stack.size as usize);
+            if base.is_null() || !base.is_aligned() || base.addr().checked_add(bytes).is_none() {
                 return None;
             }
             // SAFETY: the kernel calls this only for the stack region of a
-            // task in a configuration that it has validated, so the region
-            // lies in the address space and neither the kernel nor another
-            // task uses it; the caller guarantees that nothing else does.
-            // The pointer is aligned and not null. No reference to the
-            // memory exists, because the task has not run yet.
-            let stack = unsafe { slice::from_raw_parts_mut(base, words) };
-            trap::init_stack(stack, *entries.get(tid)?)
+            // task in a configuration that it has validated, so neither the
+            // kernel nor another task uses the region; the caller guarantees
+            // that it is memory and that nothing else uses it. The pointer
+            // is aligned and not null, and the region does not wrap around.
+            // No reference to the memory exists, because the task has not
+            // run yet.
+            let stack = unsafe { slice::from_raw_parts_mut(base, bytes / 4) };
+            Context::new(stack, *entries.get(tid)?)
         };
         let board = Qemu {
             clock: CLOCK,
@@ -95,27 +103,30 @@ impl<const N: usize> System<N> {
         // SAFETY: the caller guarantees that nothing else refers to the
         // kernel yet.
         let kernel = unsafe { &mut *self.kernel.get() };
-        kernel.write(Kernel::boot(board, tasks, regions, init_stack));
+        kernel.write(Kernel::boot(board, tasks, regions, start));
     }
 
-    /// Handles a trap. Returns the context to resume, or null to idle.
+    /// Handles a trap. `context` holds the registers of what was
+    /// interrupted. Returns 1 if a task is to be resumed, whose registers
+    /// are then in `context`, and 0 to idle.
     ///
     /// # Safety
     ///
-    /// Must only be called by the trap handler, after `init`, with the saved
-    /// context of the interrupted task or null.
-    pub unsafe fn trap(&self, code: u32, context: *mut u32) -> *mut u32 {
+    /// Must only be called by the trap handler, after `init`, with the
+    /// context that the handler saved.
+    pub unsafe fn trap(&self, code: u32, context: *mut Context) -> u32 {
         // SAFETY: `init` has written the kernel. Only this function uses it
         // afterwards, and traps do not nest, so this is the only reference
-        // to it. `context` comes from the trap handler as `cause` requires.
-        let (kernel, cause) = unsafe {
-            (
-                (*self.kernel.get()).assume_init_mut(),
-                trap::cause(code, context),
-            )
-        };
-        let resume = kernel.enter(cause, context as usize);
-        resume.map_or(ptr::null_mut(), |stack_pointer| stack_pointer as *mut u32)
+        // to it, and to the context on the kernel's stack.
+        let (kernel, context) = unsafe { ((*self.kernel.get()).assume_init_mut(), &mut *context) };
+        let stack = context.stack();
+        let resume = kernel.enter(trap::decode(code), context, stack, |context| {
+            // SAFETY: the kernel calls this only after it has checked that
+            // `stack` lies in the stack region of the task, which is memory
+            // by what `init` requires.
+            unsafe { context.syscall() }
+        });
+        u32::from(resume)
     }
 }
 

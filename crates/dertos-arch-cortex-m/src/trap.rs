@@ -1,4 +1,4 @@
-//! Boot, trap entry and exit, and the layout of a saved task context.
+//! Boot, trap entry and exit, and the registers of an interrupted task.
 //!
 //! Tasks run in unprivileged thread mode on the process stack. The kernel
 //! runs in handler mode on the main stack, and never nests: all exceptions
@@ -6,22 +6,27 @@
 //! the idle loop, which is the end of the reset code, in thread mode on the
 //! main stack.
 //!
-//! A saved context is sixteen words on the task's own stack: r4-r11, saved
-//! by the handler below, then r0-r3, r12, lr, pc and xPSR, saved by the
-//! processor on exception entry.
+//! On exception entry the processor itself saves r0-r3, r12, lr, pc and xPSR
+//! on the stack of the interrupted task: the frame. The handler below saves
+//! the rest, r4-r11 and the process stack pointer, on the kernel's stack as
+//! a [`Context`], which the kernel keeps in its own memory. The kernel
+//! writes to a task's stack only once: the frame that starts the task.
 
-use dertos_kernel::Cause;
+use core::ops::Range;
+use core::ptr;
 
-/// The number of words in a saved context.
-pub const CONTEXT_WORDS: usize = 16;
+use dertos_kernel::Trap;
 
-// Positions of registers within a saved context.
-const R0: usize = 8;
-const R1: usize = 9;
-const R2: usize = 10;
-const LR: usize = 13;
-const PC: usize = 14;
-const XPSR: usize = 15;
+/// The number of words in the frame that the processor saves.
+const FRAME_WORDS: usize = 8;
+
+// Positions of registers within the frame.
+const R0: usize = 0;
+const R1: usize = 1;
+const R2: usize = 2;
+const LR: usize = 5;
+const PC: usize = 6;
+const XPSR: usize = 7;
 
 /// The Thumb state bit of the program status register; always set on
 /// Cortex-M.
@@ -35,59 +40,92 @@ const FAULT_ON_RETURN: u32 = 0xFFFF_FFFF;
 const TRAP_SYSCALL: u32 = 0;
 const TRAP_TIMER: u32 = 1;
 
-/// Writes the initial context of a task that starts at `entry` to the top of
-/// `stack`, and returns the stack pointer to resume the task with.
-///
-/// Returns `None` if the stack is too small for a context, or does not end
-/// at a multiple of eight bytes, as the Arm procedure call standard
-/// requires.
-pub fn init_stack(stack: &mut [u32], entry: extern "C" fn() -> !) -> Option<usize> {
-    if !stack.as_ptr_range().end.addr().is_multiple_of(8) {
-        return None;
-    }
-    let context = stack.last_chunk_mut::<CONTEXT_WORDS>()?;
-    *context = [0; CONTEXT_WORDS];
-    context[LR] = FAULT_ON_RETURN;
-    // Addresses fit in 32 bits here.
-    context[PC] = program_counter(entry as usize as u32);
-    context[XPSR] = XPSR_THUMB;
-    Some(context.as_ptr() as usize)
+/// The registers of an interrupted task that the processor has not saved
+/// itself, in the layout that the trap handler below pushes and pops.
+// IMPLEMENTS: REQ-CTX-001
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Context {
+    /// The process stack pointer, which points to the frame.
+    stack_pointer: usize,
+    /// Not used. It keeps the kernel's stack aligned to eight bytes.
+    padding: usize,
+    /// r4-r11.
+    callee_saved: [u32; 8],
 }
 
-/// The program counter of a context that continues at `address`: bit 0 of
+impl Context {
+    /// Prepares a task that starts at `entry` on `stack`: writes the frame
+    /// from which the processor starts the task to the top of the stack.
+    ///
+    /// Returns `None` if the stack is too small for a frame, or does not end
+    /// at a multiple of eight bytes, as the Arm procedure call standard
+    /// requires.
+    pub fn new(stack: &mut [u32], entry: extern "C" fn() -> !) -> Option<Self> {
+        if !stack.as_ptr_range().end.addr().is_multiple_of(8) {
+            return None;
+        }
+        let frame = stack.last_chunk_mut::<FRAME_WORDS>()?;
+        *frame = [0; FRAME_WORDS];
+        frame[LR] = FAULT_ON_RETURN;
+        // Addresses fit in 32 bits here.
+        frame[PC] = program_counter(entry as usize as u32);
+        frame[XPSR] = XPSR_THUMB;
+        Some(Self {
+            stack_pointer: frame.as_ptr().expose_provenance(),
+            padding: 0,
+            callee_saved: [0; 8],
+        })
+    }
+
+    /// The part of the task's stack that the kernel relies on: the frame.
+    pub fn stack(&self) -> Range<u64> {
+        let frame = self.stack_pointer as u64;
+        frame..frame.saturating_add(FRAME_BYTES)
+    }
+
+    /// Reads the number and the argument of a system call from the frame.
+    /// The number is in r0, and the 64-bit argument in r1 (low half) and r2
+    /// (high half).
+    ///
+    /// # Safety
+    ///
+    /// The addresses of [`stack`](Self::stack) must be readable memory. The
+    /// processor keeps the stack pointer aligned to four bytes.
+    // IMPLEMENTS: REQ-SHL-001
+    pub unsafe fn syscall(&self) -> (u32, u64) {
+        let frame = ptr::with_exposed_provenance::<u32>(self.stack_pointer);
+        // SAFETY: the caller guarantees that the frame can be read, and
+        // these registers are in it.
+        let (number, low, high) = unsafe {
+            (
+                frame.add(R0).read(),
+                frame.add(R1).read(),
+                frame.add(R2).read(),
+            )
+        };
+        (number, u64::from(high) << 32 | u64::from(low))
+    }
+}
+
+/// The size of the frame in bytes.
+const FRAME_BYTES: u64 = 4 * FRAME_WORDS as u64;
+
+/// The program counter of a frame that continues at `address`: bit 0 of
 /// the address of Thumb code is set, but the program counter has it clear,
 /// and the Thumb bit in xPSR carries that information instead.
 const fn program_counter(address: u32) -> u32 {
     address & !1
 }
 
-/// Decodes a trap into the kernel's terms.
-///
-/// `code` is the trap code from the assembly below. `context` points to the
-/// saved context of the interrupted task, or is null if no task was running.
-/// A system call passes its number in r0 and its 64-bit argument in r1 (low
-/// half) and r2 (high half).
-///
-/// # Safety
-///
-/// If `context` is not null it must point to [`CONTEXT_WORDS`] readable
-/// words.
+/// Decodes the trap code from the assembly below into the kernel's terms.
 // IMPLEMENTS: REQ-SHL-001
 // IMPLEMENTS: REQ-FLT-002
-pub unsafe fn cause(code: u32, context: *const u32) -> Cause {
+pub fn decode(code: u32) -> Trap {
     match code {
-        TRAP_SYSCALL if !context.is_null() => {
-            // SAFETY: the caller guarantees that `context` points to a saved
-            // context, which contains these registers.
-            let (number, low, high) =
-                unsafe { (*context.add(R0), *context.add(R1), *context.add(R2)) };
-            Cause::Syscall {
-                number,
-                argument: u64::from(high) << 32 | u64::from(low),
-            }
-        }
-        TRAP_TIMER => Cause::Timer,
-        _ => Cause::Fault,
+        TRAP_SYSCALL => Trap::Syscall,
+        TRAP_TIMER => Trap::Timer,
+        _ => Trap::Fault,
     }
 }
 
@@ -96,8 +134,9 @@ pub unsafe fn cause(code: u32, context: *const u32) -> Cause {
 // The board must provide:
 //   __stack_top, __sbss, __ebss, __sdata, __edata, __sidata   (linker script)
 //   dertos_init()                 called once from reset, to set up the kernel
-//   dertos_trap(code, context)    called on every trap; returns the context
-//                                 to resume, or null to idle
+//   dertos_trap(code, context)    called on every trap with the `Context` of
+//                                 what was interrupted; returns whether to
+//                                 resume a task, whose context is then there
 #[cfg(target_arch = "arm")]
 core::arch::global_asm!(
     r#"
@@ -178,32 +217,27 @@ trap:
     tst lr, #8
     beq kernel_failure
 
-    @ Save r4-r11, which the processor did not stack, next to what it did:
-    @ on the task's stack (EXC_RETURN bit 2 set), or on the main stack if
-    @ the idle loop was interrupted. The context of the idle loop then stays
-    @ at the top of the main stack for as long as tasks run.
-    tst lr, #4
-    bne 1f
-    push {{r4-r11}}
-    movs r1, #0
-    b 2f
-1:  mrs r1, psp
-    stmdb r1!, {{r4-r11}}
+    @ Save what the processor did not, as a `Context` on the kernel's stack:
+    @ the process stack pointer and r4-r11. r2 fills the unused word. If the
+    @ idle loop was interrupted, the kernel ignores all of it.
+    mrs r1, psp
+    push {{r1, r2, r4-r11}}
+    mov r1, sp
+    bl dertos_trap              @ (code, context) -> whether to resume a task
 
-2:  bl dertos_trap              @ (code, context) -> context to resume, or 0
-
+    @ The context is now that of the task to resume, if there is one.
+    pop {{r1, r2, r4-r11}}
     cbz r0, 3f
     @ Resume a task: unprivileged thread mode on the process stack.
-    ldmia r0!, {{r4-r11}}
-    msr psp, r0
+    msr psp, r1
     movs r0, #1
     msr control, r0
     mvn lr, #2                  @ EXC_RETURN 0xFFFFFFFD
     bx lr
 
-    @ Resume the idle loop: privileged thread mode on the main stack.
-3:  pop {{r4-r11}}
-    movs r0, #0
+    @ Resume the idle loop: privileged thread mode on the main stack, where
+    @ its frame has stayed while tasks ran.
+3:  movs r0, #0
     msr control, r0
     mvn lr, #6                  @ EXC_RETURN 0xFFFFFFF9
     bx lr
@@ -225,32 +259,36 @@ mod tests {
     struct Stack([u32; 32]);
 
     // TESTS: REQ-SHL-001
+    // TESTS: REQ-CTX-001
     #[test]
-    fn initial_context_sits_at_the_top_of_the_stack() {
+    fn a_task_starts_from_a_frame_at_the_top_of_its_stack() {
         let entry: extern "C" fn() -> ! = entry;
         let mut stack = Stack([0xAAAA_AAAA; 32]);
-        let base = stack.0.as_ptr() as usize;
-        let stack_pointer = init_stack(&mut stack.0, entry).unwrap();
+        let frame = stack.0.as_ptr() as usize + (32 - FRAME_WORDS) * 4;
+        let context = Context::new(&mut stack.0, entry).unwrap();
 
-        assert_eq!(stack_pointer, base + (32 - CONTEXT_WORDS) * 4);
-        assert_eq!(stack_pointer % 8, 0);
-        assert_eq!(stack.0[15], 0xAAAA_AAAA);
-        assert_eq!(stack.0[16 + XPSR], 0x0100_0000);
-        assert_eq!(stack.0[16 + LR], FAULT_ON_RETURN);
-        assert_eq!(stack.0[16 + PC], program_counter(entry as usize as u32));
+        assert_eq!(context.stack_pointer, frame);
+        assert_eq!(context.stack_pointer % 8, 0);
+        assert_eq!(context.callee_saved, [0; 8]);
+        assert_eq!(context.stack(), frame as u64..frame as u64 + 32);
+        // Nothing but the frame is written.
+        assert_eq!(stack.0[23], 0xAAAA_AAAA);
+        assert_eq!(stack.0[24 + XPSR], 0x0100_0000);
+        assert_eq!(stack.0[24 + LR], FAULT_ON_RETURN);
+        assert_eq!(stack.0[24 + PC], program_counter(entry as usize as u32));
     }
 
     // TESTS: REQ-SHL-001
     #[test]
-    fn a_stack_that_cannot_hold_a_context_is_refused() {
+    fn a_stack_that_cannot_hold_a_frame_is_refused() {
         let entry: extern "C" fn() -> ! = entry;
         let mut stack = Stack([0; 32]);
         // One word too small, and just large enough.
-        let small = 32 - CONTEXT_WORDS + 1;
-        assert_eq!(init_stack(&mut stack.0[small..], entry), None);
-        assert!(init_stack(&mut stack.0[small - 1..], entry).is_some());
+        let small = 32 - FRAME_WORDS + 1;
+        assert_eq!(Context::new(&mut stack.0[small..], entry), None);
+        assert!(Context::new(&mut stack.0[small - 1..], entry).is_some());
         // Not ending where a stack may end.
-        assert_eq!(init_stack(&mut stack.0[..31], entry), None);
+        assert_eq!(Context::new(&mut stack.0[..31], entry), None);
     }
 
     // TESTS: REQ-SHL-001
@@ -262,30 +300,23 @@ mod tests {
 
     // TESTS: REQ-SHL-001
     #[test]
-    fn system_call_registers_are_decoded() {
-        let mut context = [0u32; CONTEXT_WORDS];
-        context[R0] = 7;
-        context[R1] = 0x89AB_CDEF;
-        context[R2] = 0x0123_4567;
-        // SAFETY: `context` is a full saved context.
-        let cause = unsafe { cause(TRAP_SYSCALL, context.as_ptr()) };
-        assert_eq!(
-            cause,
-            Cause::Syscall {
-                number: 7,
-                argument: 0x0123_4567_89AB_CDEF
-            }
-        );
+    fn a_system_call_is_read_from_the_frame() {
+        let frame: [u32; FRAME_WORDS] = [7, 0x89AB_CDEF, 0x0123_4567, 0, 0, 0, 0, 0];
+        let context = Context {
+            stack_pointer: frame.as_ptr().expose_provenance(),
+            padding: 0,
+            callee_saved: [0; 8],
+        };
+        // SAFETY: the stack pointer points to a whole frame.
+        assert_eq!(unsafe { context.syscall() }, (7, 0x0123_4567_89AB_CDEF));
     }
 
     // TESTS: REQ-SHL-001
     #[test]
-    fn other_traps_are_decoded() {
-        // SAFETY: a null context is allowed.
-        unsafe {
-            assert_eq!(cause(TRAP_TIMER, core::ptr::null()), Cause::Timer);
-            assert_eq!(cause(2, core::ptr::null()), Cause::Fault);
-            assert_eq!(cause(TRAP_SYSCALL, core::ptr::null()), Cause::Fault);
-        }
+    fn traps_are_decoded() {
+        assert_eq!(decode(TRAP_SYSCALL), Trap::Syscall);
+        assert_eq!(decode(TRAP_TIMER), Trap::Timer);
+        assert_eq!(decode(2), Trap::Fault);
+        assert_eq!(decode(u32::MAX), Trap::Fault);
     }
 }

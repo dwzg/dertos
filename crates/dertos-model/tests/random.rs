@@ -15,7 +15,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use dertos_core::config::{Access, Owner, Region, TaskConfig};
 use dertos_core::kernel::{self, Event, SYS_SLEEP_UNTIL};
 use dertos_core::task::{Task, TaskState};
-use dertos_kernel::{Board, Cause, Halt, Kernel};
+use dertos_kernel::{Board, Halt, Kernel, Trap};
 use dertos_model as model;
 use proptest::prelude::*;
 
@@ -148,6 +148,8 @@ enum Action {
     Syscall(u32, u64),
     Timer,
     Fault,
+    /// The timer interrupts a task whose stack pointer has left its stack.
+    Stray,
 }
 
 fn any_action() -> impl Strategy<Value = Action> {
@@ -157,20 +159,24 @@ fn any_action() -> impl Strategy<Value = Action> {
         6 => (number, argument).prop_map(|(number, argument)| Action::Syscall(number, argument)),
         3 => Just(Action::Timer),
         1 => Just(Action::Fault),
+        1 => Just(Action::Stray),
     ]
 }
 
 proptest! {
     // TESTS: REQ-SHL-001
+    // TESTS: REQ-CTX-001
+    // TESTS: REQ-CTX-002
     #[test]
     fn kernel_glue_carries_out_what_the_model_decides(
         priorities in prop::array::uniform::<_, TASKS>(0..3u8),
         actions in prop::collection::vec((any_action(), 0..20u64), 1..60),
     ) {
         let tasks = priorities.map(|priority| Task { priority, state: TaskState::Runnable });
-        // Each task's stack pointer is unique and changes every time the
-        // task is interrupted, so a mixed-up or stale one is noticed.
-        let mut stack_pointers: [usize; TASKS] = std::array::from_fn(|tid| 1000 * (tid + 1));
+        // The registers of a task are one number here. It is unique and
+        // changes every time the task is interrupted, so a mixed-up or
+        // stale one is noticed.
+        let mut registers: [usize; TASKS] = std::array::from_fn(|tid| 1000 * (tid + 1));
         let mut model_tasks = tasks;
         let mut current: Option<usize> = None;
 
@@ -188,7 +194,13 @@ proptest! {
             access: Access::ReadWrite,
             shared: false,
         });
-        let mut kernel = Kernel::boot(&board, &config, &regions, |tid, _| Some(stack_pointers[tid]));
+        let mut kernel = Kernel::boot(&board, &config, &regions, |tid, _| Some(registers[tid]));
+        // A position in the stack of a task, and one in no stack.
+        let in_stack = |tid: usize| {
+            let base = u64::from(regions[tid].base);
+            base..base
+        };
+        let stray = 0..0;
 
         // The first entry is the boot: the timer, with no task running.
         let boot = [(Action::Timer, 0)];
@@ -196,31 +208,39 @@ proptest! {
             let now = board.now.get() + pause;
             board.now.set(now);
 
-            let (cause, event) = match (action, current) {
+            let nothing = (0, 0);
+            let (trap, call, stack, event) = match (action, current) {
                 (Action::Syscall(number, argument), Some(tid)) => (
-                    Cause::Syscall { number, argument },
+                    Trap::Syscall,
+                    (number, argument),
+                    in_stack(tid),
                     model::syscall(tid, number, argument),
                 ),
-                (Action::Fault, Some(tid)) => (Cause::Fault, Event::Fault { tid }),
+                (Action::Fault, Some(tid)) => {
+                    (Trap::Fault, nothing, in_stack(tid), Event::Fault { tid })
+                }
+                (Action::Stray, Some(tid)) => {
+                    (Trap::Timer, nothing, stray.clone(), Event::Fault { tid })
+                }
                 // Nothing but the timer happens while no task runs.
-                _ => (Cause::Timer, Event::Timer),
+                _ => (Trap::Timer, nothing, current.map_or(stray.clone(), in_stack), Event::Timer),
             };
-            let interrupted = current.map(|tid| {
-                stack_pointers[tid] -= 8;
-                stack_pointers[tid]
+            let mut context = current.map_or(0, |tid| {
+                registers[tid] -= 8;
+                registers[tid]
             });
             let expected = model::step(&mut model_tasks, event, now);
 
             let entered = catch_unwind(AssertUnwindSafe(|| {
-                kernel.enter(cause, interrupted.unwrap_or(0))
+                kernel.enter(trap, &mut context, stack, |_| call)
             }));
-            let Ok(resumed) = entered else {
+            let Ok(resumes) = entered else {
                 // The kernel halted: only right when nothing can run again.
                 prop_assert!(expected.run.is_none() && expected.wake_at.is_none());
                 break;
             };
             prop_assert!(expected.run.is_some() || expected.wake_at.is_some());
-            prop_assert_eq!(resumed, expected.run.map(|tid| stack_pointers[tid]));
+            prop_assert_eq!(resumes.then_some(context), expected.run.map(|tid| registers[tid]));
             prop_assert_eq!(board.alarm.get(), expected.wake_at);
             current = expected.run;
         }

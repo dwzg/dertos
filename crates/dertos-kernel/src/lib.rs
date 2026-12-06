@@ -1,31 +1,30 @@
 //! DeRTOS kernel glue.
 //!
 //! This is the architecture-independent part of the shell. On every trap it
-//! asks the board for the time, hands the event to the verified core
-//! (`dertos-core`), and carries out the decision: program the timer and say
-//! which task to resume. It makes no decisions of its own.
+//! keeps the registers of the interrupted task, asks the board for the
+//! time, hands the event to the verified core (`dertos-core`), and carries
+//! out the decision: program the timer and hand back the registers of the
+//! task to resume. It makes no decisions of its own.
 //!
-//! The architecture crates turn hardware traps into [`Cause`] values and
-//! switch stacks; a board supplies the clock through [`Board`].
+//! The architecture crates turn hardware traps into [`Trap`] values and
+//! save and restore registers; a board supplies the clock through
+//! [`Board`].
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+use core::ops::Range;
 pub use dertos_core::config;
-use dertos_core::config::{Region, TaskConfig, validate};
+
+use dertos_core::config::{Region, TaskConfig, stack_holds, validate};
 use dertos_core::kernel::{Event, step, syscall};
 pub use dertos_core::task::{Task, TaskState};
 
-/// Why the kernel was entered.
+/// Why the processor entered the kernel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cause {
+pub enum Trap {
     /// The running task made a system call.
-    Syscall {
-        /// The system call number.
-        number: u32,
-        /// Its argument.
-        argument: u64,
-    },
+    Syscall,
     /// The timer fired.
     Timer,
     /// The running code faulted.
@@ -49,7 +48,7 @@ pub trait Board {
     /// Returns the current kernel time in clock ticks. Never goes backwards.
     fn now(&mut self) -> u64;
 
-    /// Arranges for a [`Cause::Timer`] trap no later than `wake_at`, or at
+    /// Arranges for a [`Trap::Timer`] trap no later than `wake_at`, or at
     /// any time if `wake_at` is `None`.
     fn set_alarm(&mut self, wake_at: Option<u64>);
 
@@ -62,73 +61,96 @@ pub trait Board {
     fn halt(&mut self, reason: Halt) -> !;
 }
 
-/// The kernel: the task table, each task's saved stack pointer, and the
-/// board it runs on.
-pub struct Kernel<B: Board, const N: usize> {
+/// The kernel: the configuration, the task table, the saved registers of
+/// each task (a `C`, which the architecture defines), and the board it runs
+/// on.
+pub struct Kernel<'a, B: Board, C: Copy, const N: usize> {
     board: B,
+    config: &'a [TaskConfig; N],
+    regions: &'a [Region],
     tasks: [Task; N],
-    stack_pointers: [usize; N],
+    contexts: [C; N],
     current: Option<usize>,
 }
 
-impl<B: Board, const N: usize> Kernel<B, N> {
+impl<'a, B: Board, C: Copy, const N: usize> Kernel<'a, B, C, N> {
     /// Creates the kernel of the system that the two tables describe, or
     /// halts if the validator does not accept them.
     ///
-    /// `init_stack` prepares a task for its first run: given the task's
-    /// index and its stack region, it returns the stack pointer to start the
-    /// task with, or `None` if the region cannot hold a stack. It is called
-    /// only for a configuration that is valid, in which the region is
-    /// private, writable memory of that task.
+    /// `start` prepares a task for its first run: given the task's index and
+    /// its stack region, it returns the registers to start the task with, or
+    /// `None` if the region cannot hold a stack. It is called only for a
+    /// configuration that is valid, in which the region is private, writable
+    /// memory of that task.
     // IMPLEMENTS: REQ-CFG-004
     pub fn boot(
         mut board: B,
-        tasks: &[TaskConfig; N],
-        regions: &[Region],
-        mut init_stack: impl FnMut(usize, Region) -> Option<usize>,
+        config: &'a [TaskConfig; N],
+        regions: &'a [Region],
+        mut start: impl FnMut(usize, Region) -> Option<C>,
     ) -> Self {
-        if !validate(tasks, regions) {
+        if !validate(config, regions) {
             board.halt(Halt::BadConfig);
         }
-        let mut stack_pointers = [0; N];
-        for (tid, (task, stack_pointer)) in tasks.iter().zip(&mut stack_pointers).enumerate() {
-            let stack = regions.get(task.stack).copied();
-            *stack_pointer = match stack.and_then(|stack| init_stack(tid, stack)) {
-                Some(stack_pointer) => stack_pointer,
+        let contexts = core::array::from_fn(|tid| {
+            let stack = config.get(tid).and_then(|task| regions.get(task.stack));
+            match stack.and_then(|stack| start(tid, *stack)) {
+                Some(context) => context,
                 None => board.halt(Halt::BadConfig),
-            };
-        }
+            }
+        });
         Self {
             board,
-            tasks: tasks.map(|task| Task {
+            config,
+            regions,
+            tasks: config.map(|task| Task {
                 priority: task.priority,
                 state: TaskState::Runnable,
             }),
-            stack_pointers,
+            contexts,
             current: None,
         }
     }
 
     /// Handles one trap.
     ///
-    /// `stack_pointer` is the stack pointer of the interrupted task; it is
-    /// ignored when no task was running. Returns the stack pointer of the
-    /// task to resume, or `None` to idle until the next trap.
+    /// `context` holds the registers of the interrupted task; it is ignored
+    /// when no task was running. `stack` is the part of that task's stack
+    /// that the kernel relies on: where its stack pointer is, and what the
+    /// processor has saved there. `syscall_of` reads the number and the
+    /// argument of a system call; it is called only for a task whose
+    /// `stack` lies in its stack region.
+    ///
+    /// Returns whether a task is to be resumed, with its registers then in
+    /// `context`; otherwise the processor idles until the next trap.
     // IMPLEMENTS: REQ-SHL-001
     // IMPLEMENTS: REQ-PORT-001
-    pub fn enter(&mut self, cause: Cause, stack_pointer: usize) -> Option<usize> {
+    // IMPLEMENTS: REQ-CTX-001
+    // IMPLEMENTS: REQ-CTX-002
+    pub fn enter(
+        &mut self,
+        trap: Trap,
+        context: &mut C,
+        stack: Range<u64>,
+        syscall_of: impl FnOnce(&C) -> (u32, u64),
+    ) -> bool {
         let now = self.board.now();
-        if let Some(saved) = self
-            .current
-            .and_then(|tid| self.stack_pointers.get_mut(tid))
-        {
-            *saved = stack_pointer;
+        if let Some(saved) = self.current.and_then(|tid| self.contexts.get_mut(tid)) {
+            *saved = *context;
         }
-        let event = match (cause, self.current) {
-            (Cause::Syscall { number, argument }, Some(tid)) => syscall(tid, number, argument),
-            (Cause::Fault, Some(tid)) => Event::Fault { tid },
-            (Cause::Fault, None) => self.board.halt(Halt::KernelFault),
-            (Cause::Timer, _) | (Cause::Syscall { .. }, None) => Event::Timer,
+        let event = match (self.current, trap) {
+            (Some(tid), _)
+                if !stack_holds(self.config, self.regions, tid, stack.start, stack.end) =>
+            {
+                Event::Fault { tid }
+            }
+            (Some(tid), Trap::Syscall) => {
+                let (number, argument) = syscall_of(context);
+                syscall(tid, number, argument)
+            }
+            (Some(tid), Trap::Fault) => Event::Fault { tid },
+            (None, Trap::Fault) => self.board.halt(Halt::KernelFault),
+            (_, Trap::Timer) | (None, Trap::Syscall) => Event::Timer,
         };
 
         let decision = step(&mut self.tasks, event, now);
@@ -141,13 +163,21 @@ impl<B: Board, const N: usize> Kernel<B, N> {
             self.board.switched(now, decision.run);
         }
         self.current = decision.run;
-        decision
-            .run
-            .and_then(|tid| self.stack_pointers.get(tid).copied())
+        match decision.run.and_then(|tid| self.contexts.get(tid)) {
+            Some(next) => {
+                *context = *next;
+                true
+            }
+            None => false,
+        }
     }
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::arithmetic_side_effects,
+    reason = "Overflow checks are on, so an overflow here fails the test"
+)]
 mod tests {
     extern crate std;
 
@@ -201,41 +231,90 @@ mod tests {
         }
     }
 
-    /// A kernel for `TASKS`, whose stack pointers start at 100 and 200.
-    fn boot(board: &mut TestBoard) -> Kernel<&mut TestBoard, 2> {
-        Kernel::boot(board, &TASKS, &REGIONS, |tid, _| {
-            [100, 200].get(tid).copied()
-        })
+    /// In these tests the registers of a task are its stack pointer and
+    /// what a system call passes.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct Context {
+        stack_pointer: u64,
+        call: (u32, u64),
     }
 
-    fn sleep(wake_at: u64) -> Cause {
-        Cause::Syscall {
-            number: SYS_SLEEP_UNTIL,
-            argument: wake_at,
+    const fn at(stack_pointer: u64) -> Context {
+        Context {
+            stack_pointer,
+            call: (0, 0),
         }
     }
 
+    type TestKernel<'a> = Kernel<'a, &'a mut TestBoard, Context, 2>;
+
+    /// A kernel for `TASKS`, each starting at the top of its stack.
+    fn boot(board: &mut TestBoard) -> TestKernel<'_> {
+        Kernel::boot(board, &TASKS, &REGIONS, |_, stack| {
+            Some(at(u64::from(stack.base) + u64::from(stack.size)))
+        })
+    }
+
+    /// Enters the kernel as an architecture does: the eight bytes above the
+    /// stack pointer are what the kernel relies on. Returns the stack
+    /// pointer of the task that resumes.
+    fn enter(kernel: &mut TestKernel, trap: Trap, context: Context) -> Option<u64> {
+        let mut context = context;
+        let stack = context.stack_pointer..context.stack_pointer + 8;
+        let resumes = kernel.enter(trap, &mut context, stack, |context| context.call);
+        resumes.then_some(context.stack_pointer)
+    }
+
+    /// The running task, its stack pointer at `stack_pointer`, sleeps.
+    fn sleep(kernel: &mut TestKernel, stack_pointer: u64, wake_at: u64) -> Option<u64> {
+        let context = Context {
+            stack_pointer,
+            call: (SYS_SLEEP_UNTIL, wake_at),
+        };
+        enter(kernel, Trap::Syscall, context)
+    }
+
     // TESTS: REQ-SHL-001
+    // TESTS: REQ-CTX-001
     #[test]
     fn runs_what_the_core_selects_and_programs_the_timer() {
         let mut board = TestBoard::default();
         let mut kernel = boot(&mut board);
 
-        // Boot: the most urgent task starts with its initial stack pointer.
-        assert_eq!(kernel.enter(Cause::Timer, 0), Some(100));
-        // It sleeps: its stack pointer is saved and the other task runs.
-        assert_eq!(kernel.enter(sleep(50), 96), Some(200));
+        // Boot: the most urgent task starts with its initial registers.
+        assert_eq!(enter(&mut kernel, Trap::Timer, at(0)), Some(0x200));
+        // It sleeps: its registers are kept and the other task runs.
+        assert_eq!(sleep(&mut kernel, 0x1F0, 50), Some(0x300));
         // That one sleeps longer: nothing to run, timer set for the earlier.
-        assert_eq!(kernel.enter(sleep(80), 192), None);
+        assert_eq!(sleep(&mut kernel, 0x2E0, 80), None);
         assert_eq!(kernel.board.alarm, Some(50));
 
         // The timer fires: the first task resumes where it stopped.
         kernel.board.now = 50;
-        assert_eq!(kernel.enter(Cause::Timer, 0), Some(96));
+        assert_eq!(enter(&mut kernel, Trap::Timer, at(0)), Some(0x1F0));
         assert_eq!(kernel.board.alarm, Some(80));
 
         let expected = [(0, Some(0)), (0, Some(1)), (0, None), (50, Some(0))];
         assert_eq!(board.switches, expected);
+    }
+
+    // TESTS: REQ-CTX-001
+    #[test]
+    fn a_task_resumes_with_all_the_registers_it_was_interrupted_with() {
+        let mut board = TestBoard::default();
+        let mut kernel = boot(&mut board);
+        enter(&mut kernel, Trap::Timer, at(0));
+
+        let interrupted = Context {
+            stack_pointer: 0x1F0,
+            call: (SYS_SLEEP_UNTIL, 50),
+        };
+        let mut context = interrupted;
+        assert!(kernel.enter(Trap::Syscall, &mut context, 0x1F0..0x1F8, |c| c.call));
+        assert_eq!(context, at(0x300));
+        kernel.board.now = 50;
+        assert!(kernel.enter(Trap::Timer, &mut context, 0x300..0x308, |c| c.call));
+        assert_eq!(context, interrupted);
     }
 
     // TESTS: REQ-SHL-001
@@ -243,10 +322,10 @@ mod tests {
     fn a_faulting_task_never_runs_again() {
         let mut board = TestBoard::default();
         let mut kernel = boot(&mut board);
-        kernel.enter(Cause::Timer, 0);
-        assert_eq!(kernel.enter(Cause::Fault, 96), Some(200));
+        enter(&mut kernel, Trap::Timer, at(0));
+        assert_eq!(enter(&mut kernel, Trap::Fault, at(0x1F0)), Some(0x300));
         // The other task sleeps: the faulted one is not selected again.
-        assert_eq!(kernel.enter(sleep(80), 192), None);
+        assert_eq!(sleep(&mut kernel, 0x2E0, 80), None);
     }
 
     // TESTS: REQ-SHL-001
@@ -254,13 +333,13 @@ mod tests {
     fn the_timer_preempts_a_less_urgent_task() {
         let mut board = TestBoard::default();
         let mut kernel = boot(&mut board);
-        kernel.enter(Cause::Timer, 0);
-        assert_eq!(kernel.enter(sleep(50), 96), Some(200));
+        enter(&mut kernel, Trap::Timer, at(0));
+        assert_eq!(sleep(&mut kernel, 0x1F0, 50), Some(0x300));
 
-        // The timer interrupts the running task; its stack pointer is kept.
+        // The timer interrupts the running task; its registers are kept.
         kernel.board.now = 50;
-        assert_eq!(kernel.enter(Cause::Timer, 180), Some(96));
-        assert_eq!(kernel.enter(sleep(90), 96), Some(180));
+        assert_eq!(enter(&mut kernel, Trap::Timer, at(0x2C0)), Some(0x1F0));
+        assert_eq!(sleep(&mut kernel, 0x1F0, 90), Some(0x2C0));
     }
 
     // TESTS: REQ-SHL-001
@@ -268,18 +347,54 @@ mod tests {
     fn an_unknown_system_call_is_a_fault_of_the_caller() {
         let mut board = TestBoard::default();
         let mut kernel = boot(&mut board);
-        kernel.enter(Cause::Timer, 0);
-        assert_eq!(
-            kernel.enter(
-                Cause::Syscall {
-                    number: 99,
-                    argument: 0
-                },
-                96
-            ),
-            Some(200)
-        );
-        assert_eq!(kernel.enter(sleep(80), 192), None);
+        enter(&mut kernel, Trap::Timer, at(0));
+        let unknown = Context {
+            stack_pointer: 0x1F0,
+            call: (99, 0),
+        };
+        assert_eq!(enter(&mut kernel, Trap::Syscall, unknown), Some(0x300));
+        assert_eq!(sleep(&mut kernel, 0x2E0, 80), None);
+    }
+
+    // TESTS: REQ-CTX-002
+    #[test]
+    fn a_task_whose_stack_pointer_has_left_its_stack_is_stopped() {
+        // Just below the stack, just above it, and in the other task's.
+        for stack_pointer in [0xFF, 0x1F9, 0x280] {
+            let mut board = TestBoard::default();
+            let mut kernel = boot(&mut board);
+            enter(&mut kernel, Trap::Timer, at(0));
+            // Whatever the trap: the task is stopped and the other one runs.
+            assert_eq!(
+                enter(&mut kernel, Trap::Timer, at(stack_pointer)),
+                Some(0x300)
+            );
+            assert_eq!(sleep(&mut kernel, 0x2E0, 80), None);
+        }
+    }
+
+    // TESTS: REQ-CTX-002
+    #[test]
+    fn nothing_is_read_from_a_stack_that_the_stack_pointer_has_left() {
+        let mut board = TestBoard::default();
+        let mut kernel = boot(&mut board);
+        enter(&mut kernel, Trap::Timer, at(0));
+        let resumes = kernel.enter(Trap::Syscall, &mut at(0x280), 0x280..0x288, |_| {
+            unreachable!("the system call of a task with a stray stack pointer is not read")
+        });
+        assert!(resumes);
+    }
+
+    // TESTS: REQ-CTX-002
+    #[test]
+    fn the_stack_may_be_used_up_to_both_ends() {
+        let mut board = TestBoard::default();
+        let mut kernel = boot(&mut board);
+        enter(&mut kernel, Trap::Timer, at(0));
+        // Full: the stack pointer at its base. The task keeps running.
+        assert_eq!(enter(&mut kernel, Trap::Timer, at(0x100)), Some(0x100));
+        // Empty but for what the kernel relies on.
+        assert_eq!(enter(&mut kernel, Trap::Timer, at(0x1F8)), Some(0x1F8));
     }
 
     // TESTS: REQ-SHL-001
@@ -288,9 +403,18 @@ mod tests {
     fn halts_when_no_task_can_ever_run_again() {
         let mut board = TestBoard::default();
         let mut kernel = boot(&mut board);
-        kernel.enter(Cause::Timer, 0);
-        kernel.enter(Cause::Fault, 96);
-        kernel.enter(Cause::Fault, 192);
+        enter(&mut kernel, Trap::Timer, at(0));
+        enter(&mut kernel, Trap::Fault, at(0x1F0));
+        enter(&mut kernel, Trap::Fault, at(0x2F0));
+    }
+
+    // TESTS: REQ-SHL-001
+    #[test]
+    #[should_panic(expected = "halt: KernelFault")]
+    fn halts_on_a_fault_outside_any_task() {
+        let mut board = TestBoard::default();
+        let mut kernel = boot(&mut board);
+        enter(&mut kernel, Trap::Fault, at(0));
     }
 
     // TESTS: REQ-CFG-004
@@ -298,13 +422,13 @@ mod tests {
     fn each_task_starts_on_the_stack_of_its_own_region() {
         let mut board = TestBoard::default();
         let mut seen = Vec::new();
-        let mut kernel = Kernel::boot(&mut board, &TASKS, &REGIONS, |tid, stack| {
+        let mut kernel: TestKernel = Kernel::boot(&mut board, &TASKS, &REGIONS, |tid, stack| {
             seen.push((tid, stack.base, stack.size));
-            Some(stack.base as usize)
+            Some(at(u64::from(stack.base)))
         });
         assert_eq!(seen, [(0, 0x100, 0x100), (1, 0x200, 0x100)]);
-        assert_eq!(kernel.enter(Cause::Timer, 0), Some(0x100));
-        assert_eq!(kernel.enter(sleep(50), 0xF0), Some(0x200));
+        assert_eq!(enter(&mut kernel, Trap::Timer, at(0)), Some(0x100));
+        assert_eq!(sleep(&mut kernel, 0x100, 50), Some(0x200));
     }
 
     // TESTS: REQ-CFG-004
@@ -314,7 +438,7 @@ mod tests {
         // The second task's stack reaches into the first one's.
         let regions = [stack(0, 0x100), stack(1, 0x180)];
         let mut board = TestBoard::default();
-        Kernel::boot(&mut board, &TASKS, &regions, |_, _| -> Option<usize> {
+        let _: TestKernel = Kernel::boot(&mut board, &TASKS, &regions, |_, _| {
             unreachable!("no stack is touched before the configuration is known to be valid")
         });
     }
@@ -324,8 +448,8 @@ mod tests {
     #[should_panic(expected = "halt: BadConfig")]
     fn halts_when_a_task_cannot_start_on_its_stack() {
         let mut board = TestBoard::default();
-        Kernel::boot(&mut board, &TASKS, &REGIONS, |tid, _| {
-            (tid == 0).then_some(100)
+        let _: TestKernel = Kernel::boot(&mut board, &TASKS, &REGIONS, |tid, _| {
+            (tid == 0).then_some(at(0))
         });
     }
 }

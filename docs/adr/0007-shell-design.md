@@ -36,7 +36,8 @@ every line in it is a cost.
   arrives in Phase 2, so that no code ever depends on privilege.
 - **A task's context is saved on its own stack**, as the Cortex-M hardware
   already does for half of it. This must change or gain a check in Phase 2
-  (threat THR-10).
+  (threat THR-10). *Replaced by ADR 0012: registers are kept in kernel
+  memory.*
 - **One board crate for the three QEMU machines.** The scenario and the
   expected trace are shared; only the memory layout and clock rate differ.
 - **No startup or runtime crates from outside.** Reset code, vector table and

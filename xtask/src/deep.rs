@@ -52,6 +52,7 @@ const PROOF_FAULTS: &[(Fault, &str)] = &[
     ),
 ];
 
+const KERNEL: &str = "crates/dertos-kernel/src/lib.rs";
 const CORTEX_M_TRAP: &str = "crates/dertos-arch-cortex-m/src/trap.rs";
 const CORTEX_M_CLOCK: &str = "crates/dertos-arch-cortex-m/src/systick/clock.rs";
 const RISCV_TRAP: &str = "crates/dertos-arch-riscv32/src/trap.rs";
@@ -75,6 +76,24 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
             file: CORTEX_M_TRAP,
             original: "    mvn lr, #2 ",
             seeded: "    mov r6, #0\n    mvn lr, #2 ",
+        },
+        "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "Cortex-M: a task resumes on the stack of the task before it",
+            file: CORTEX_M_TRAP,
+            original: "    msr psp, r1\n",
+            seeded: "",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "A task that traps with its stack pointer outside its stack is not stopped",
+            file: KERNEL,
+            original: "if !stack_holds(self.config, self.regions, tid, stack.start, stack.end)",
+            seeded: "if false",
         },
         "mps2-an386",
     ),
@@ -118,8 +137,8 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "RISC-V: a register is restored from the wrong place",
             file: RISCV_TRAP,
-            original: "    lw x6, 20(a0)\n",
-            seeded: "    lw x6, 24(a0)\n",
+            original: "    lw x6, 20(sp)\n",
+            seeded: "    lw x6, 24(sp)\n",
         },
         "riscv32-virt",
     ),
@@ -127,7 +146,7 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "RISC-V: a register is not saved",
             file: RISCV_TRAP,
-            original: "    sw x19, 72(t0)\n",
+            original: "    sw x19, 72(sp)\n",
             seeded: "",
         },
         "riscv32-virt",
@@ -136,8 +155,8 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "RISC-V: a system call is repeated instead of returned from",
             file: RISCV_TRAP,
-            original: "    addi t1, t1, 4\n    sw t1, 124(a1)",
-            seeded: "    addi t1, t1, 0\n    sw t1, 124(a1)",
+            original: "    addi t0, t0, 4 ",
+            seeded: "    addi t0, t0, 0 ",
         },
         "riscv32-virt",
     ),

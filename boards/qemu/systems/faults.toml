@@ -19,7 +19,13 @@ criticality = 0
 stack = 1024
 
 [[task]]
-name = "survivor"
+name = "strays"
 priority = 3
+criticality = 0
+stack = 1024
+
+[[task]]
+name = "survivor"
+priority = 4
 criticality = 0
 stack = 1024

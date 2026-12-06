@@ -16,7 +16,7 @@
 
 use core::hint::black_box;
 
-use dertos_board_qemu::{System, TICKS_PER_MS, stop};
+use dertos_board_qemu::{Context, System, TICKS_PER_MS, stop};
 use dertos_user::sleep_until;
 
 // The tables of `systems/schedule.toml`: `TASKS`, `REGIONS` and `ENTRIES`.
@@ -32,7 +32,7 @@ extern "C" fn dertos_init() {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn dertos_trap(code: u32, context: *mut u32) -> *mut u32 {
+unsafe extern "C" fn dertos_trap(code: u32, context: *mut Context) -> u32 {
     // SAFETY: only the trap handler calls this, with what `trap` requires.
     unsafe { SYSTEM.trap(code, context) }
 }
@@ -50,6 +50,7 @@ extern "C" fn slow() -> ! {
     periodic(25 * TICKS_PER_MS, 2)
 }
 
+// TESTS: REQ-CTX-001
 /// The least urgent task: computes for longer than the other two take to
 /// finish, so they preempt it at each of their wake-ups. A register that a
 /// preemption failed to restore gives a wrong result; the task then sleeps

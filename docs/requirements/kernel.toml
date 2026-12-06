@@ -190,3 +190,23 @@ aligned to its size and inside the RAM; and one kernel region, which is the \
 RAM below the stacks. It refuses a description that cannot become such \
 tables, and gives the reason."""
 verification = ["test"]
+
+[[requirement]]
+id = "REQ-CTX-001"
+title = "The kernel keeps the registers of a task in its own memory"
+text = """
+When a task is interrupted, the kernel saves every register that the \
+processor has not saved itself in kernel memory, and restores it from \
+there. The kernel writes to a task's stack only once, before the task \
+first runs."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-CTX-002"
+title = "A task whose stack pointer has left its stack is stopped"
+text = """
+At every entry from a task, the kernel checks that the task's stack \
+pointer, together with the registers that the processor has saved there, \
+lies in the task's stack region. If it does not, the task is treated as \
+faulted and the kernel reads nothing from its stack."""
+verification = ["proof", "model-check", "test"]

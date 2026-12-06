@@ -70,6 +70,32 @@ pub fn validate(tasks: &[TaskConfig], regions: &[Region]) -> bool {
     regions_valid(tasks, regions) && tasks_valid(tasks, regions)
 }
 
+/// Whether the addresses from `low` up to `high` lie in the stack of task
+/// `tid`.
+pub fn stack_holds(
+    tasks: &[TaskConfig],
+    regions: &[Region],
+    tid: usize,
+    low: u64,
+    high: u64,
+) -> bool {
+    let stack = tasks.get(tid).and_then(|task| regions.get(task.stack));
+    stack
+        .map(addresses)
+        .is_some_and(|stack| stack.start <= low && low <= high && high <= stack.end)
+}
+
+/// Whether the core and the model agree on where the stack of `tid` is.
+fn agree_on_stack(
+    tasks: &[TaskConfig],
+    regions: &[Region],
+    tid: usize,
+    (low, high): (u64, u64),
+) -> bool {
+    config::stack_holds(tasks, regions, tid, low, high)
+        == stack_holds(tasks, regions, tid, low, high)
+}
+
 /// Compares the core's validator with the model on one configuration.
 /// Returns the name of the first function whose result differs.
 pub fn compare(tasks: &[TaskConfig], regions: &[Region]) -> Result<(), &'static str> {
@@ -132,6 +158,18 @@ const SIZES: [u32; 3] = [0, 0x100, 0x1000];
 const ACCESSES: [Access; 3] = [Access::ReadOnly, Access::ReadWrite, Access::ReadExecute];
 const SHARED: [bool; 2] = [false, true];
 
+/// Tasks and ranges of addresses to look for in a stack: around the stack of
+/// the first task, in the other one's, empty, and ending before it starts.
+const TIDS: [usize; 3] = [0, 1, TASKS.len()];
+const RANGES: [(u64, u64); 6] = [
+    (0x2000_1000, 0x2000_1400),
+    (0x2000_0FFF, 0x2000_1020),
+    (0x2000_13E0, 0x2000_1401),
+    (0x2000_1400, 0x2000_1400),
+    (0x2000_1700, 0x2000_1720),
+    (0x2000_1020, 0x2000_1000),
+];
+
 /// The number of ways to change one field of a task, of a region, and of
 /// the configuration; the last one of these is to change nothing.
 const TASK_CHANGES: usize = SMALL.len() + SMALL.len() + STACKS.len();
@@ -191,6 +229,14 @@ pub fn check() -> Result<(u32, u32), &'static str> {
             apply(first, &mut tasks, &mut regions);
             apply(second, &mut tasks, &mut regions);
             compare(&tasks, &regions)?;
+            for tid in TIDS {
+                if !RANGES
+                    .iter()
+                    .all(|range| agree_on_stack(&tasks, &regions, tid, *range))
+                {
+                    return Err("stack_holds");
+                }
+            }
             cases += 1;
             valid += u32::from(validate(&tasks, &regions));
         }
@@ -217,6 +263,15 @@ mod tests {
     fn the_configuration_that_is_changed_is_valid() {
         assert!(validate(&TASKS, &REGIONS));
         assert!(config::validate(&TASKS, &REGIONS));
+    }
+
+    // TESTS: REQ-CTX-002
+    #[test]
+    fn the_ranges_looked_for_lie_in_a_stack_and_outside() {
+        let found = |tid| RANGES.map(|(low, high)| stack_holds(&TASKS, &REGIONS, tid, low, high));
+        assert_eq!(found(0), [true, false, false, true, false, false]);
+        assert_eq!(found(1), [false, false, false, true, true, false]);
+        assert_eq!(found(2), [false; 6]);
     }
 }
 
@@ -257,6 +312,31 @@ mod proofs {
         for task_count in 0..=MAX_TASKS {
             for region_count in 0..=MAX_REGIONS {
                 assert!(compare(&tasks[..task_count], &regions[..region_count]).is_ok());
+            }
+        }
+    }
+
+    // MODEL-CHECKS: REQ-CTX-002
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn stack_holds_agrees_with_model() {
+        let tasks: [TaskConfig; MAX_TASKS] = core::array::from_fn(|_| TaskConfig {
+            priority: 0,
+            criticality: 0,
+            stack: kani::any(),
+        });
+        let regions: [Region; MAX_REGIONS] = core::array::from_fn(|_| Region {
+            owner: Owner::Kernel,
+            base: kani::any(),
+            size: kani::any(),
+            access: Access::ReadWrite,
+            shared: false,
+        });
+        let (tid, range) = (kani::any(), kani::any());
+        for task_count in 0..=MAX_TASKS {
+            for region_count in 0..=MAX_REGIONS {
+                let (tasks, regions) = (&tasks[..task_count], &regions[..region_count]);
+                assert!(agree_on_stack(tasks, regions, tid, range));
             }
         }
     }

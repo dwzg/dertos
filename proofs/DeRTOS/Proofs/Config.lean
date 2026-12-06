@@ -373,4 +373,76 @@ theorem Valid.isolation {tasks : List TaskConfig} {regions : List Region}
   · exact absurd (Overlap.of_common hxa hxb) hno
   · exact hmay
 
+/-! ## The stack of a task -/
+
+-- PROVES: REQ-KRN-001
+-- PROVES: REQ-CTX-002
+/-- `stack_holds` never fails, and says whether the addresses lie in the
+stack of the task. -/
+@[step]
+theorem stack_holds_spec (tasks : Slice TaskConfig) (regions : Slice Region)
+    (tid : Usize) (low high : U64) :
+    config.stack_holds tasks regions tid low high
+      ⦃ r => r = true ↔ StackHolds tasks.val regions.val tid.val low.val high.val ⦄ := by
+  unfold config.stack_holds
+  simp only []
+  split
+  · have htid : tid.val < tasks.val.length := by scalar_tac
+    step as ⟨entry, hentry⟩
+    have hentry' : tasks.val[tid.val]? = some entry := by
+      rw [List.getElem?_eq_getElem htid, hentry]
+    split
+    · have hstack : entry.stack.val < regions.val.length := by scalar_tac
+      step as ⟨stack, hstack'⟩
+      have hstack'' : regions.val[entry.stack.val]? = some stack := by
+        rw [List.getElem?_eq_getElem hstack, hstack']
+      have key : StackHolds tasks.val regions.val tid.val low.val high.val ↔
+          (stack.base.val ≤ low.val ∧ low.val ≤ high.val ∧
+            high.val ≤ stack.base.val + stack.size.val) := by
+        constructor
+        · rintro ⟨e, s, he, hs, h⟩
+          rw [hentry'] at he
+          cases he
+          rw [hstack''] at hs
+          cases hs
+          exact h
+        · exact fun h => ⟨entry, stack, hentry', hstack'', h⟩
+      step as ⟨base, hbase⟩
+      have hbase' : base.val = stack.base.val := by simp [hbase]
+      split
+      · split
+        · step as ⟨l, hl⟩
+          simp only [key]
+          simp
+          scalar_tac
+        · simp only [key]
+          simp
+          scalar_tac
+      · simp only [key]
+        simp
+        scalar_tac
+    · have : regions.val[entry.stack.val]? = none := by simp; scalar_tac
+      simp [StackHolds, hentry', this]
+  · have : tasks.val[tid.val]? = none := by simp; scalar_tac
+    simp [StackHolds, this]
+
+-- PROVES: REQ-CTX-002
+/-- In a valid configuration, what lies in the stack of a task lies in no
+region of the kernel or of another task: what the kernel reads there, only
+that task can have written. -/
+theorem Valid.stack_private {tasks : List TaskConfig} {regions : List Region}
+    (h : Valid tasks regions) {tid low high : Nat} (hs : StackHolds tasks regions tid low high)
+    {x : Nat} (hx : low ≤ x ∧ x < high) {b : Region} (hb : b ∈ regions) (hxb : Contains b x) :
+    ownerTask b.owner = some tid := by
+  obtain ⟨entry, stack, hentry, hstack, hlow, _, hhigh⟩ := hs
+  obtain ⟨stack', hstack', howner, _, hprivate⟩ := h.ownStack tid entry hentry
+  have : stack' = stack := by simp_all
+  subst this
+  have hmem : stack' ∈ regions := List.mem_of_getElem? hstack
+  have hxs : Contains stack' x := by simp only [Contains]; omega
+  rcases h.apart stack' hmem b hb with heq | hno | ⟨_, _, _, _, hshared, _⟩
+  · rw [← heq]; exact howner
+  · exact absurd (Overlap.of_common hxs hxb) hno
+  · simp_all
+
 end DeRTOS.Proofs

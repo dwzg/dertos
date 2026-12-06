@@ -222,6 +222,34 @@ pub fn validate(tasks: &[TaskConfig], regions: &[Region]) -> bool {
     regions_valid(tasks, regions) && tasks_valid(tasks, regions)
 }
 
+/// Whether the addresses from `low` up to, but not including, `high` lie in
+/// the stack of task `tid`. With `low` equal to `high` the question is
+/// whether that is a position in the stack; its two ends are.
+///
+/// The kernel asks this before it reads what the processor saved on a
+/// task's stack, and stops a task whose stack pointer has left its stack.
+// IMPLEMENTS: REQ-CTX-002
+// IMPLEMENTS: REQ-KRN-001
+pub fn stack_holds(
+    tasks: &[TaskConfig],
+    regions: &[Region],
+    tid: usize,
+    low: u64,
+    high: u64,
+) -> bool {
+    if tid < tasks.len() {
+        let stack = tasks[tid].stack;
+        if stack < regions.len() {
+            let region = regions[stack];
+            region.base as u64 <= low && low <= high && high <= limit(region)
+        } else {
+            false
+        }
+    } else {
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -379,5 +407,59 @@ mod tests {
         assert!(!order([task(1, 2, 1), task(0, 1, 2)]));
         // Among equals, any order.
         assert!(order([task(1, 1, 1), task(0, 1, 2)]));
+    }
+
+    // TESTS: REQ-CTX-002
+    #[test]
+    fn a_stack_holds_what_lies_between_its_ends() {
+        let holds = |low, high| stack_holds(&TASKS, &REGIONS, 0, low, high);
+        // All of it, part of it, and a position at either end.
+        assert!(holds(0x2000_1000, 0x2000_1400));
+        assert!(holds(0x2000_1200, 0x2000_1220));
+        assert!(holds(0x2000_1000, 0x2000_1000));
+        assert!(holds(0x2000_1400, 0x2000_1400));
+        // Reaching out of it at either end, by one byte.
+        assert!(!holds(0x2000_0FFF, 0x2000_1400));
+        assert!(!holds(0x2000_1000, 0x2000_1401));
+        assert!(!holds(0x2000_0FFF, 0x2000_0FFF));
+        assert!(!holds(0x2000_1401, 0x2000_1401));
+        // A range that ends before it starts is no range.
+        assert!(!holds(0x2000_1200, 0x2000_11FF));
+        // Addresses beyond the address space are not confused with others.
+        assert!(!holds(0x1_2000_1000, 0x1_2000_1400));
+    }
+
+    // TESTS: REQ-CTX-002
+    #[test]
+    fn a_stack_is_the_stack_of_one_task() {
+        let (low, high) = (0x2000_1000, 0x2000_1020);
+        assert!(stack_holds(&TASKS, &REGIONS, 0, low, high));
+        assert!(!stack_holds(&TASKS, &REGIONS, 1, low, high));
+        assert!(stack_holds(&TASKS, &REGIONS, 1, 0x2000_1400, 0x2000_1420));
+        // A task that does not exist has no stack, and neither has a task
+        // whose stack is not in the table.
+        assert!(!stack_holds(&TASKS, &REGIONS, 2, low, high));
+        assert!(!stack_holds(&[task(0, 0, 3)], &REGIONS, 0, low, high));
+        assert!(stack_holds(
+            &[task(0, 0, 2)],
+            &REGIONS,
+            0,
+            0x2000_1400,
+            0x2000_1420
+        ));
+    }
+
+    // TESTS: REQ-CTX-002
+    #[test]
+    fn a_stack_may_end_where_the_address_space_ends() {
+        let top = [region(
+            Owner::Task(0),
+            0xFFFF_FF00,
+            0x100,
+            Access::ReadWrite,
+        )];
+        let tasks = [task(0, 0, 0)];
+        assert!(stack_holds(&tasks, &top, 0, 0xFFFF_FFE0, 0x1_0000_0000));
+        assert!(!stack_holds(&tasks, &top, 0, 0xFFFF_FFE0, 0x1_0000_0001));
     }
 }

@@ -18,7 +18,7 @@
 
 use core::arch::{asm, naked_asm};
 
-use dertos_board_qemu::{System, TICKS_PER_MS, stop};
+use dertos_board_qemu::{Context, System, TICKS_PER_MS, stop};
 use dertos_user::sleep_until;
 
 // The tables of `systems/faults.toml`: `TASKS`, `REGIONS` and `ENTRIES`.
@@ -34,7 +34,7 @@ extern "C" fn dertos_init() {
 }
 
 #[unsafe(no_mangle)]
-unsafe extern "C" fn dertos_trap(code: u32, context: *mut u32) -> *mut u32 {
+unsafe extern "C" fn dertos_trap(code: u32, context: *mut Context) -> u32 {
     // SAFETY: only the trap handler calls this, with what `trap` requires.
     unsafe { SYSTEM.trap(code, context) }
 }
@@ -75,6 +75,26 @@ extern "C" fn returns() -> ! {
     naked_asm!("bx lr");
     #[cfg(target_arch = "riscv32")]
     naked_asm!("ret");
+}
+
+// TESTS: REQ-CTX-002
+/// Makes a system call with its stack pointer in memory that is not its
+/// stack: here, the middle of the kernel's, which nothing uses.
+extern "C" fn strays() -> ! {
+    extern "C" fn calls() -> ! {
+        sleep_until(0);
+        survived()
+    }
+    let elsewhere = REGIONS[0].base + REGIONS[0].size / 2;
+    // SAFETY: none is needed, because the kernel stops a task that traps
+    // with its stack pointer outside its stack; if it did not, the scenario
+    // would fail.
+    unsafe {
+        #[cfg(target_arch = "arm")]
+        asm!("mov sp, {}", "b {}", in(reg) elsewhere, sym calls, options(noreturn));
+        #[cfg(target_arch = "riscv32")]
+        asm!("mv sp, {}", "j {}", in(reg) elsewhere, sym calls, options(noreturn));
+    }
 }
 
 /// Does nothing wrong: sleeps twice and stops.

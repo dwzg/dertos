@@ -76,4 +76,10 @@ structure Valid (tasks : List TaskConfig) (regions : List Region) : Prop where
   -- Every task yields to every more critical task.
   yields : ∀ a ∈ tasks, ∀ b ∈ tasks, Yields a b
 
+/-- The addresses from `low` up to, but not including, `high` lie in the
+stack of task `tid`. With `low = high`: that position does. -/
+def StackHolds (tasks : List TaskConfig) (regions : List Region) (tid low high : Nat) : Prop :=
+  ∃ entry stack, tasks[tid]? = some entry ∧ regions[entry.stack.val]? = some stack ∧
+    stack.base.val ≤ low ∧ low ≤ high ∧ high ≤ stack.base.val + stack.size.val
+
 end DeRTOS.Spec

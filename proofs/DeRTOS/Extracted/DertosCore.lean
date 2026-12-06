@@ -474,6 +474,33 @@ def config.validate
   then config.tasks_valid tasks regions
   else ok false
 
+/-- [dertos_core::config::stack_holds]:
+    Source: 'crates/dertos-core/src/config.rs', lines 233:0-251:1
+    Visibility: public -/
+def config.stack_holds
+  (tasks : Slice config.TaskConfig) (regions : Slice config.Region)
+  (tid : Std.Usize) (low : Std.U64) (high : Std.U64) :
+  Result Bool
+  := do
+  let i := Slice.len tasks
+  if tid < i
+  then
+    let tc ← Slice.index_usize tasks tid
+    let i1 := Slice.len regions
+    if tc.stack < i1
+    then
+      let region ← Slice.index_usize regions tc.stack
+      let i2 ← lift (UScalar.cast .U64 region.base)
+      if i2 <= low
+      then
+        if low <= high
+        then let i3 ← config.limit region
+             ok (high <= i3)
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
 /-- [dertos_core::kernel::SYS_SLEEP_UNTIL]
     Source: 'crates/dertos-core/src/kernel.rs', lines 12:0-12:35
     Visibility: public -/

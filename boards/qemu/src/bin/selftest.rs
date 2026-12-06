@@ -34,6 +34,6 @@ extern "C" fn dertos_init() {
 
 /// No task runs, so any trap is a failure.
 #[unsafe(no_mangle)]
-extern "C" fn dertos_trap(_code: u32, _context: *mut u32) -> *mut u32 {
+extern "C" fn dertos_trap(_code: u32, _context: *mut u32) -> u32 {
     exit(false)
 }
