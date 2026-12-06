@@ -182,7 +182,18 @@ dertos_reset:
     ldr r3, [r2], #4
     str r3, [r0], #4
     b 3b
-4:  bl dertos_init
+    @ Switch off every memory protection region. Their content is not
+    @ defined after reset, and the kernel later writes only those it uses.
+4:  ldr r0, =0xE000ED90         @ MPU_TYPE; the number of regions in bits 15:8
+    ldr r1, [r0]
+    ubfx r1, r1, #8, #8
+    movs r2, #0
+6:  cbz r1, 7f
+    subs r1, r1, #1
+    str r1, [r0, #8]            @ MPU_RNR: select the region
+    str r2, [r0, #16]           @ MPU_RASR or MPU_RLAR: not enabled
+    b 6b
+7:  bl dertos_init
     @ Enter the kernel for the first time by making the SysTick exception
     @ pending. What follows is the idle loop.
     ldr r0, =0xE000ED04         @ interrupt control and state register
@@ -207,6 +218,13 @@ dertos_systick:
     .type dertos_fault, %function
     .thumb_func
 dertos_fault:
+    @ A fault while the processor saved registers for a system call leaves
+    @ the call pending. Forget it: the task that made it is stopped, and the
+    @ call must not be taken for one of the task that runs next.
+    ldr r0, =0xE000ED24         @ system handler control and state register
+    ldr r1, [r0]
+    bic r1, r1, #0x8000         @ SVCALLPENDED
+    str r1, [r0]
     movs r0, #2
     @ fall through
 

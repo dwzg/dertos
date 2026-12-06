@@ -23,7 +23,9 @@ const RBAR_EXECUTE_NEVER: u32 = 1;
 const RLAR_ATTR_SHIFT: u32 = 1;
 const RLAR_ENABLE: u32 = 1;
 
-pub use dertos_core::config::Access;
+use dertos_kernel::config::{Access, Region};
+
+use super::Protection;
 
 /// The register pair that programs one MPU region.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,9 +63,57 @@ pub fn encode_region(base: u32, size: u32, access: Access, attr_index: u8) -> Op
     })
 }
 
+/// The regions of task `tid` as the registers hold them. `None` if one
+/// cannot be represented exactly, or if there are too many.
+///
+/// Regions of one task must not overlap: the processor faults on an address
+/// that two regions cover.
+pub fn protect(regions: &[Region], tid: usize) -> Option<Protection> {
+    Protection::new(regions, tid, |region| {
+        let regs = encode_region(region.base, region.size, region.access, 0)?;
+        Some([regs.rbar, regs.rlar])
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use dertos_kernel::config::Owner;
+
+    // TESTS: REQ-MPU-005
+    #[test]
+    fn the_regions_of_a_task_are_encoded_one_by_one() {
+        let region = |tid, base, access| Region {
+            owner: Owner::Task(tid),
+            base,
+            size: 0x400,
+            access,
+            shared: false,
+        };
+        let regions = [
+            region(0, 0x2000_0000, Access::ReadWrite),
+            region(1, 0x2000_0400, Access::ReadWrite),
+            region(0, 0x0800_0000, Access::ReadExecute),
+        ];
+        let stack = encode_region(0x2000_0000, 0x400, Access::ReadWrite, 0).unwrap();
+        let code = encode_region(0x0800_0000, 0x400, Access::ReadExecute, 0).unwrap();
+        let expected = [
+            [stack.rbar, stack.rlar],
+            [code.rbar, code.rlar],
+            [0, 0],
+            [0, 0],
+        ];
+        assert_eq!(
+            protect(&regions, 0).map(|protection| protection.0),
+            Some(expected)
+        );
+        // A region that the unit cannot express is refused, not rounded.
+        let odd = [Region {
+            size: 0x3F0,
+            ..regions[0]
+        }];
+        assert_eq!(protect(&odd, 0), None);
+    }
 
     // TESTS: REQ-MPU-001
     #[test]

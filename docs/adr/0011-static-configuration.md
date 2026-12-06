@@ -41,13 +41,13 @@ in a generated file.
    region can be, and whether it must be a power of two, differs between
    the ARMv8-M MPU, the ARMv7-M MPU and RISC-V PMP. Those checks belong to
    each architecture's encoder, which refuses a region it cannot express
-   exactly (REQ-MPU-001 for ARMv8-M; the others with memory protection in
-   Phase 2).
+   exactly (REQ-MPU-001, REQ-MPU-003, REQ-MPU-004; ADR 0013).
 6. **A generator writes the tables.** `system.toml` lists the tasks: the
    name of the entry function, priority, criticality and stack size. The
-   board's build script gives this description and the machine's RAM to
-   `dertos-config`, which places each stack at the top of the RAM and
-   gives the kernel everything below. The same layout tells the linker how
+   board's build script gives this description and the machine's memory to
+   `dertos-config`, which places each stack at the top of the RAM, gives
+   the kernel everything below, and lets every task read and execute the
+   flash. The same layout tells the linker how
    much RAM the kernel has, so nothing is linked into a task's memory.
    What depends on the machine stays with the board; one description
    serves all three.
@@ -70,8 +70,8 @@ in a generated file.
   RAM that exists and that the linker script matches the kernel's region
   (`docs/verification/trusted-base.md`). Separation is the validator's
   verdict.
-- Tasks still share the code in flash and have no memory but their stacks.
-  Regions for code and data come with memory protection, which needs them.
+- Tasks share the code in flash, as one region that each of them can read
+  and execute (ADR 0013), and have no other memory but their stacks.
 - Shared memory costs two table entries, and the pair must agree on its
   addresses by construction of whoever writes it. A pair that does not
   agree is still safe: the validator judges every overlap, whatever was

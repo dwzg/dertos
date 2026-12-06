@@ -13,6 +13,6 @@
     reason = "This crate is where the unsafe code of the Cortex-M port lives. Every unsafe block states why it is sound"
 )]
 
-pub mod mpu_v8;
+pub mod mpu;
 pub mod systick;
 pub mod trap;

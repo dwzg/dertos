@@ -79,22 +79,28 @@ extern "C" fn returns() -> ! {
 
 // TESTS: REQ-CTX-002
 /// Makes a system call with its stack pointer in memory that is not its
-/// stack: here, the middle of the kernel's, which nothing uses.
+/// stack: here, the middle of the kernel's, which nothing uses. It does not
+/// touch that memory itself, so it is the system call that must stop it.
 extern "C" fn strays() -> ! {
-    extern "C" fn calls() -> ! {
-        sleep_until(0);
-        survived()
-    }
     let elsewhere = REGIONS[0].base + REGIONS[0].size / 2;
     // SAFETY: none is needed, because the kernel stops a task that traps
-    // with its stack pointer outside its stack; if it did not, the scenario
-    // would fail.
+    // with its stack pointer outside its stack; if it did not, the task
+    // would go on with the stack pointer it had, and the scenario fail.
     unsafe {
         #[cfg(target_arch = "arm")]
-        asm!("mov sp, {}", "b {}", in(reg) elsewhere, sym calls, options(noreturn));
+        asm!(
+            "mov {own}, sp", "mov sp, {elsewhere}", "svc 0", "mov sp, {own}",
+            own = out(reg) _, elsewhere = in(reg) elsewhere,
+            in("r0") 0, in("r1") 0, in("r2") 0,
+        );
         #[cfg(target_arch = "riscv32")]
-        asm!("mv sp, {}", "j {}", in(reg) elsewhere, sym calls, options(noreturn));
+        asm!(
+            "mv {own}, sp", "mv sp, {elsewhere}", "ecall", "mv sp, {own}",
+            own = out(reg) _, elsewhere = in(reg) elsewhere,
+            in("a0") 0, in("a1") 0, in("a2") 0,
+        );
     }
+    survived()
 }
 
 /// Does nothing wrong: sleeps twice and stops.

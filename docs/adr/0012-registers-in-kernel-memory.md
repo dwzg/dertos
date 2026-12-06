@@ -33,9 +33,9 @@ every save, or do not save through it at all.
 2. **On Cortex-M the processor saves r0-r3, r12, lr, pc and xPSR on the
    task's stack itself**; software cannot change that. The kernel writes
    such a frame once, to start a task, on a stack region it has validated.
-   With memory protection on (next step) the processor's own write is
+   With memory protection on (ADR 0013) the processor's own write is
    checked against the task's regions, and a stack pointer outside them
-   becomes a fault of the task.
+   is a fault of the task.
 3. **The stack pointer is checked at every entry from a task**, on every
    architecture, by `stack_holds` in the proven core: the stack pointer, and
    on Cortex-M the frame above it, must lie in the task's stack region.
@@ -57,7 +57,6 @@ every save, or do not save through it at all.
 - A task must keep its stack pointer in its stack region at all times. Code
   that uses another stack (its own coroutines, for example) must place it
   inside the stack region.
-- Until memory protection is on, the Cortex-M processor still writes its
-  frame wherever the stack pointer points. The kernel then stops the task,
-  but those eight words have been written. THR-10 is closed for Cortex-M
-  together with THR-01.
+- Without memory protection, the Cortex-M processor would write its frame
+  wherever the stack pointer points before the kernel stops the task. With
+  it (ADR 0013), that write faults, and THR-10 is closed on Cortex-M too.

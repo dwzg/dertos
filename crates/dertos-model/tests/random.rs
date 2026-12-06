@@ -240,7 +240,8 @@ proptest! {
                 break;
             };
             prop_assert!(expected.run.is_some() || expected.wake_at.is_some());
-            prop_assert_eq!(resumes.then_some(context), expected.run.map(|tid| registers[tid]));
+            prop_assert_eq!(resumes, expected.run);
+            prop_assert_eq!(resumes.map(|_| context), expected.run.map(|tid| registers[tid]));
             prop_assert_eq!(board.alarm.get(), expected.wake_at);
             current = expected.run;
         }

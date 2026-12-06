@@ -11,14 +11,14 @@ periodic tick. The scheduling logic is proven; the same scenario produces
 the same trace on all three architectures. Requirements, code, proofs and
 tests are tied together by checks that fail when one changes without the
 others, and the checks are themselves tested with planted faults. Phase 2
-(isolation) has begun: a system is generated from a description of its
-tasks, and the check that the result keeps tasks apart is proven and runs
-again at boot. Tasks are not yet isolated from each other, because memory
-protection is not switched on yet.
+(isolation) is under way: a system is generated from a description of its
+tasks, the check that the result keeps tasks apart is proven and runs
+again at boot, and memory protection enforces it on all three
+architectures: a task that reaches outside its own memory is stopped.
 
 ## TL;DR
 
-DeRTOS is a small real-time operating system for industrial sensors, written in Rust. The part that makes decisions is mathematically proven; the part that touches hardware is small and tested on three processor types. Today it boots and schedules tasks in an emulator; isolating tasks from each other comes next.
+DeRTOS is a small real-time operating system for industrial sensors, written in Rust. The part that makes decisions is mathematically proven; the part that touches hardware is small and tested on three processor types. Today it boots, schedules tasks and isolates them from each other in an emulator; communication between tasks comes next.
 
 ## ELI5
 

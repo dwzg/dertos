@@ -23,6 +23,6 @@ trusts rather than proves, and what limits the risk in each case.
 | Kani and CBMC | Their verdict on the shell is accepted | Used alongside tests, not instead of them |
 | The build-time configuration generator (`dertos-config`) | Produces the static tables and the kernel's share of the RAM for the linker | Whether the tables keep tasks apart is not left to it: the proven validator decides, at build time and again at boot (REQ-CFG-004). Trusted for the rest: that the regions lie in RAM that exists, and that the linker script matches the kernel's region. Small, tested, and seeded with faults (`cargo xtask deep`); its output is a short file a reviewer can read |
 | Hardware and its documentation | The shell is written against the manuals | Real boards from Phase 4 |
-| QEMU | Until there is a real board, it stands in for the hardware in every test of the shell | Three machine models of two unrelated architectures would have to be wrong in the same way |
+| QEMU | Until there is a real board, it stands in for the hardware in every test of the shell, including the three memory protection units | Three machine models of two unrelated architectures would have to be wrong in the same way. The register encodings are also model-checked against the manuals, independently of QEMU. Not shown by QEMU: region registers that hold something after reset, and RISC-V protection coarser than 8 bytes; real boards from Phase 4 |
 
 Assumptions made inside proofs are listed in `assumptions.md`.

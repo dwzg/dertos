@@ -1,0 +1,32 @@
+# The tasks of the `isolation` scenario (src/bin/isolation.rs). The one that
+# does nothing wrong is the most critical, so none may be more urgent.
+
+[[task]]
+name = "survivor"
+priority = 0
+criticality = 1
+stack = 1024
+
+[[task]]
+name = "reads"
+priority = 1
+criticality = 0
+stack = 1024
+
+[[task]]
+name = "writes"
+priority = 2
+criticality = 0
+stack = 1024
+
+[[task]]
+name = "executes"
+priority = 3
+criticality = 0
+stack = 1024
+
+[[task]]
+name = "overflows"
+priority = 4
+criticality = 0
+stack = 1024

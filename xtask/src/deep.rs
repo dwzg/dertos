@@ -53,6 +53,11 @@ const PROOF_FAULTS: &[(Fault, &str)] = &[
 ];
 
 const KERNEL: &str = "crates/dertos-kernel/src/lib.rs";
+const BOARD: &str = "boards/qemu/src/lib.rs";
+const MPU_REGISTERS: &str = "crates/dertos-arch-cortex-m/src/mpu/registers.rs";
+const MPU_V7: &str = "crates/dertos-arch-cortex-m/src/mpu/v7.rs";
+const MPU_V8: &str = "crates/dertos-arch-cortex-m/src/mpu/v8.rs";
+const PMP: &str = "crates/dertos-arch-riscv32/src/pmp.rs";
 const CORTEX_M_TRAP: &str = "crates/dertos-arch-cortex-m/src/trap.rs";
 const CORTEX_M_CLOCK: &str = "crates/dertos-arch-cortex-m/src/systick/clock.rs";
 const RISCV_TRAP: &str = "crates/dertos-arch-riscv32/src/trap.rs";
@@ -95,7 +100,70 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
             original: "if !stack_holds(self.config, self.regions, tid, stack.start, stack.end)",
             seeded: "if false",
         },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "The regions of the first task are loaded for every task",
+            file: BOARD,
+            original: "resume.and_then(|tid| protection.get(tid))",
+            seeded: "resume.and_then(|_| protection.get(0))",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "Cortex-M: memory protection is not switched on",
+            file: MPU_REGISTERS,
+            original: "            CTRL.write_volatile(CTRL_ON);",
+            seeded: "            CTRL.write_volatile(CTRL_OFF);",
+        },
         "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "Cortex-M: a system call that faulted is taken for one of the next task",
+            file: CORTEX_M_TRAP,
+            original: "    bic r1, r1, #0x8000         @ SVCALLPENDED\n",
+            seeded: "",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "ARMv8-M: a region reaches one step further than asked",
+            file: MPU_V8,
+            original: "rlar: (last & ADDR_MASK)",
+            seeded: "rlar: (last.wrapping_add(GRANULE) & ADDR_MASK)",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "ARMv7-M: a task can execute what it can write",
+            file: MPU_V7,
+            original: "Access::ReadWrite => RASR_READ_WRITE | RASR_EXECUTE_NEVER,",
+            seeded: "Access::ReadWrite => RASR_READ_WRITE,",
+        },
+        "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "RISC-V: a task can execute what it can write",
+            file: PMP,
+            original: "Access::ReadWrite => READ | WRITE,",
+            seeded: "Access::ReadWrite => READ | WRITE | EXECUTE,",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "RISC-V: a region is twice as large as asked",
+            file: PMP,
+            original: "size.checked_sub(1)? >> 3",
+            seeded: "size.checked_sub(1)? >> 2",
+        },
+        "riscv32-virt",
     ),
     (
         Fault {
@@ -176,9 +244,12 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
 const NOT_MUTATED: &[&str] = &[
     // The Kani harnesses, which the tests do not build.
     "proofs::",
-    // The code that touches timer registers. `SHELL_FAULTS` covers it.
+    // The code that touches the registers of the timer and of memory
+    // protection. `SHELL_FAULTS` covers it.
     r"systick/clock\.rs",
     r"clint\.rs",
+    r"mpu/registers\.rs",
+    r"pmp/csr\.rs",
     // Not faults: bits that do not overlap combine to the same value with
     // xor as with or, and of two equal times either is the earliest.
     r"replace \| with \^",

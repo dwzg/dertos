@@ -33,7 +33,7 @@ every line in it is a cost.
   wake-up: SysTick on Cortex-M, the CLINT on RISC-V. There is no periodic
   tick.
 - **Tasks are unprivileged from the start**, although memory protection only
-  arrives in Phase 2, so that no code ever depends on privilege.
+  arrives in Phase 2 (ADR 0013), so that no code ever depends on privilege.
 - **A task's context is saved on its own stack**, as the Cortex-M hardware
   already does for half of it. This must change or gain a check in Phase 2
   (threat THR-10). *Replaced by ADR 0012: registers are kept in kernel

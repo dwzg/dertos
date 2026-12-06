@@ -20,9 +20,17 @@ use core::panic::PanicInfo;
 use core::slice;
 
 #[cfg(target_arch = "arm")]
-use dertos_arch_cortex_m::{systick::SysTick as Clock, trap};
+use dertos_arch_cortex_m::{
+    mpu::{Protection, protect},
+    systick::SysTick as Clock,
+    trap,
+};
 #[cfg(target_arch = "riscv32")]
-use dertos_arch_riscv32::{clint::Clint as Clock, trap};
+use dertos_arch_riscv32::{
+    clint::Clint as Clock,
+    pmp::{Protection, protect},
+    trap,
+};
 use dertos_kernel::config::{Region, TaskConfig};
 use dertos_kernel::{Board, Halt, Kernel};
 use dertos_semihosting::{Console, exit};
@@ -44,14 +52,17 @@ pub const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
 /// The entry function of a task.
 pub type Entry = extern "C" fn() -> !;
 
-/// A kernel with `N` tasks.
+/// A kernel with `N` tasks, and what the memory protection unit holds
+/// while each of them runs.
 ///
 /// The reset code sets it up and only the trap handler uses it afterwards.
 /// Traps do not nest, so there is never more than one user.
 ///
-/// Before `init` it is uninitialised, so it takes up no space in the image.
+/// Before `init` it is zero or uninitialised, so it takes up no space in the
+/// image.
 pub struct System<const N: usize> {
     kernel: UnsafeCell<MaybeUninit<Kernel<'static, Qemu, Context, N>>>,
+    protection: UnsafeCell<[Protection; N]>,
 }
 
 // SAFETY: see above; the processor has a single core.
@@ -63,6 +74,7 @@ impl<const N: usize> System<N> {
     pub const fn new() -> Self {
         Self {
             kernel: UnsafeCell::new(MaybeUninit::uninit()),
+            protection: UnsafeCell::new([Protection::NONE; N]),
         }
     }
 
@@ -81,7 +93,14 @@ impl<const N: usize> System<N> {
         regions: &'static [Region],
         entries: [Entry; N],
     ) {
+        // SAFETY: the caller guarantees that nothing else refers to the
+        // kernel or to the protection table yet.
+        let (kernel, protection) =
+            unsafe { (&mut *self.kernel.get(), &mut *self.protection.get()) };
         let start = |tid: usize, stack: Region| {
+            // A task whose regions the protection unit cannot hold exactly
+            // does not start.
+            *protection.get_mut(tid)? = protect(regions, tid)?;
             let (base, bytes) = (stack.base as *mut u32, stack.size as usize);
             if base.is_null() || !base.is_aligned() || base.addr().checked_add(bytes).is_none() {
                 return None;
@@ -100,25 +119,31 @@ impl<const N: usize> System<N> {
             clock: CLOCK,
             entries: 0,
         };
-        // SAFETY: the caller guarantees that nothing else refers to the
-        // kernel yet.
-        let kernel = unsafe { &mut *self.kernel.get() };
         kernel.write(Kernel::boot(board, tasks, regions, start));
     }
 
     /// Handles a trap. `context` holds the registers of what was
-    /// interrupted. Returns 1 if a task is to be resumed, whose registers
-    /// are then in `context`, and 0 to idle.
+    /// interrupted. Returns 1 if a task is to be resumed: its registers are
+    /// then in `context`, and its regions are the only memory that a task
+    /// can reach. Returns 0 to idle.
     ///
     /// # Safety
     ///
     /// Must only be called by the trap handler, after `init`, with the
     /// context that the handler saved.
+    // IMPLEMENTS: REQ-MPU-005
     pub unsafe fn trap(&self, code: u32, context: *mut Context) -> u32 {
         // SAFETY: `init` has written the kernel. Only this function uses it
-        // afterwards, and traps do not nest, so this is the only reference
-        // to it, and to the context on the kernel's stack.
-        let (kernel, context) = unsafe { ((*self.kernel.get()).assume_init_mut(), &mut *context) };
+        // and the protection table afterwards, and traps do not nest, so
+        // these are the only references to them, and to the context on the
+        // kernel's stack.
+        let (kernel, protection, context) = unsafe {
+            (
+                (*self.kernel.get()).assume_init_mut(),
+                &*self.protection.get(),
+                &mut *context,
+            )
+        };
         let stack = context.stack();
         let resume = kernel.enter(trap::decode(code), context, stack, |context| {
             // SAFETY: the kernel calls this only after it has checked that
@@ -126,7 +151,15 @@ impl<const N: usize> System<N> {
             // by what `init` requires.
             unsafe { context.syscall() }
         });
-        u32::from(resume)
+        match resume.and_then(|tid| protection.get(tid)) {
+            Some(regions) => {
+                // SAFETY: the kernel runs privileged, and these are the
+                // regions of the task that it resumes.
+                unsafe { regions.load() };
+                1
+            }
+            None => 0,
+        }
     }
 }
 

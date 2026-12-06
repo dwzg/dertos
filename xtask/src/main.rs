@@ -115,7 +115,7 @@ const BOARDS: &[Board] = &[
 /// The crate that runs on the boards. Each scenario is one of its binaries,
 /// and must print the file of its name in `EXPECTED_DIR` on every board.
 const BOARD_CRATE: &str = "dertos-board-qemu";
-const SCENARIOS: &[&str] = &["schedule", "faults", "selftest"];
+const SCENARIOS: &[&str] = &["schedule", "faults", "isolation", "selftest"];
 const EXPECTED_DIR: &str = "boards/qemu/expected";
 
 /// How long a scenario may run before it counts as hung. It takes a second
@@ -262,7 +262,15 @@ fn miri() -> Result {
 /// Model-checks the pure functions of the shell, and the core against its
 /// reference model.
 fn kani() -> Result {
-    let args = ["kani", "-p", "dertos-arch-cortex-m", "-p", "dertos-model"];
+    let args = [
+        "kani",
+        "-p",
+        "dertos-arch-cortex-m",
+        "-p",
+        "dertos-arch-riscv32",
+        "-p",
+        "dertos-model",
+    ];
     run(&root(), "cargo", &args)
 }
 

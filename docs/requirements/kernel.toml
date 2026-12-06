@@ -68,6 +68,40 @@ interface cannot express such a request."""
 verification = ["model-check", "test"]
 
 [[requirement]]
+id = "REQ-MPU-003"
+title = "ARMv7-M region registers grant exactly the requested access"
+text = """
+The register values computed for a memory protection region on ARMv7-M cover \
+exactly the requested address range and grant unprivileged code exactly the \
+requested access. A request that cannot be represented exactly (a size that \
+is not a power of two of at least 32 bytes, or a base that is not a multiple \
+of the size) is rejected, never rounded."""
+verification = ["model-check", "test"]
+
+[[requirement]]
+id = "REQ-MPU-004"
+title = "RISC-V protection entries grant exactly the requested access"
+text = """
+The physical memory protection entry computed for a region on RISC-V covers \
+exactly the requested address range and grants user mode exactly the \
+requested access. A request that cannot be represented exactly (a size that \
+is not a power of two of at least 8 bytes, or a base that is not a multiple \
+of the size) is rejected, never rounded."""
+verification = ["model-check", "test"]
+
+[[requirement]]
+id = "REQ-MPU-005"
+title = "A task can reach its own regions and no other memory"
+text = """
+Whenever a task is resumed, the memory protection unit holds the regions \
+that the configuration gives to that task, and no others; they are written \
+again each time. Code in a task can then read, write and execute only as \
+its regions allow, and an access to any other memory stops the task as \
+faulted. A task whose regions the protection unit cannot hold exactly is \
+never started: the system halts at boot."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-KRN-002"
 title = "Every kernel entry applies the event, wakes due sleepers and decides"
 text = """
@@ -181,14 +215,15 @@ verification = ["test"]
 
 [[requirement]]
 id = "REQ-CFG-005"
-title = "The generator lays a described system out in the machine's RAM"
+title = "The generator lays a described system out in the machine's memory"
 text = """
-From the description of a system and the RAM of the machine, the generator \
-produces tables that the validator accepts: for each task a private, \
-writable stack region of the described size, which is a power of two, \
-aligned to its size and inside the RAM; and one kernel region, which is the \
-RAM below the stacks. It refuses a description that cannot become such \
-tables, and gives the reason."""
+From the description of a system and the flash and RAM of the machine, the \
+generator produces tables that the validator accepts: for each task a \
+private, writable stack region of the described size, which is a power of \
+two, aligned to its size and inside the RAM; for each task a shared region \
+over the flash that it can read and execute but not write; and one kernel \
+region, which is the RAM below the stacks. It refuses a description that \
+cannot become such tables, and gives the reason."""
 verification = ["test"]
 
 [[requirement]]

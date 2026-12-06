@@ -61,19 +61,60 @@ TESTS = "crates/dertos-model/tests/random.rs: fn core_follows_the_model_through_
 
 [REQ-MPU-001]
 requirement = "90f6cf0ed1e9f56e"
-IMPLEMENTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn encode_region"
-MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn encode_region_is_exact"
-TESTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn encodes_read_execute_code_region"
-TESTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn encodes_read_only_region"
-TESTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn encodes_read_write_data_region"
-TESTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn region_may_end_at_top_of_address_space"
-TESTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn rejects_requests_that_cannot_be_exact"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/mpu/v8.rs: fn encode_region"
+MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/mpu/v8.rs: fn encode_region_is_exact"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu/v8.rs: fn encodes_read_execute_code_region"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu/v8.rs: fn encodes_read_only_region"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu/v8.rs: fn encodes_read_write_data_region"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu/v8.rs: fn region_may_end_at_top_of_address_space"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu/v8.rs: fn rejects_requests_that_cannot_be_exact"
 
 [REQ-MPU-002]
 requirement = "ccf0100a354794a8"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/mpu/v7.rs: fn encode_region"
+IMPLEMENTS = "crates/dertos-arch-riscv32/src/pmp.rs: fn encode_region"
 IMPLEMENTS = "crates/dertos-core/src/config.rs: enum Access"
-MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn no_region_is_writable_and_executable"
-TESTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn no_kind_of_access_is_writable_and_executable"
+MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/mpu/v7.rs: fn no_region_is_writable_and_executable"
+MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/mpu/v8.rs: fn no_region_is_writable_and_executable"
+MODEL-CHECKS = "crates/dertos-arch-riscv32/src/pmp.rs: fn no_region_is_writable_and_executable"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu/v7.rs: fn no_kind_of_access_is_writable_and_executable"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu/v8.rs: fn no_kind_of_access_is_writable_and_executable"
+TESTS = "crates/dertos-arch-riscv32/src/pmp.rs: fn no_kind_of_access_is_writable_and_executable"
+
+[REQ-MPU-003]
+requirement = "f1dd18266240748a"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/mpu/v7.rs: fn encode_region"
+MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/mpu/v7.rs: fn encode_region_is_exact"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu/v7.rs: fn encodes_read_execute_code_region"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu/v7.rs: fn encodes_read_only_region"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu/v7.rs: fn encodes_read_write_data_region"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu/v7.rs: fn rejects_requests_that_cannot_be_exact"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu/v7.rs: fn the_largest_region_is_half_the_address_space"
+
+[REQ-MPU-004]
+requirement = "4a8b85958510becd"
+IMPLEMENTS = "crates/dertos-arch-riscv32/src/pmp.rs: fn encode_region"
+MODEL-CHECKS = "crates/dertos-arch-riscv32/src/pmp.rs: fn encode_region_is_exact"
+TESTS = "crates/dertos-arch-riscv32/src/pmp.rs: fn encodes_read_execute_code_region"
+TESTS = "crates/dertos-arch-riscv32/src/pmp.rs: fn encodes_read_write_data_region"
+TESTS = "crates/dertos-arch-riscv32/src/pmp.rs: fn encodes_the_smallest_read_only_region"
+TESTS = "crates/dertos-arch-riscv32/src/pmp.rs: fn rejects_requests_that_cannot_be_exact"
+TESTS = "crates/dertos-arch-riscv32/src/pmp.rs: fn the_largest_region_is_half_the_address_space"
+
+[REQ-MPU-005]
+requirement = "986f5c38e4f476aa"
+IMPLEMENTS = "boards/qemu/src/lib.rs: fn trap"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/mpu.rs: fn new"
+IMPLEMENTS = "crates/dertos-arch-riscv32/src/pmp.rs: fn protect"
+IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn regions_of"
+TESTS = "boards/qemu/src/bin/isolation.rs: fn reads"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu.rs: fn a_task_gets_its_own_regions_and_no_others"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu.rs: fn regions_that_the_unit_cannot_hold_are_refused"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu/v7.rs: fn the_regions_of_a_task_are_encoded_one_by_one"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu/v8.rs: fn the_regions_of_a_task_are_encoded_one_by_one"
+TESTS = "crates/dertos-arch-riscv32/src/pmp.rs: fn a_task_gets_its_own_regions_and_no_others"
+TESTS = "crates/dertos-arch-riscv32/src/pmp.rs: fn regions_that_the_entries_cannot_hold_are_refused"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn the_regions_of_a_task_are_those_it_owns"
 
 [REQ-KRN-002]
 requirement = "2b663aec1128c970"
@@ -143,6 +184,7 @@ TESTS = "crates/dertos-arch-cortex-m/src/systick.rs: fn past_alarm_fires_as_soon
 requirement = "ef92187d6dd2867d"
 IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn enter"
 TESTS = "boards/qemu/src/bin/faults.rs: fn tampers"
+TESTS = "boards/qemu/src/bin/isolation.rs: fn reads"
 TESTS = "boards/qemu/src/bin/schedule.rs: fn fast"
 TESTS = "boards/qemu/src/bin/selftest.rs: fn dertos_init"
 
@@ -200,7 +242,7 @@ TESTS = "crates/dertos-kernel/src/lib.rs: fn halts_on_a_configuration_that_the_v
 TESTS = "crates/dertos-kernel/src/lib.rs: fn halts_when_a_task_cannot_start_on_its_stack"
 
 [REQ-CFG-005]
-requirement = "347de73a3939dc06"
+requirement = "8f228832cf923028"
 IMPLEMENTS = "crates/dertos-config/src/lib.rs: fn new"
 TESTS = "crates/dertos-config/src/lib.rs: fn a_description_with_anything_unknown_or_missing_is_refused"
 TESTS = "crates/dertos-config/src/lib.rs: fn a_less_critical_task_that_is_more_urgent_is_refused_by_name"
@@ -209,8 +251,10 @@ TESTS = "crates/dertos-config/src/lib.rs: fn a_stack_is_a_power_of_two_and_not_t
 TESTS = "crates/dertos-config/src/lib.rs: fn a_stack_is_aligned_to_its_size"
 TESTS = "crates/dertos-config/src/lib.rs: fn a_system_without_tasks_is_all_kernel"
 TESTS = "crates/dertos-config/src/lib.rs: fn memory_that_does_not_exist_is_refused"
+TESTS = "crates/dertos-config/src/lib.rs: fn stacks_are_private_and_writable_and_the_code_is_shared_and_not"
 TESTS = "crates/dertos-config/src/lib.rs: fn stacks_lie_at_the_top_of_the_ram_and_the_kernel_gets_the_rest"
 TESTS = "crates/dertos-config/src/lib.rs: fn stacks_that_leave_the_kernel_nothing_are_refused"
+TESTS = "crates/dertos-config/src/lib.rs: fn the_flash_is_a_region_that_every_protection_unit_can_express"
 TESTS = "crates/dertos-config/src/lib.rs: fn the_ram_may_end_where_the_address_space_ends"
 TESTS = "crates/dertos-config/src/lib.rs: fn the_tables_are_printed_as_rust_source"
 

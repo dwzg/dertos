@@ -50,7 +50,6 @@ dependencies = [
 name = "dertos-arch-cortex-m"
 version = "0.0.0"
 dependencies = [
- "dertos-core",
  "dertos-kernel",
 ]
 

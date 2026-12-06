@@ -16,7 +16,7 @@
 use core::ops::Range;
 pub use dertos_core::config;
 
-use dertos_core::config::{Region, TaskConfig, stack_holds, validate};
+use dertos_core::config::{Owner, Region, TaskConfig, stack_holds, validate};
 use dertos_core::kernel::{Event, step, syscall};
 pub use dertos_core::task::{Task, TaskState};
 
@@ -29,6 +29,13 @@ pub enum Trap {
     Timer,
     /// The running code faulted.
     Fault,
+}
+
+/// The regions of task `tid`: the memory it may use, and how.
+// IMPLEMENTS: REQ-MPU-005
+pub fn regions_of(regions: &[Region], tid: usize) -> impl Iterator<Item = &Region> {
+    let owned = move |region: &&Region| matches!(region.owner, Owner::Task(owner) if owner == tid);
+    regions.iter().filter(owned)
 }
 
 /// Why the system cannot continue.
@@ -121,8 +128,8 @@ impl<'a, B: Board, C: Copy, const N: usize> Kernel<'a, B, C, N> {
     /// argument of a system call; it is called only for a task whose
     /// `stack` lies in its stack region.
     ///
-    /// Returns whether a task is to be resumed, with its registers then in
-    /// `context`; otherwise the processor idles until the next trap.
+    /// Returns the task to resume, whose registers are then in `context`,
+    /// or `None` if the processor is to idle until the next trap.
     // IMPLEMENTS: REQ-SHL-001
     // IMPLEMENTS: REQ-PORT-001
     // IMPLEMENTS: REQ-CTX-001
@@ -133,7 +140,7 @@ impl<'a, B: Board, C: Copy, const N: usize> Kernel<'a, B, C, N> {
         context: &mut C,
         stack: Range<u64>,
         syscall_of: impl FnOnce(&C) -> (u32, u64),
-    ) -> bool {
+    ) -> Option<usize> {
         let now = self.board.now();
         if let Some(saved) = self.current.and_then(|tid| self.contexts.get_mut(tid)) {
             *saved = *context;
@@ -163,13 +170,9 @@ impl<'a, B: Board, C: Copy, const N: usize> Kernel<'a, B, C, N> {
             self.board.switched(now, decision.run);
         }
         self.current = decision.run;
-        match decision.run.and_then(|tid| self.contexts.get(tid)) {
-            Some(next) => {
-                *context = *next;
-                true
-            }
-            None => false,
-        }
+        let next = decision.run.and_then(|tid| self.contexts.get(tid))?;
+        *context = *next;
+        decision.run
     }
 }
 
@@ -182,7 +185,7 @@ mod tests {
     extern crate std;
 
     use super::*;
-    use dertos_core::config::{Access, Owner};
+    use dertos_core::config::Access;
     use dertos_core::kernel::SYS_SLEEP_UNTIL;
     use std::vec::Vec;
 
@@ -262,7 +265,7 @@ mod tests {
         let mut context = context;
         let stack = context.stack_pointer..context.stack_pointer + 8;
         let resumes = kernel.enter(trap, &mut context, stack, |context| context.call);
-        resumes.then_some(context.stack_pointer)
+        resumes.map(|_| context.stack_pointer)
     }
 
     /// The running task, its stack pointer at `stack_pointer`, sleeps.
@@ -310,11 +313,11 @@ mod tests {
             call: (SYS_SLEEP_UNTIL, 50),
         };
         let mut context = interrupted;
-        assert!(kernel.enter(Trap::Syscall, &mut context, 0x1F0..0x1F8, |c| c.call));
-        assert_eq!(context, at(0x300));
+        let resumes = kernel.enter(Trap::Syscall, &mut context, 0x1F0..0x1F8, |c| c.call);
+        assert_eq!((resumes, context), (Some(1), at(0x300)));
         kernel.board.now = 50;
-        assert!(kernel.enter(Trap::Timer, &mut context, 0x300..0x308, |c| c.call));
-        assert_eq!(context, interrupted);
+        let resumes = kernel.enter(Trap::Timer, &mut context, 0x300..0x308, |c| c.call);
+        assert_eq!((resumes, context), (Some(0), interrupted));
     }
 
     // TESTS: REQ-SHL-001
@@ -382,7 +385,7 @@ mod tests {
         let resumes = kernel.enter(Trap::Syscall, &mut at(0x280), 0x280..0x288, |_| {
             unreachable!("the system call of a task with a stray stack pointer is not read")
         });
-        assert!(resumes);
+        assert_eq!(resumes, Some(1));
     }
 
     // TESTS: REQ-CTX-002
@@ -451,5 +454,23 @@ mod tests {
         let _: TestKernel = Kernel::boot(&mut board, &TASKS, &REGIONS, |tid, _| {
             (tid == 0).then_some(at(0))
         });
+    }
+
+    // TESTS: REQ-MPU-005
+    #[test]
+    fn the_regions_of_a_task_are_those_it_owns() {
+        let kernel = Region {
+            owner: Owner::Kernel,
+            ..stack(0, 0)
+        };
+        let regions = [kernel, stack(1, 0x100), stack(0, 0x200), stack(1, 0x300)];
+        let bases = |tid| {
+            regions_of(&regions, tid)
+                .map(|region| region.base)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(bases(0), [0x200]);
+        assert_eq!(bases(1), [0x100, 0x300]);
+        assert_eq!(bases(2), []);
     }
 }

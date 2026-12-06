@@ -135,12 +135,12 @@ dertos_reset:
     addi t0, t0, 4
     addi t2, t2, 4
     j 3b
-    # There is no isolation yet: one protection region lets user mode use
-    # all memory (NAPOT over the whole address space; read, write, execute).
-4:  li t0, -1
-    csrw pmpaddr0, t0
-    li t0, 0x1F
-    csrw pmpcfg0, t0
+    # User mode has no access to memory until the kernel loads the regions
+    # of a task: every protection entry is off.
+4:  csrw pmpcfg0, zero
+    csrw pmpcfg1, zero
+    csrw pmpcfg2, zero
+    csrw pmpcfg3, zero
     # Enable the machine timer interrupt. It is taken only in the idle loop
     # and in tasks, because the kernel itself runs with interrupts off.
     li t0, 0x80

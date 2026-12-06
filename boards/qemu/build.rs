@@ -54,7 +54,7 @@ const fn memory(base: u32, size: u32) -> Memory {
 }
 
 /// The scenarios: each is a binary in `src/bin` with a system in `systems`.
-const SCENARIOS: &[&str] = &["schedule", "faults", "selftest"];
+const SCENARIOS: &[&str] = &["schedule", "faults", "isolation", "selftest"];
 
 fn main() {
     let target = env::var("TARGET").expect("cargo sets TARGET");
@@ -69,7 +69,7 @@ fn main() {
         println!("cargo:rerun-if-changed={description}");
         let system = fs::read_to_string(&description)
             .map_err(|error| error.to_string())
-            .and_then(|text| System::new(&text, machine.ram))
+            .and_then(|text| System::new(&text, machine.flash, machine.ram))
             .unwrap_or_else(|error| panic!("{description}: {error}"));
 
         // The scenario includes the tables. The linker script of the

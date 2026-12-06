@@ -3,7 +3,7 @@
 //! The kernel runs in machine mode and tasks run in user mode. Like the
 //! Cortex-M shell, this crate only executes the decisions of the verified
 //! core (`dertos-core`); it is trusted rather than proven, so it is kept
-//! small and is checked with Miri and tests on QEMU.
+//! small and is checked with the Kani model checker, Miri and tests on QEMU.
 
 #![no_std]
 #![allow(
@@ -13,4 +13,5 @@
 
 #[cfg(target_arch = "riscv32")]
 pub mod clint;
+pub mod pmp;
 pub mod trap;
