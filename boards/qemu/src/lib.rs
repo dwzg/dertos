@@ -168,12 +168,7 @@ impl<const N: usize> System<N> {
             )
         };
         let stack = context.stack();
-        let resume = kernel.enter(trap::decode(code), context, stack, |context| {
-            // SAFETY: the kernel calls this only after it has checked that
-            // `stack` lies in the stack region of the task, which is memory
-            // by what `init` requires.
-            unsafe { context.syscall() }
-        });
+        let resume = kernel.enter(trap::decode(code), context, stack);
         match resume.and_then(|tid| protection.get(tid)) {
             Some(regions) => {
                 // SAFETY: the kernel runs privileged, and these are the

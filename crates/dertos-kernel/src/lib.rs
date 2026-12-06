@@ -12,8 +12,9 @@
 //! examined.
 //!
 //! The architecture crates turn hardware traps into [`Trap`] values and
-//! save and restore registers; a board supplies the clock through
-//! [`Board`].
+//! save and restore registers, which the kernel keeps in its own memory
+//! ([`Registers`]); a board supplies the clock through [`Board`]. The
+//! kernel reads nothing from the memory of a task.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -35,6 +36,13 @@ pub enum Trap {
     Timer,
     /// The running code faulted.
     Fault,
+}
+
+/// The registers of an interrupted task, as an architecture saves them in
+/// kernel memory.
+pub trait Registers: Copy {
+    /// The number and the argument of the system call that the task makes.
+    fn syscall(&self) -> (u32, u64);
 }
 
 /// The regions of task `tid`: the memory it may use, and how.
@@ -92,7 +100,7 @@ pub trait Board {
 /// The kernel: the configuration, the state of each task, the saved
 /// registers of each task (a `C`, which the architecture defines), and the
 /// board it runs on.
-pub struct Kernel<'a, B: Board, C: Copy, const N: usize> {
+pub struct Kernel<'a, B: Board, C: Registers, const N: usize> {
     board: B,
     config: &'a [TaskConfig; N],
     regions: &'a [Region],
@@ -105,7 +113,7 @@ pub struct Kernel<'a, B: Board, C: Copy, const N: usize> {
     last: u64,
 }
 
-impl<'a, B: Board, C: Copy, const N: usize> Kernel<'a, B, C, N> {
+impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     /// Creates the kernel of the system that the two tables describe, or
     /// halts if the validator does not accept them.
     ///
@@ -172,9 +180,7 @@ impl<'a, B: Board, C: Copy, const N: usize> Kernel<'a, B, C, N> {
     /// `context` holds the registers of the interrupted task; it is ignored
     /// when no task was running. `stack` is the part of that task's stack
     /// that the kernel relies on: where its stack pointer is, and what the
-    /// processor has saved there. `syscall_of` reads the number and the
-    /// argument of a system call; it is called only for a task whose
-    /// `stack` lies in its stack region.
+    /// processor has saved there.
     ///
     /// Returns the task to resume, whose registers are then in `context`,
     /// or `None` if the processor is to idle until the next trap.
@@ -183,13 +189,7 @@ impl<'a, B: Board, C: Copy, const N: usize> Kernel<'a, B, C, N> {
     // IMPLEMENTS: REQ-CTX-001
     // IMPLEMENTS: REQ-CTX-002
     // IMPLEMENTS: REQ-KRN-003
-    pub fn enter(
-        &mut self,
-        trap: Trap,
-        context: &mut C,
-        stack: Range<u64>,
-        syscall_of: impl FnOnce(&C) -> (u32, u64),
-    ) -> Option<usize> {
+    pub fn enter(&mut self, trap: Trap, context: &mut C, stack: Range<u64>) -> Option<usize> {
         let now = self.board.now();
         let (mut tasks, current) = self.resume();
         if let Some(saved) = current.and_then(|tid| self.contexts.get_mut(tid)) {
@@ -202,7 +202,7 @@ impl<'a, B: Board, C: Copy, const N: usize> Kernel<'a, B, C, N> {
                 Event::Fault { tid }
             }
             (Some(tid), Trap::Syscall) => {
-                let (number, argument) = syscall_of(context);
+                let (number, argument) = context.syscall();
                 syscall(tid, number, argument)
             }
             (Some(tid), Trap::Fault) => Event::Fault { tid },
@@ -296,6 +296,12 @@ mod tests {
         call: (u32, u64),
     }
 
+    impl Registers for Context {
+        fn syscall(&self) -> (u32, u64) {
+            self.call
+        }
+    }
+
     const fn at(stack_pointer: u64) -> Context {
         Context {
             stack_pointer,
@@ -318,7 +324,7 @@ mod tests {
     fn enter(kernel: &mut TestKernel, trap: Trap, context: Context) -> Option<u64> {
         let mut context = context;
         let stack = context.stack_pointer..context.stack_pointer + 8;
-        let resumes = kernel.enter(trap, &mut context, stack, |context| context.call);
+        let resumes = kernel.enter(trap, &mut context, stack);
         resumes.map(|_| context.stack_pointer)
     }
 
@@ -367,10 +373,10 @@ mod tests {
             call: (SYS_SLEEP_UNTIL, 50),
         };
         let mut context = interrupted;
-        let resumes = kernel.enter(Trap::Syscall, &mut context, 0x1F0..0x1F8, |c| c.call);
+        let resumes = kernel.enter(Trap::Syscall, &mut context, 0x1F0..0x1F8);
         assert_eq!((resumes, context), (Some(1), at(0x300)));
         kernel.board.now = 50;
-        let resumes = kernel.enter(Trap::Timer, &mut context, 0x300..0x308, |c| c.call);
+        let resumes = kernel.enter(Trap::Timer, &mut context, 0x300..0x308);
         assert_eq!((resumes, context), (Some(0), interrupted));
     }
 
@@ -432,14 +438,16 @@ mod tests {
 
     // TESTS: REQ-CTX-002
     #[test]
-    fn nothing_is_read_from_a_stack_that_the_stack_pointer_has_left() {
+    fn a_system_call_made_with_a_stray_stack_pointer_is_not_carried_out() {
         let mut board = TestBoard::default();
         let mut kernel = boot(&mut board);
         enter(&mut kernel, Trap::Timer, at(0));
-        let resumes = kernel.enter(Trap::Syscall, &mut at(0x280), 0x280..0x288, |_| {
-            unreachable!("the system call of a task with a stray stack pointer is not read")
-        });
-        assert_eq!(resumes, Some(1));
+        // Task 0 asks to sleep, with its stack pointer in the stack of
+        // task 1.
+        assert_eq!(sleep(&mut kernel, 0x280, 50), Some(0x300));
+        // It is stopped, not asleep: nothing waits for time 50.
+        assert_eq!(sleep(&mut kernel, 0x2E0, 80), None);
+        assert_eq!(kernel.board.alarm, Some(80));
     }
 
     // TESTS: REQ-CTX-002

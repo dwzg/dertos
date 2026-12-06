@@ -14,7 +14,7 @@
 
 use core::ops::Range;
 
-use dertos_kernel::Trap;
+use dertos_kernel::{Registers, Trap};
 
 // Positions of registers within a context.
 const RA: usize = 0;
@@ -71,17 +71,13 @@ impl Context {
         let stack_pointer = u64::from(self.registers[SP]);
         stack_pointer..stack_pointer
     }
+}
 
-    /// Reads the number and the argument of a system call. The number is in
-    /// a0, and the 64-bit argument in a1 (low half) and a2 (high half).
-    ///
-    /// # Safety
-    ///
-    /// None on this architecture, where these registers are in the context
-    /// itself. The function is unsafe because its counterpart on Cortex-M
-    /// reads the task's stack, and a board is written for either.
+impl Registers for Context {
+    /// The number is in a0, and the 64-bit argument in a1 (low half) and a2
+    /// (high half).
     // IMPLEMENTS: REQ-SHL-001
-    pub unsafe fn syscall(&self) -> (u32, u64) {
+    fn syscall(&self) -> (u32, u64) {
         let [number, low, high] = [A0, A1, A2].map(|register| self.registers[register]);
         (number, u64::from(high) << 32 | u64::from(low))
     }
@@ -312,8 +308,7 @@ mod tests {
         context.registers[A0] = 7;
         context.registers[A1] = 0x89AB_CDEF;
         context.registers[A2] = 0x0123_4567;
-        // SAFETY: there is nothing to guarantee.
-        assert_eq!(unsafe { context.syscall() }, (7, 0x0123_4567_89AB_CDEF));
+        assert_eq!(context.syscall(), (7, 0x0123_4567_89AB_CDEF));
     }
 
     // TESTS: REQ-SHL-001

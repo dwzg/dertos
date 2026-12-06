@@ -10,20 +10,18 @@
 //! on the stack of the interrupted task: the frame. The handler below saves
 //! the rest, r4-r11 and the process stack pointer, on the kernel's stack as
 //! a [`Context`], which the kernel keeps in its own memory. The kernel
-//! writes to a task's stack only once: the frame that starts the task.
+//! writes to a task's stack only once: the frame that starts the task. It
+//! never reads a task's stack: a system call passes what it has to say in
+//! registers of the context.
 
 use core::ops::Range;
-use core::ptr;
 
-use dertos_kernel::Trap;
+use dertos_kernel::{Registers, Trap};
 
 /// The number of words in the frame that the processor saves.
 const FRAME_WORDS: usize = 8;
 
 // Positions of registers within the frame.
-const R0: usize = 0;
-const R1: usize = 1;
-const R2: usize = 2;
 const LR: usize = 5;
 const PC: usize = 6;
 const XPSR: usize = 7;
@@ -54,6 +52,11 @@ pub struct Context {
     callee_saved: [u32; 8],
 }
 
+// Positions of registers within `callee_saved`.
+const R4: usize = 0;
+const R5: usize = 1;
+const R8: usize = 4;
+
 impl Context {
     /// Prepares a task that starts at `entry` on `stack`: writes the frame
     /// from which the processor starts the task to the top of the stack.
@@ -82,27 +85,16 @@ impl Context {
         let frame = self.stack_pointer as u64;
         frame..frame.saturating_add(FRAME_BYTES)
     }
+}
 
-    /// Reads the number and the argument of a system call from the frame.
-    /// The number is in r0, and the 64-bit argument in r1 (low half) and r2
-    /// (high half).
-    ///
-    /// # Safety
-    ///
-    /// The addresses of [`stack`](Self::stack) must be readable memory. The
-    /// processor keeps the stack pointer aligned to four bytes.
+impl Registers for Context {
+    /// The number is in r4, and the 64-bit argument in r5 (low half) and r8
+    /// (high half): registers that the handler saves in kernel memory, and
+    /// that the compiler lets a function pass values in. (It keeps r6 and
+    /// r7 for itself.)
     // IMPLEMENTS: REQ-SHL-001
-    pub unsafe fn syscall(&self) -> (u32, u64) {
-        let frame = ptr::with_exposed_provenance::<u32>(self.stack_pointer);
-        // SAFETY: the caller guarantees that the frame can be read, and
-        // these registers are in it.
-        let (number, low, high) = unsafe {
-            (
-                frame.add(R0).read(),
-                frame.add(R1).read(),
-                frame.add(R2).read(),
-            )
-        };
+    fn syscall(&self) -> (u32, u64) {
+        let [number, low, high] = [R4, R5, R8].map(|register| self.callee_saved[register]);
         (number, u64::from(high) << 32 | u64::from(low))
     }
 }
@@ -314,15 +306,14 @@ mod tests {
 
     // TESTS: REQ-SHL-001
     #[test]
-    fn a_system_call_is_read_from_the_frame() {
-        let frame: [u32; FRAME_WORDS] = [7, 0x89AB_CDEF, 0x0123_4567, 0, 0, 0, 0, 0];
+    fn a_system_call_is_read_from_the_context() {
+        // The stack pointer points nowhere: the stack is not read.
         let context = Context {
-            stack_pointer: frame.as_ptr().expose_provenance(),
+            stack_pointer: 0,
             padding: 0,
-            callee_saved: [0; 8],
+            callee_saved: [7, 0x89AB_CDEF, 6, 7, 0x0123_4567, 9, 10, 11],
         };
-        // SAFETY: the stack pointer points to a whole frame.
-        assert_eq!(unsafe { context.syscall() }, (7, 0x0123_4567_89AB_CDEF));
+        assert_eq!(context.syscall(), (7, 0x0123_4567_89AB_CDEF));
     }
 
     // TESTS: REQ-SHL-001

@@ -70,11 +70,13 @@ pub fn stop() -> ! {
 pub fn syscall(number: u32, argument: u64) {
     let (low, high) = (argument as u32, (argument >> 32) as u32);
     // SAFETY: the instruction traps into the kernel, which reads the number
-    // and the two halves of the argument from the first three argument
-    // registers and restores every register before the task continues.
+    // and the two halves of the argument from three registers and restores
+    // every register before the task continues. On Cortex-M these are
+    // registers that the kernel saves in its own memory, so that it need
+    // not read the task's stack.
     unsafe {
         #[cfg(target_arch = "arm")]
-        asm!("svc 0", in("r0") number, in("r1") low, in("r2") high, options(nostack));
+        asm!("svc 0", in("r4") number, in("r5") low, in("r8") high, options(nostack));
         #[cfg(target_arch = "riscv32")]
         asm!("ecall", in("a0") number, in("a1") low, in("a2") high, options(nostack));
     }

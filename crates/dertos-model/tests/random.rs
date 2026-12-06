@@ -15,7 +15,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use dertos_core::config::{Access, Owner, Region, TaskConfig};
 use dertos_core::kernel::{self, Event, SYS_SLEEP_UNTIL};
 use dertos_core::task::{Task, TaskState};
-use dertos_kernel::{Board, Halt, Kernel, Trap};
+use dertos_kernel::{Board, Halt, Kernel, Registers, Trap};
 use dertos_model as model;
 use proptest::prelude::*;
 
@@ -118,6 +118,20 @@ proptest! {
     }
 }
 
+/// The registers of a task in the test below: one number, and what a
+/// system call passes.
+#[derive(Clone, Copy)]
+struct Saved {
+    id: usize,
+    call: (u32, u64),
+}
+
+impl Registers for Saved {
+    fn syscall(&self) -> (u32, u64) {
+        self.call
+    }
+}
+
 /// A board whose clock the test sets, and which records the alarm. The
 /// kernel holds a reference to it, so the test can look at it meanwhile.
 #[derive(Default)]
@@ -194,7 +208,9 @@ proptest! {
             access: Access::ReadWrite,
             shared: false,
         });
-        let mut kernel = Kernel::boot(&board, &config, &regions, |tid, _| Some(registers[tid]));
+        let mut kernel = Kernel::boot(&board, &config, &regions, |tid, _| {
+            Some(Saved { id: registers[tid], call: (0, 0) })
+        });
         // A position in the stack of a task, and one in no stack.
         let in_stack = |tid: usize| {
             let base = u64::from(regions[tid].base);
@@ -225,14 +241,15 @@ proptest! {
                 // Nothing but the timer happens while no task runs.
                 _ => (Trap::Timer, nothing, current.map_or(stray.clone(), in_stack), Event::Timer),
             };
-            let mut context = current.map_or(0, |tid| {
+            let id = current.map_or(0, |tid| {
                 registers[tid] -= 8;
                 registers[tid]
             });
+            let mut context = Saved { id, call };
             let expected = model::step(&mut model_tasks, event, now);
 
             let entered = catch_unwind(AssertUnwindSafe(|| {
-                kernel.enter(trap, &mut context, stack, |_| call)
+                kernel.enter(trap, &mut context, stack)
             }));
             let Ok(resumes) = entered else {
                 // The kernel halted: only right when nothing can run again.
@@ -241,7 +258,7 @@ proptest! {
             };
             prop_assert!(expected.run.is_some() || expected.wake_at.is_some());
             prop_assert_eq!(resumes, expected.run);
-            prop_assert_eq!(resumes.map(|_| context), expected.run.map(|tid| registers[tid]));
+            prop_assert_eq!(resumes.map(|_| context.id), expected.run.map(|tid| registers[tid]));
             prop_assert_eq!(board.alarm.get(), expected.wake_at);
             current = expected.run;
         }

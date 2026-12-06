@@ -27,7 +27,7 @@ fn main() -> ! {
         asm!(
             "mov {own}, sp", "mov sp, {elsewhere}", "svc 0", "mov sp, {own}",
             own = out(reg) _, elsewhere = in(reg) elsewhere,
-            in("r0") 0, in("r1") 0, in("r2") 0,
+            in("r4") 0, in("r5") 0, in("r8") 0,
         );
         #[cfg(target_arch = "riscv32")]
         asm!(

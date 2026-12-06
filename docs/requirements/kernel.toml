@@ -146,7 +146,8 @@ event of the task that was running, requests the timer for the wake-up time \
 the core decided, and resumes the task the core selected with exactly the \
 registers it had when it last stopped. When the core selects no task the \
 processor idles until the next trap. A system call passes its number and its \
-64-bit argument in the first three argument registers."""
+64-bit argument in three registers that the kernel has saved in its own \
+memory."""
 verification = ["test"]
 
 [[requirement]]
@@ -281,7 +282,7 @@ text = """
 When a task is interrupted, the kernel saves every register that the \
 processor has not saved itself in kernel memory, and restores it from \
 there. The kernel writes to a task's stack only once, before the task \
-first runs."""
+first runs, and never reads it."""
 verification = ["test"]
 
 [[requirement]]
@@ -291,5 +292,5 @@ text = """
 At every entry from a task, the kernel checks that the task's stack \
 pointer, together with the registers that the processor has saved there, \
 lies in the task's stack region. If it does not, the task is treated as \
-faulted and the kernel reads nothing from its stack."""
+faulted, and a system call that it makes is not carried out."""
 verification = ["proof", "model-check", "test"]

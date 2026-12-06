@@ -5,11 +5,11 @@ save a task's context on its own stack.
 
 ## TL;DR
 
-When a task is interrupted, the kernel saves its registers in kernel memory, never on the task's stack. On Cortex-M the processor itself still puts eight registers on the task's stack; the kernel reads them only after a proven check that the stack pointer lies in the task's own stack, and it stops a task whose stack pointer has left it. A task can therefore no longer aim the kernel at memory it does not own.
+When a task is interrupted, the kernel saves its registers in kernel memory, never on the task's stack. On Cortex-M the processor itself still puts eight registers on the task's stack; the kernel never reads them: a system call passes what it has to say in registers that the kernel has saved itself. A proven check stops a task whose stack pointer has left its stack. A task can therefore no longer aim the kernel at memory it does not own.
 
 ## ELI5
 
-When a job is interrupted, the referee has to remember where it was. He used to write that on the job's own notepad, at whatever page the job pointed to. A job that cheats could point at someone else's notepad. Now the referee writes in his own notebook, and before he reads anything from a job's notepad he checks that the page really is in that job's notepad. A job that points elsewhere is sent off.
+When a job is interrupted, the referee has to remember where it was. He used to write that on the job's own notepad, at whatever page the job pointed to. A job that cheats could point at someone else's notepad. Now the referee writes in his own notebook and reads only from it. He still checks that the page a job points to is in that job's own notepad, and a job that points elsewhere is sent off.
 
 ## Context
 
@@ -39,17 +39,25 @@ every save, or do not save through it at all.
 3. **The stack pointer is checked at every entry from a task**, on every
    architecture, by `stack_holds` in the proven core: the stack pointer, and
    on Cortex-M the frame above it, must lie in the task's stack region.
-   Otherwise the task is stopped as faulted. The kernel reads system call
-   arguments from the frame only after this check.
-4. **The check is the same on RISC-V**, although nothing is read from the
-   stack there. A stack pointer outside the stack is a fault of the task on
-   every architecture, so the three behave alike and a stack overflow is
+   Otherwise the task is stopped as faulted, and a system call that it
+   makes is not carried out.
+4. **The check is the same on RISC-V**, where the processor saves nothing
+   on the stack. A stack pointer outside the stack is a fault of the task
+   on every architecture, so the three behave alike and a stack overflow is
    noticed at the next kernel entry.
+5. **A system call passes its number and its arguments in registers of
+   the block**, so the kernel never reads a task's stack. On Cortex-M
+   these are r4, r5 and r8 to r11, not the registers of the frame: the
+   compiler lets a function pass values in them, and the handler saves
+   them in kernel memory. *Added with Phase 3; before that the kernel read
+   r0 to r2 from the frame, after the check of item 3.* What the kernel
+   will hand back to a task, such as a message, it can then write into its
+   own memory as well.
 
 ## Consequences
 
 - The kernel writes to a task's memory once, before the task first runs,
-  and afterwards only reads, from a place it has checked.
+  and never reads it.
 - The trap handlers are shorter: no separate path for a trap from the idle
   loop, and no arithmetic on a task's stack pointer.
 - Every kernel entry copies a block in and a block out: ten words on
