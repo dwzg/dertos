@@ -23,20 +23,7 @@ const RBAR_EXECUTE_NEVER: u32 = 1;
 const RLAR_ATTR_SHIFT: u32 = 1;
 const RLAR_ENABLE: u32 = 1;
 
-/// What an unprivileged task may do with a region.
-///
-/// There is deliberately no writable and executable variant: memory that a
-/// task can both write and execute lets an attacker run injected code.
-// IMPLEMENTS: REQ-MPU-002
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Access {
-    /// Read only (constant data).
-    ReadOnly,
-    /// Read and write (data, stack).
-    ReadWrite,
-    /// Read and execute (code).
-    ReadExecute,
-}
+pub use dertos_core::config::Access;
 
 /// The register pair that programs one MPU region.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,7 +94,7 @@ mod tests {
         for access in [Access::ReadOnly, Access::ReadWrite, Access::ReadExecute] {
             let regs = encode_region(0x2000_0000, 0x400, access, 0).unwrap();
             let (read_only, execute_never) = (regs.rbar & (1 << 2) != 0, regs.rbar & 1 != 0);
-            assert!(read_only || execute_never, "{access:?}");
+            assert!(read_only || execute_never);
         }
     }
 
@@ -175,8 +162,8 @@ mod proofs {
         let read_only = regs.rbar & (1 << 2) != 0;
         let execute_never = regs.rbar & 1 != 0;
         assert!(regs.rbar & (1 << 1) != 0);
-        assert!(read_only == (access != Access::ReadWrite));
-        assert!(execute_never == (access != Access::ReadExecute));
+        assert!(read_only == !matches!(access, Access::ReadWrite));
+        assert!(execute_never == !matches!(access, Access::ReadExecute));
     }
 
     // MODEL-CHECKS: REQ-MPU-002

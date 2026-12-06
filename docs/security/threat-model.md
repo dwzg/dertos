@@ -39,10 +39,10 @@ Imagine a burglar: where could they get in, and what would they want? We write d
 
 | ID | Threat | Mitigation | Status |
 |---|---|---|---|
-| THR-01 | A compromised task reads or writes memory it does not own | Memory protection per task, regions exact and disjoint | **Open.** Tasks run unprivileged, but memory protection is not switched on yet: every task can still reach all memory. Region encoding model-checked (REQ-MPU-001); enforcement and isolation proof in Phase 2 |
+| THR-01 | A compromised task reads or writes memory it does not own | Memory protection per task, regions exact and disjoint | **Open.** Tasks run unprivileged, but memory protection is not switched on yet: every task can still reach all memory. Region encoding model-checked (REQ-MPU-001); enforcement and isolation proof in Phase 2. The configuration validator is proven to accept only region tables that keep tasks out of each other's memory and out of the kernel's (REQ-CFG-001, REQ-CFG-002) |
 | THR-02 | A compromised task crashes or confuses the kernel through system call arguments | Every argument validated by proven core code; core free of runtime errors | Done for the one system call that exists: any number and argument is handled, an unknown call stops the caller (REQ-SYS-001, REQ-KRN-001, REQ-KRN-002) |
 | THR-03 | A compromised task runs injected code | No region is both writable and executable; the encoding API cannot express one | Done for ARMv8-M (REQ-MPU-002); ARMv7-M and RISC-V follow with their memory protection in Phase 2 |
-| THR-04 | A compromised task starves others | Fixed priorities; later per-task time budgets | Phase 5 |
+| THR-04 | A compromised task starves others | Fixed priorities, and no task more urgent than a more critical one (REQ-CFG-003); later per-task time budgets | Partly done; budgets in Phase 5 |
 | THR-05 | A task talks to a task it has no business with | IPC partners declared statically and checked by the kernel | Phase 3 |
 | THR-06 | Modified or downgraded firmware is installed | Secure boot, signed updates, rollback protection | Phase 6 |
 | THR-07 | Keys are extracted by a compromised task | Keys held by a dedicated task; later TrustZone | Phase 6 |

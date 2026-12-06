@@ -60,5 +60,6 @@ task is wrong or hostile.
   the rules are simple enough to prove and to review.
 - The rules also serve security: a compromised communication task is a less
   critical task that turned hostile (see `docs/security/threat-model.md`).
-- Requirements, hazards and proofs for these rules are written in Phase 2
-  with the configuration format.
+- The memory and time rules are REQ-CFG-001 to REQ-CFG-003, proven with
+  the configuration format of ADR 0011. The dependency and fault rules
+  follow with communication in Phase 3.

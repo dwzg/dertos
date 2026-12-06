@@ -93,6 +93,11 @@ written in the subset Aeneas handles well.
   carries data: write `let state = tasks[i].state;` and match on `state`.
   Matching on `tasks[i].state` directly fails in Aeneas with "Not allowed to
   expand enumerations with several variants".
+- Do not bind the result of a `match` that negates a `bool` together with
+  the value matched on (`let owned = match region.owner { .. => !region.shared,
+  .. }` followed by another use of `region`): Aeneas emits a pair whose
+  second half Lean reads as a proposition, and the generated file does not
+  compile. Put the `match` in a function of its own that returns the `bool`.
 - Do not give a variable, parameter or field the name of a module of the
   crate (for example `task` when there is a module `task`): in the generated
   code it shadows the module and types from it no longer resolve. A task

@@ -9,7 +9,8 @@
 //! - with Kani, for every table of up to [`exhaustive::MAX_TASKS`] tasks and
 //!   every value (`cargo xtask kani`);
 //! - by enumeration over a small domain, which also runs on every target
-//!   (`exhaustive::check`, used by the `selftest` scenario);
+//!   (`exhaustive::check` and `config::check`, used by the `selftest`
+//!   scenario);
 //! - with random tables and event sequences (the tests of this crate).
 //!
 //! It guards the tools, not the design: the proofs remain the evidence that
@@ -22,6 +23,7 @@
     reason = "The model is test code. Overflow checks are on, so an overflow in it fails the check that uses it"
 )]
 
+pub mod config;
 pub mod exhaustive;
 
 use dertos_core::kernel::{self, Decision, Event, SYS_SLEEP_UNTIL};

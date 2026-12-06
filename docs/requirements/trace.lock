@@ -5,11 +5,17 @@
 
 [REQ-KRN-001]
 requirement = "971483b741ed3114"
+IMPLEMENTS = "crates/dertos-core/src/config.rs: fn regions_valid"
+IMPLEMENTS = "crates/dertos-core/src/config.rs: fn tasks_valid"
+IMPLEMENTS = "crates/dertos-core/src/config.rs: fn validate"
 IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn step"
 IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn syscall"
 IMPLEMENTS = "crates/dertos-core/src/sched.rs: fn pick_next"
 IMPLEMENTS = "crates/dertos-core/src/timer.rs: fn next_deadline"
 IMPLEMENTS = "crates/dertos-core/src/timer.rs: fn wake_expired"
+PROVES = "proofs/DeRTOS/Proofs/Config.lean: theorem regions_valid_spec c6c2d168732363fe"
+PROVES = "proofs/DeRTOS/Proofs/Config.lean: theorem tasks_valid_spec 9aa921ae2383faf6"
+PROVES = "proofs/DeRTOS/Proofs/Config.lean: theorem validate_spec 9ee75b12bbd60982"
 PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem step_spec 25ef5c645708cd14"
 PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem syscall_spec 4607d4503296d814"
 PROVES = "proofs/DeRTOS/Proofs/Sched.lean: theorem pick_next_spec 6f39457b906a6af2"
@@ -63,7 +69,7 @@ TESTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn rejects_requests_that_can
 
 [REQ-MPU-002]
 requirement = "ccf0100a354794a8"
-IMPLEMENTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: enum Access"
+IMPLEMENTS = "crates/dertos-core/src/config.rs: enum Access"
 MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn no_region_is_writable_and_executable"
 TESTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn no_kind_of_access_is_writable_and_executable"
 
@@ -147,7 +153,40 @@ IMPLEMENTS = "crates/dertos-arch-cortex-m/src/trap.rs: fn cause"
 IMPLEMENTS = "crates/dertos-arch-riscv32/src/trap.rs: fn cause"
 TESTS = "boards/qemu/src/bin/faults.rs: fn tampers"
 
+[REQ-CFG-001]
+requirement = "8407d4b47f4105c2"
+IMPLEMENTS = "crates/dertos-core/src/config.rs: fn regions_valid"
+IMPLEMENTS = "crates/dertos-core/src/config.rs: fn validate"
+PROVES = "proofs/DeRTOS/Proofs/Config.lean: theorem Valid.isolation 327a851379aaae3c"
+PROVES = "proofs/DeRTOS/Proofs/Config.lean: theorem validate_spec 9ee75b12bbd60982"
+MODEL-CHECKS = "crates/dertos-model/src/config.rs: fn validate_agrees_with_model"
+TESTS = "crates/dertos-core/src/config.rs: fn a_region_must_exist_and_have_an_owner_that_exists"
+TESTS = "crates/dertos-core/src/config.rs: fn a_task_may_overlap_its_own_regions"
+TESTS = "crates/dertos-core/src/config.rs: fn no_task_reaches_into_the_kernel_or_into_another_task"
+TESTS = "crates/dertos-core/src/config.rs: fn separate_regions_are_valid"
+TESTS = "crates/dertos-core/src/config.rs: fn shared_memory_is_writable_only_from_the_more_critical_side"
+TESTS = "crates/dertos-model/src/config.rs: fn core_agrees_with_model_on_every_small_change_of_a_valid_configuration"
+
+[REQ-CFG-002]
+requirement = "675daf3c504eda6f"
+IMPLEMENTS = "crates/dertos-core/src/config.rs: fn tasks_valid"
+IMPLEMENTS = "crates/dertos-core/src/config.rs: fn validate"
+PROVES = "proofs/DeRTOS/Proofs/Config.lean: theorem validate_spec 9ee75b12bbd60982"
+MODEL-CHECKS = "crates/dertos-model/src/config.rs: fn validate_agrees_with_model"
+TESTS = "crates/dertos-core/src/config.rs: fn a_stack_is_private_writable_memory_of_its_task"
+TESTS = "crates/dertos-model/src/config.rs: fn core_agrees_with_model_on_every_small_change_of_a_valid_configuration"
+
+[REQ-CFG-003]
+requirement = "e9ee5b15606738a8"
+IMPLEMENTS = "crates/dertos-core/src/config.rs: fn tasks_valid"
+IMPLEMENTS = "crates/dertos-core/src/config.rs: fn validate"
+PROVES = "proofs/DeRTOS/Proofs/Config.lean: theorem validate_spec 9ee75b12bbd60982"
+MODEL-CHECKS = "crates/dertos-model/src/config.rs: fn validate_agrees_with_model"
+TESTS = "crates/dertos-core/src/config.rs: fn a_less_critical_task_is_never_more_urgent"
+TESTS = "crates/dertos-model/src/config.rs: fn core_agrees_with_model_on_every_small_change_of_a_valid_configuration"
+
 [specification]
+"proofs/DeRTOS/Spec/Config.lean" = "e5952cce3dc103e0"
 "proofs/DeRTOS/Spec/Kernel.lean" = "4a0e744dd6965734"
 "proofs/DeRTOS/Spec/Sched.lean" = "b692c0d3fee0fa3e"
 "proofs/DeRTOS/Spec/Timer.lean" = "1e4b93a9b4df7895"

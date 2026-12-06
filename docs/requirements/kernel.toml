@@ -139,3 +139,33 @@ kernel, accesses a device reserved for the kernel, or returns from its entry \
 function, the shell reports a fault of that task to the core. Every other \
 task continues as if nothing had happened."""
 verification = ["test"]
+
+[[requirement]]
+id = "REQ-CFG-001"
+title = "An accepted configuration keeps tasks out of each other's memory"
+text = """
+The validator accepts a configuration only if every memory region is a \
+range of addresses that exists and belongs to the kernel or to a task that \
+exists, and if two regions of different owners have an address in common \
+only when both belong to tasks, both are declared shared, and neither is \
+writable by a task less critical than the owner of the other. It accepts \
+every configuration that meets these conditions and those of REQ-CFG-002 \
+and REQ-CFG-003."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-CFG-002"
+title = "Every task's stack is private, writable memory of that task"
+text = """
+The validator accepts a configuration only if the stack of every task is a \
+region that belongs to that task, is readable and writable, and is not \
+declared shared."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-CFG-003"
+title = "A less critical task is never more urgent than a more critical one"
+text = """
+The validator accepts a configuration only if no task has a more urgent \
+priority than a task that is more critical."""
+verification = ["proof", "model-check", "test"]

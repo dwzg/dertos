@@ -21,7 +21,9 @@ use dertos_semihosting::{Console, exit};
 // TESTS: REQ-PORT-001
 #[unsafe(no_mangle)]
 extern "C" fn dertos_init() {
-    let result = dertos_model::exhaustive::check();
+    let kernel = dertos_model::exhaustive::check();
+    let configurations = dertos_model::config::check().map(|(cases, _)| cases);
+    let result = kernel.and_then(|cases| Ok(cases.saturating_add(configurations?)));
     // Console output cannot fail.
     let _ = match result {
         Ok(cases) => writeln!(Console, "{cases} cases agree with the model"),

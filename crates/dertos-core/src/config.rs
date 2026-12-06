@@ -1,0 +1,383 @@
+//! The static configuration of a system, and the check that it keeps tasks
+//! apart.
+//!
+//! Two tables describe a system and never change while it runs: its tasks
+//! and its memory regions. [`validate`] accepts a configuration only if no
+//! task can disturb the kernel or a more critical task through memory or
+//! through its priority (ADR 0009). It runs when a system is built and again
+//! when it boots.
+//!
+//! Proven in `proofs/DeRTOS/Proofs/Config.lean`.
+
+/// What unprivileged code may do with a memory region.
+///
+/// There is deliberately no writable and executable variant: memory that a
+/// task can both write and execute lets an attacker run injected code.
+// IMPLEMENTS: REQ-MPU-002
+#[derive(Clone, Copy)]
+pub enum Access {
+    /// Read only (constant data).
+    ReadOnly,
+    /// Read and write (data, stack).
+    ReadWrite,
+    /// Read and execute (code).
+    ReadExecute,
+}
+
+/// Who a memory region belongs to.
+#[derive(Clone, Copy)]
+pub enum Owner {
+    /// The kernel. No task has any access.
+    Kernel,
+    /// The task with this index in the task table.
+    Task(usize),
+}
+
+/// One entry of the static region table: a range of addresses, whose it is,
+/// and what its owner may do there.
+#[derive(Clone, Copy)]
+pub struct Region {
+    /// Whose memory this is.
+    pub owner: Owner,
+    /// The first address.
+    pub base: u32,
+    /// The number of bytes.
+    pub size: u32,
+    /// What the owning task may do here. Means nothing for the kernel.
+    pub access: Access,
+    /// Whether the region may overlap a region of another task.
+    pub shared: bool,
+}
+
+/// One entry of the static task table.
+#[derive(Clone, Copy)]
+pub struct TaskConfig {
+    /// Scheduling priority. 0 is the most urgent.
+    pub priority: u8,
+    /// How critical the task is. A larger number is more critical.
+    pub criticality: u8,
+    /// The index of the region that holds the task's stack.
+    pub stack: usize,
+}
+
+/// One past the last address there is.
+const ADDRESS_SPACE: u64 = 0x1_0000_0000;
+
+/// The first address past `region`.
+fn limit(region: Region) -> u64 {
+    region.base as u64 + region.size as u64
+}
+
+/// Whether `a` and `b` have an address in common.
+fn overlap(a: Region, b: Region) -> bool {
+    (a.base as u64) < limit(b) && (b.base as u64) < limit(a)
+}
+
+fn same_owner(a: Owner, b: Owner) -> bool {
+    match a {
+        Owner::Kernel => match b {
+            Owner::Kernel => true,
+            Owner::Task(_) => false,
+        },
+        Owner::Task(ta) => match b {
+            Owner::Kernel => false,
+            Owner::Task(tb) => ta == tb,
+        },
+    }
+}
+
+/// The criticality of task `tid`, or the lowest if there is no such task. A
+/// configuration that names a task that does not exist is rejected anyway.
+fn criticality(tasks: &[TaskConfig], tid: usize) -> u8 {
+    if tid < tasks.len() {
+        tasks[tid].criticality
+    } else {
+        0
+    }
+}
+
+/// Whether `a` may overlap `b`, which has another owner: both are shared
+/// between tasks, and `a` is writable only if its owner is at least as
+/// critical as the owner of `b`.
+fn may_overlap(tasks: &[TaskConfig], a: Region, b: Region) -> bool {
+    match a.owner {
+        Owner::Kernel => false,
+        Owner::Task(ta) => match b.owner {
+            Owner::Kernel => false,
+            Owner::Task(tb) => {
+                let harmless = match a.access {
+                    Access::ReadWrite => criticality(tasks, ta) >= criticality(tasks, tb),
+                    Access::ReadOnly => true,
+                    Access::ReadExecute => true,
+                };
+                a.shared && b.shared && harmless
+            }
+        },
+    }
+}
+
+/// Whether `a` leaves `b` undisturbed.
+fn apart(tasks: &[TaskConfig], a: Region, b: Region) -> bool {
+    same_owner(a.owner, b.owner) || !overlap(a, b) || may_overlap(tasks, a, b)
+}
+
+/// Whether `a` leaves every region undisturbed.
+fn apart_from_all(tasks: &[TaskConfig], regions: &[Region], a: Region) -> bool {
+    let mut ok = true;
+    let mut i: usize = 0;
+    while i < regions.len() {
+        if !apart(tasks, a, regions[i]) {
+            ok = false;
+        }
+        i += 1;
+    }
+    ok
+}
+
+/// Whether the owner of a region exists. Kernel memory is never shared.
+fn owned(tasks: &[TaskConfig], owner: Owner, shared: bool) -> bool {
+    match owner {
+        Owner::Kernel => !shared,
+        Owner::Task(tid) => tid < tasks.len(),
+    }
+}
+
+/// Whether `region` is a range of addresses that exists, with an owner that
+/// exists.
+fn well_formed(tasks: &[TaskConfig], region: Region) -> bool {
+    region.size > 0 && limit(region) <= ADDRESS_SPACE && owned(tasks, region.owner, region.shared)
+}
+
+/// Whether every region is well-formed and leaves every other undisturbed.
+// IMPLEMENTS: REQ-CFG-001
+// IMPLEMENTS: REQ-KRN-001
+pub fn regions_valid(tasks: &[TaskConfig], regions: &[Region]) -> bool {
+    let mut ok = true;
+    let mut i: usize = 0;
+    while i < regions.len() {
+        let region = regions[i];
+        if !(well_formed(tasks, region) && apart_from_all(tasks, regions, region)) {
+            ok = false;
+        }
+        i += 1;
+    }
+    ok
+}
+
+/// Whether the stack of task `tid` is a region of its own that it can write
+/// and shares with nobody.
+fn stack_valid(regions: &[Region], tid: usize, entry: TaskConfig) -> bool {
+    if entry.stack < regions.len() {
+        let stack = regions[entry.stack];
+        let writable = match stack.access {
+            Access::ReadWrite => true,
+            Access::ReadOnly => false,
+            Access::ReadExecute => false,
+        };
+        same_owner(stack.owner, Owner::Task(tid)) && writable && !stack.shared
+    } else {
+        false
+    }
+}
+
+/// Whether no task that is more critical than `a` is less urgent than `a`.
+fn yields_to_all(tasks: &[TaskConfig], a: TaskConfig) -> bool {
+    let mut ok = true;
+    let mut i: usize = 0;
+    while i < tasks.len() {
+        let b = tasks[i];
+        if a.criticality < b.criticality && a.priority < b.priority {
+            ok = false;
+        }
+        i += 1;
+    }
+    ok
+}
+
+/// Whether every task has a valid stack and yields to every more critical
+/// task.
+// IMPLEMENTS: REQ-CFG-002
+// IMPLEMENTS: REQ-CFG-003
+// IMPLEMENTS: REQ-KRN-001
+pub fn tasks_valid(tasks: &[TaskConfig], regions: &[Region]) -> bool {
+    let mut ok = true;
+    let mut i: usize = 0;
+    while i < tasks.len() {
+        let entry = tasks[i];
+        if !(stack_valid(regions, i, entry) && yields_to_all(tasks, entry)) {
+            ok = false;
+        }
+        i += 1;
+    }
+    ok
+}
+
+/// Whether the configuration keeps every task from disturbing the kernel
+/// and every more critical task.
+// IMPLEMENTS: REQ-CFG-001
+// IMPLEMENTS: REQ-CFG-002
+// IMPLEMENTS: REQ-CFG-003
+// IMPLEMENTS: REQ-KRN-001
+pub fn validate(tasks: &[TaskConfig], regions: &[Region]) -> bool {
+    regions_valid(tasks, regions) && tasks_valid(tasks, regions)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const fn task(priority: u8, criticality: u8, stack: usize) -> TaskConfig {
+        TaskConfig {
+            priority,
+            criticality,
+            stack,
+        }
+    }
+
+    const fn region(owner: Owner, base: u32, size: u32, access: Access) -> Region {
+        Region {
+            owner,
+            base,
+            size,
+            access,
+            shared: false,
+        }
+    }
+
+    const fn shared(region: Region) -> Region {
+        Region {
+            shared: true,
+            ..region
+        }
+    }
+
+    /// A critical task 0 and a less critical task 1, each with a stack, and
+    /// the kernel's memory.
+    const TASKS: [TaskConfig; 2] = [task(0, 2, 1), task(1, 1, 2)];
+    const KERNEL: Region = region(Owner::Kernel, 0x2000_0000, 0x1000, Access::ReadWrite);
+    const STACK_0: Region = region(Owner::Task(0), 0x2000_1000, 0x400, Access::ReadWrite);
+    const STACK_1: Region = region(Owner::Task(1), 0x2000_1400, 0x400, Access::ReadWrite);
+    const REGIONS: [Region; 3] = [KERNEL, STACK_0, STACK_1];
+
+    /// The valid configuration with one more region.
+    fn with(extra: Region) -> [Region; 4] {
+        [KERNEL, STACK_0, STACK_1, extra]
+    }
+
+    // TESTS: REQ-CFG-001
+    #[test]
+    fn separate_regions_are_valid() {
+        assert!(validate(&TASKS, &REGIONS));
+        assert!(validate(&[], &[]));
+    }
+
+    // TESTS: REQ-CFG-001
+    #[test]
+    fn a_region_must_exist_and_have_an_owner_that_exists() {
+        let empty = region(Owner::Task(0), 0x3000_0000, 0, Access::ReadOnly);
+        assert!(!validate(&TASKS, &with(empty)));
+        let past_the_end = region(Owner::Task(0), 0xFFFF_FF00, 0x101, Access::ReadOnly);
+        assert!(!validate(&TASKS, &with(past_the_end)));
+        let up_to_the_end = region(Owner::Task(0), 0xFFFF_FF00, 0x100, Access::ReadOnly);
+        assert!(validate(&TASKS, &with(up_to_the_end)));
+        let of_nobody = region(Owner::Task(2), 0x3000_0000, 0x100, Access::ReadOnly);
+        assert!(!validate(&TASKS, &with(of_nobody)));
+        // Also where it meets shared memory of a task that does exist.
+        let mut regions = [KERNEL, STACK_0, STACK_1, shared(of_nobody), KERNEL];
+        regions[4] = shared(region(
+            Owner::Task(0),
+            0x3000_0000,
+            0x100,
+            Access::ReadWrite,
+        ));
+        assert!(!validate(&TASKS, &regions));
+    }
+
+    // TESTS: REQ-CFG-001
+    #[test]
+    fn no_task_reaches_into_the_kernel_or_into_another_task() {
+        let into_kernel = region(Owner::Task(1), 0x2000_0FFF, 0x10, Access::ReadOnly);
+        assert!(!validate(&TASKS, &with(into_kernel)));
+        let last_byte_of_stack_0 = region(Owner::Task(1), 0x2000_13FF, 1, Access::ReadOnly);
+        assert!(!validate(&TASKS, &with(last_byte_of_stack_0)));
+        let next_to_the_stacks = region(Owner::Task(1), 0x2000_1800, 0x100, Access::ReadOnly);
+        assert!(validate(&TASKS, &with(next_to_the_stacks)));
+        // Marking it shared is not enough: the other side must agree.
+        assert!(!validate(&TASKS, &with(shared(last_byte_of_stack_0))));
+        // The kernel shares nothing.
+        let mut regions = with(shared(into_kernel));
+        regions[0] = shared(KERNEL);
+        assert!(!validate(&TASKS, &regions));
+    }
+
+    // TESTS: REQ-CFG-001
+    #[test]
+    fn a_task_may_overlap_its_own_regions() {
+        let within_own_stack = region(Owner::Task(1), 0x2000_1500, 0x100, Access::ReadOnly);
+        assert!(validate(&TASKS, &with(within_own_stack)));
+    }
+
+    // TESTS: REQ-CFG-001
+    #[test]
+    fn shared_memory_is_writable_only_from_the_more_critical_side() {
+        let buffer = |tid, access| shared(region(Owner::Task(tid), 0x2000_2000, 0x100, access));
+        let both = |of_0, of_1| {
+            let mut regions = [KERNEL, STACK_0, STACK_1, KERNEL, KERNEL];
+            regions[3] = buffer(0, of_0);
+            regions[4] = buffer(1, of_1);
+            validate(&TASKS, &regions)
+        };
+        // Task 0 is the more critical one.
+        assert!(both(Access::ReadWrite, Access::ReadOnly));
+        assert!(both(Access::ReadOnly, Access::ReadOnly));
+        assert!(both(Access::ReadExecute, Access::ReadExecute));
+        assert!(!both(Access::ReadOnly, Access::ReadWrite));
+        assert!(!both(Access::ReadWrite, Access::ReadWrite));
+
+        // Tasks of equal criticality may both write.
+        let equals = [task(0, 1, 1), task(1, 1, 2)];
+        let regions = [
+            KERNEL,
+            STACK_0,
+            STACK_1,
+            buffer(0, Access::ReadWrite),
+            buffer(1, Access::ReadWrite),
+        ];
+        assert!(validate(&equals, &regions));
+    }
+
+    // TESTS: REQ-CFG-002
+    #[test]
+    fn a_stack_is_private_writable_memory_of_its_task() {
+        let stack_of =
+            |tasks: [TaskConfig; 2], stack_1: Region| validate(&tasks, &[KERNEL, STACK_0, stack_1]);
+        assert!(stack_of(TASKS, STACK_1));
+        // Not a region at all, the kernel's, or another task's.
+        assert!(!stack_of([TASKS[0], task(1, 1, 3)], STACK_1));
+        assert!(!stack_of([TASKS[0], task(1, 1, 0)], STACK_1));
+        assert!(!stack_of([TASKS[0], task(1, 1, 1)], STACK_1));
+        // Not writable, or shared.
+        let read_only = Region {
+            access: Access::ReadOnly,
+            ..STACK_1
+        };
+        assert!(!stack_of(TASKS, read_only));
+        let executable = Region {
+            access: Access::ReadExecute,
+            ..STACK_1
+        };
+        assert!(!stack_of(TASKS, executable));
+        assert!(!stack_of(TASKS, shared(STACK_1)));
+    }
+
+    // TESTS: REQ-CFG-003
+    #[test]
+    fn a_less_critical_task_is_never_more_urgent() {
+        let order = |tasks: [TaskConfig; 2]| validate(&tasks, &REGIONS);
+        assert!(order([task(0, 2, 1), task(1, 1, 2)]));
+        assert!(order([task(1, 2, 1), task(1, 1, 2)]));
+        assert!(!order([task(1, 2, 1), task(0, 1, 2)]));
+        // Among equals, any order.
+        assert!(order([task(1, 1, 1), task(0, 1, 2)]));
+    }
+}

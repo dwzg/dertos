@@ -10,8 +10,10 @@ boards and schedules unprivileged tasks by priority and time, without a
 periodic tick. The scheduling logic is proven; the same scenario produces
 the same trace on all three architectures. Requirements, code, proofs and
 tests are tied together by checks that fail when one changes without the
-others, and the checks are themselves tested with planted faults. Tasks are
-not yet isolated from each other: memory protection is Phase 2.
+others, and the checks are themselves tested with planted faults. Phase 2
+(isolation) has begun: the check that a static configuration keeps tasks
+apart is written and proven. Tasks are not yet isolated from each other,
+because memory protection is not switched on yet.
 
 ## TL;DR
 

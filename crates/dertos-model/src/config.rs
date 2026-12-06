@@ -1,0 +1,263 @@
+//! The model of the configuration validator, and the comparison of the core
+//! with it.
+
+use core::ops::Range;
+
+use dertos_core::config::{self, Access, Owner, Region, TaskConfig};
+
+/// The task that owns a region, unless the kernel does.
+fn task_of(region: &Region) -> Option<usize> {
+    match region.owner {
+        Owner::Kernel => None,
+        Owner::Task(tid) => Some(tid),
+    }
+}
+
+/// The addresses of a region.
+fn addresses(region: &Region) -> Range<u64> {
+    let base = u64::from(region.base);
+    base..base + u64::from(region.size)
+}
+
+fn writable(region: &Region) -> bool {
+    matches!(region.access, Access::ReadWrite)
+}
+
+/// Whether every region exists, has an owner that exists, and meets a
+/// region of another owner only where both are shared between tasks and no
+/// less critical task can write.
+pub fn regions_valid(tasks: &[TaskConfig], regions: &[Region]) -> bool {
+    let criticality = |tid: usize| tasks.get(tid).map_or(0, |task| task.criticality);
+    let well_formed = |region: &Region| {
+        let owner_exists = match task_of(region) {
+            None => !region.shared,
+            Some(tid) => tid < tasks.len(),
+        };
+        !addresses(region).is_empty() && addresses(region).end <= 1 << 32 && owner_exists
+    };
+    let meet = |a: &Region, b: &Region| {
+        let (a, b) = (addresses(a), addresses(b));
+        a.start.max(b.start) < a.end.min(b.end)
+    };
+    let apart = |a: &Region, b: &Region| match (task_of(a), task_of(b)) {
+        (None, None) => true,
+        (Some(ta), Some(tb)) if ta == tb => true,
+        (Some(ta), Some(tb)) if a.shared && b.shared => {
+            !meet(a, b) || !writable(a) || criticality(ta) >= criticality(tb)
+        }
+        _ => !meet(a, b),
+    };
+    regions.iter().all(well_formed) && regions.iter().all(|a| regions.iter().all(|b| apart(a, b)))
+}
+
+/// Whether every task has a private, writable stack of its own, and no task
+/// is more urgent than a more critical one.
+pub fn tasks_valid(tasks: &[TaskConfig], regions: &[Region]) -> bool {
+    let own_stack = |(tid, task): (usize, &TaskConfig)| {
+        regions
+            .get(task.stack)
+            .is_some_and(|stack| task_of(stack) == Some(tid) && writable(stack) && !stack.shared)
+    };
+    let in_order =
+        |a: &TaskConfig, b: &TaskConfig| a.criticality >= b.criticality || a.priority >= b.priority;
+    tasks.iter().enumerate().all(own_stack)
+        && tasks.iter().all(|a| tasks.iter().all(|b| in_order(a, b)))
+}
+
+/// Whether the configuration keeps every task from disturbing the kernel
+/// and every more critical task.
+pub fn validate(tasks: &[TaskConfig], regions: &[Region]) -> bool {
+    regions_valid(tasks, regions) && tasks_valid(tasks, regions)
+}
+
+/// Compares the core's validator with the model on one configuration.
+/// Returns the name of the first function whose result differs.
+pub fn compare(tasks: &[TaskConfig], regions: &[Region]) -> Result<(), &'static str> {
+    if config::regions_valid(tasks, regions) != regions_valid(tasks, regions) {
+        return Err("regions_valid");
+    }
+    if config::tasks_valid(tasks, regions) != tasks_valid(tasks, regions) {
+        return Err("tasks_valid");
+    }
+    if config::validate(tasks, regions) != validate(tasks, regions) {
+        return Err("validate");
+    }
+    Ok(())
+}
+
+/// A valid configuration: a critical task and a less critical one, each
+/// with a stack, the kernel's memory, and a buffer that the first writes and
+/// the second reads.
+const TASKS: [TaskConfig; 2] = [task(0, 1, 1), task(1, 0, 2)];
+const REGIONS: [Region; 5] = [
+    region(Owner::Kernel, 0x2000_0000, 0x1000, false),
+    region(Owner::Task(0), 0x2000_1000, 0x400, false),
+    region(Owner::Task(1), 0x2000_1400, 0x400, false),
+    region(Owner::Task(0), 0x2000_2000, 0x100, true),
+    Region {
+        access: Access::ReadOnly,
+        ..region(Owner::Task(1), 0x2000_2000, 0x100, true)
+    },
+];
+
+const fn task(priority: u8, criticality: u8, stack: usize) -> TaskConfig {
+    TaskConfig {
+        priority,
+        criticality,
+        stack,
+    }
+}
+
+const fn region(owner: Owner, base: u32, size: u32, shared: bool) -> Region {
+    Region {
+        owner,
+        base,
+        size,
+        access: Access::ReadWrite,
+        shared,
+    }
+}
+
+/// The values that a change gives to a field.
+const SMALL: [u8; 3] = [0, 1, u8::MAX];
+const STACKS: [usize; 3] = [0, 2, REGIONS.len()];
+const OWNERS: [Owner; 4] = [
+    Owner::Kernel,
+    Owner::Task(0),
+    Owner::Task(1),
+    Owner::Task(TASKS.len()),
+];
+const BASES: [u32; 3] = [0x2000_0000, 0x2000_1200, 0xFFFF_FF00];
+const SIZES: [u32; 3] = [0, 0x100, 0x1000];
+const ACCESSES: [Access; 3] = [Access::ReadOnly, Access::ReadWrite, Access::ReadExecute];
+const SHARED: [bool; 2] = [false, true];
+
+/// The number of ways to change one field of a task, of a region, and of
+/// the configuration; the last one of these is to change nothing.
+const TASK_CHANGES: usize = SMALL.len() + SMALL.len() + STACKS.len();
+const REGION_CHANGES: usize =
+    OWNERS.len() + BASES.len() + SIZES.len() + ACCESSES.len() + SHARED.len();
+const CHANGES: usize = TASKS.len() * TASK_CHANGES + REGIONS.len() * REGION_CHANGES + 1;
+
+/// Makes change number `change` to the configuration.
+fn apply(change: usize, tasks: &mut [TaskConfig], regions: &mut [Region]) {
+    let (tid, field) = (change / TASK_CHANGES, change % TASK_CHANGES);
+    if let Some(task) = tasks.get_mut(tid) {
+        match (field / SMALL.len(), field % SMALL.len()) {
+            (0, value) => task.priority = SMALL[value],
+            (1, value) => task.criticality = SMALL[value],
+            (_, value) => task.stack = STACKS[value],
+        }
+        return;
+    }
+    let change = change - TASKS.len() * TASK_CHANGES;
+    let (index, mut field) = (change / REGION_CHANGES, change % REGION_CHANGES);
+    let Some(region) = regions.get_mut(index) else {
+        return;
+    };
+    // The first table that `field` fits into says which field to change.
+    if let Some(owner) = OWNERS.get(field) {
+        region.owner = *owner;
+        return;
+    }
+    field -= OWNERS.len();
+    if let Some(base) = BASES.get(field) {
+        region.base = *base;
+        return;
+    }
+    field -= BASES.len();
+    if let Some(size) = SIZES.get(field) {
+        region.size = *size;
+        return;
+    }
+    field -= SIZES.len();
+    if let Some(access) = ACCESSES.get(field) {
+        region.access = *access;
+        return;
+    }
+    region.shared = SHARED[field - ACCESSES.len()];
+}
+
+/// Compares the core's validator with the model on a valid configuration
+/// and on every configuration that differs from it in one or two fields.
+///
+/// Returns the number of configurations and how many of them are valid, or
+/// the name of the first function whose result differs from the model's.
+pub fn check() -> Result<(u32, u32), &'static str> {
+    let (mut cases, mut valid) = (0u32, 0u32);
+    for first in 0..CHANGES {
+        for second in 0..CHANGES {
+            let (mut tasks, mut regions) = (TASKS, REGIONS);
+            apply(first, &mut tasks, &mut regions);
+            apply(second, &mut tasks, &mut regions);
+            compare(&tasks, &regions)?;
+            cases += 1;
+            valid += u32::from(validate(&tasks, &regions));
+        }
+    }
+    Ok((cases, valid))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // TESTS: REQ-CFG-001
+    // TESTS: REQ-CFG-002
+    // TESTS: REQ-CFG-003
+    #[test]
+    fn core_agrees_with_model_on_every_small_change_of_a_valid_configuration() {
+        let (cases, valid) = check().unwrap();
+        assert_eq!(cases as usize, CHANGES * CHANGES);
+        // Both verdicts occur often enough to mean something.
+        assert!(valid > 100 && cases - valid > 100, "{valid} of {cases}");
+    }
+
+    #[test]
+    fn the_configuration_that_is_changed_is_valid() {
+        assert!(validate(&TASKS, &REGIONS));
+        assert!(config::validate(&TASKS, &REGIONS));
+    }
+}
+
+/// Model-checked proofs (run with `cargo kani`).
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    const MAX_TASKS: usize = 2;
+    const MAX_REGIONS: usize = 2;
+
+    // MODEL-CHECKS: REQ-CFG-001
+    // MODEL-CHECKS: REQ-CFG-002
+    // MODEL-CHECKS: REQ-CFG-003
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn validate_agrees_with_model() {
+        let tasks: [TaskConfig; MAX_TASKS] = core::array::from_fn(|_| TaskConfig {
+            priority: kani::any(),
+            criticality: kani::any(),
+            stack: kani::any(),
+        });
+        let regions: [Region; MAX_REGIONS] = core::array::from_fn(|_| Region {
+            owner: if kani::any() {
+                Owner::Kernel
+            } else {
+                Owner::Task(kani::any())
+            },
+            base: kani::any(),
+            size: kani::any(),
+            access: match kani::any::<u8>() % 3 {
+                0 => Access::ReadOnly,
+                1 => Access::ReadWrite,
+                _ => Access::ReadExecute,
+            },
+            shared: kani::any(),
+        });
+        for task_count in 0..=MAX_TASKS {
+            for region_count in 0..=MAX_REGIONS {
+                assert!(compare(&tasks[..task_count], &regions[..region_count]).is_ok());
+            }
+        }
+    }
+}

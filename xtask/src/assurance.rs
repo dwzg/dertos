@@ -9,10 +9,17 @@ use std::path::Path;
 use crate::{BOARD_CRATE, BOARDS, EXTRACTED_DIR, Result, SCENARIOS, VERIFIED_CRATE};
 use crate::{build_board, capture, image, root, run, run_with, tools_dir};
 
-/// The most flash (code and constant data) an image may take, in bytes. The
-/// scenarios take about 6 KiB; the limit catches a step change, such as
-/// zeroed memory ending up in the image.
-const FLASH_BUDGET: u64 = 8 * 1024;
+/// The most flash (code and constant data) the image of a scenario may
+/// take, in bytes. The limit catches a step change, such as zeroed memory
+/// ending up in the image. A scenario with tasks takes about 6 KiB; the
+/// self-test carries the reference model as well, which grows with the core.
+fn flash_budget(scenario: &str) -> u64 {
+    if scenario == "selftest" {
+        16 * 1024
+    } else {
+        8 * 1024
+    }
+}
 
 /// The least share of lines that the host tests must execute, in percent,
 /// in the crates that run on the development machine.
@@ -106,19 +113,19 @@ pub fn size() -> Result {
             };
             let flash = text.saturating_add(data);
             println!("{:<12} {scenario:<9} {flash:>6} bytes of flash", board.name);
-            if flash > FLASH_BUDGET {
-                too_large.push(format!("{} {scenario}: {flash} bytes", board.name));
+            let budget = flash_budget(scenario);
+            if flash > budget {
+                too_large.push(format!(
+                    "{} {scenario}: {flash} of {budget} bytes",
+                    board.name
+                ));
             }
         }
     }
     if too_large.is_empty() {
         Ok(())
     } else {
-        Err(format!(
-            "over the budget of {FLASH_BUDGET} bytes: {}",
-            too_large.join(", ")
-        )
-        .into())
+        Err(format!("over the flash budget: {}", too_large.join(", ")).into())
     }
 }
 
