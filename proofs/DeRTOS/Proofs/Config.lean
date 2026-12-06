@@ -64,17 +64,33 @@ theorem may_overlap_spec (tasks : Slice TaskConfig) (a b : Region) :
       · cases hsa : a.shared <;> cases hsb : b.shared <;> simp [MayOverlap, ownerTask, ha, hb, hacc, hsa, hsb]
 
 @[step]
+theorem injects_spec (a b : Region) :
+    config.injects a b ⦃ r => r = true ↔ Injects a b ⦄ := by
+  unfold config.injects
+  cases ha : a.access <;> simp only []
+  · simp [Injects, ha]
+  · cases hb : b.access <;> simp only []
+    · simp [Injects, ha, hb]
+    · simp [Injects, ha, hb]
+    · step as ⟨over, hover⟩
+      simp [Injects, ha, hb, hover]
+  · simp [Injects, ha]
+
+@[step]
 theorem apart_spec (tasks : Slice TaskConfig) (a b : Region) :
     config.apart tasks a b ⦃ r => r = true ↔ Apart tasks.val a b ⦄ := by
   unfold config.apart
-  step as ⟨same, hsame⟩
+  step as ⟨inj, hinj⟩
   split
   · simp_all [Apart]
-  · step as ⟨over, hover⟩
+  · step as ⟨same, hsame⟩
     split
-    · step as ⟨may, hmay⟩
-      simp_all [Apart]
     · simp_all [Apart]
+    · step as ⟨over, hover⟩
+      split
+      · step as ⟨may, hmay⟩
+        simp_all [Apart]
+      · simp_all [Apart]
 
 /-! ## Loops that check a condition for every entry of a table -/
 
@@ -368,10 +384,20 @@ theorem Valid.isolation {tasks : List TaskConfig} {regions : List Region}
     (h : Valid tasks regions) {a b : Region} (ha : a ∈ regions) (hb : b ∈ regions)
     {x : Nat} (hxa : Contains a x) (hxb : Contains b x) (hne : a.owner ≠ b.owner) :
     MayOverlap tasks a b := by
-  rcases h.apart a ha b hb with heq | hno | hmay
+  rcases (h.apart a ha b hb).2 with heq | hno | hmay
   · exact absurd heq hne
   · exact absurd (Overlap.of_common hxa hxb) hno
   · exact hmay
+
+-- PROVES: REQ-CFG-006
+/-- In a valid configuration, an address that can be written through one
+region can be executed through none, whoever owns the two: no task can run
+what it or another task has written. -/
+theorem Valid.write_xor_execute {tasks : List TaskConfig} {regions : List Region}
+    (h : Valid tasks regions) {a b : Region} (ha : a ∈ regions) (hb : b ∈ regions)
+    {x : Nat} (hxa : Contains a x) (hxb : Contains b x) (hw : a.access = .ReadWrite) :
+    b.access ≠ .ReadExecute :=
+  fun hx => (h.apart a ha b hb).1 ⟨hw, hx, Overlap.of_common hxa hxb⟩
 
 /-! ## The stack of a task -/
 
@@ -440,7 +466,7 @@ theorem Valid.stack_private {tasks : List TaskConfig} {regions : List Region}
   subst this
   have hmem : stack' ∈ regions := List.mem_of_getElem? hstack
   have hxs : Contains stack' x := by simp only [Contains]; omega
-  rcases h.apart stack' hmem b hb with heq | hno | ⟨_, _, _, _, hshared, _⟩
+  rcases (h.apart stack' hmem b hb).2 with heq | hno | ⟨_, _, _, _, hshared, _⟩
   · rw [← heq]; exact howner
   · exact absurd (Overlap.of_common hxs hxb) hno
   · simp_all

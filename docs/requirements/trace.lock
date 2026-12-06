@@ -234,6 +234,13 @@ MODEL-CHECKS = "crates/dertos-model/src/config.rs: fn validate_agrees_with_model
 TESTS = "crates/dertos-core/src/config.rs: fn a_less_critical_task_is_never_more_urgent"
 TESTS = "crates/dertos-model/src/config.rs: fn core_agrees_with_model_on_every_small_change_of_a_valid_configuration"
 
+[REQ-CFG-006]
+requirement = "bfbf4faa1f967bd1"
+IMPLEMENTS = "crates/dertos-core/src/config.rs: fn injects"
+PROVES = "proofs/DeRTOS/Proofs/Config.lean: theorem Valid.write_xor_execute c3f03d3bbd037d2b"
+MODEL-CHECKS = "crates/dertos-model/src/config.rs: fn validate_agrees_with_model"
+TESTS = "crates/dertos-core/src/config.rs: fn no_memory_is_written_through_one_region_and_executed_through_another"
+
 [REQ-CFG-004]
 requirement = "a70636328e8ce36d"
 IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn boot"
@@ -288,7 +295,7 @@ TESTS = "crates/dertos-model/src/config.rs: fn the_ranges_looked_for_lie_in_a_st
 TESTS = "crates/dertos-model/tests/random.rs: fn kernel_glue_carries_out_what_the_model_decides"
 
 [specification]
-"proofs/DeRTOS/Spec/Config.lean" = "78879c84cec81c24"
+"proofs/DeRTOS/Spec/Config.lean" = "3fe4b800ab40e649"
 "proofs/DeRTOS/Spec/Kernel.lean" = "4a0e744dd6965734"
 "proofs/DeRTOS/Spec/Sched.lean" = "b692c0d3fee0fa3e"
 "proofs/DeRTOS/Spec/Timer.lean" = "1e4b93a9b4df7895"

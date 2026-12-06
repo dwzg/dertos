@@ -84,10 +84,9 @@ protection units.
   on an address that two regions cover, so such a task is stopped at its
   first access there: closed, not open. The generator makes no overlapping
   regions.
-- The validator still accepts memory that one task can write and another
-  can execute, if both declare it shared and the writer is at least as
-  critical. The generator cannot produce it; refusing it in the validator
-  is part of the next step (THR-03).
+- Memory that one region makes writable and another executable is refused
+  by the validator (REQ-CFG-006), for one task and between tasks, so what
+  the encoders guarantee for one region holds for a whole configuration.
 - QEMU's models of the three protection units are now part of what the
   tests rest on (`docs/verification/trusted-base.md`). What they cannot
   show: region registers that hold something after reset, and RISC-V

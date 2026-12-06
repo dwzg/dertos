@@ -23,9 +23,14 @@ fn writable(region: &Region) -> bool {
     matches!(region.access, Access::ReadWrite)
 }
 
+fn executable(region: &Region) -> bool {
+    matches!(region.access, Access::ReadExecute)
+}
+
 /// Whether every region exists, has an owner that exists, and meets a
 /// region of another owner only where both are shared between tasks and no
-/// less critical task can write.
+/// less critical task can write; and whether no writable region meets an
+/// executable one.
 pub fn regions_valid(tasks: &[TaskConfig], regions: &[Region]) -> bool {
     let criticality = |tid: usize| tasks.get(tid).map_or(0, |task| task.criticality);
     let well_formed = |region: &Region| {
@@ -47,7 +52,11 @@ pub fn regions_valid(tasks: &[TaskConfig], regions: &[Region]) -> bool {
         }
         _ => !meet(a, b),
     };
-    regions.iter().all(well_formed) && regions.iter().all(|a| regions.iter().all(|b| apart(a, b)))
+    let injects = |a: &Region, b: &Region| writable(a) && executable(b) && meet(a, b);
+    regions.iter().all(well_formed)
+        && regions
+            .iter()
+            .all(|a| regions.iter().all(|b| apart(a, b) && !injects(a, b)))
 }
 
 /// Whether every task has a private, writable stack of its own, and no task
@@ -286,6 +295,7 @@ mod proofs {
     // MODEL-CHECKS: REQ-CFG-001
     // MODEL-CHECKS: REQ-CFG-002
     // MODEL-CHECKS: REQ-CFG-003
+    // MODEL-CHECKS: REQ-CFG-006
     #[kani::proof]
     #[kani::unwind(5)]
     fn validate_agrees_with_model() {

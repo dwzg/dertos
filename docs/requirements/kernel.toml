@@ -205,6 +205,16 @@ priority than a task that is more critical."""
 verification = ["proof", "model-check", "test"]
 
 [[requirement]]
+id = "REQ-CFG-006"
+title = "No memory is writable through one region and executable through another"
+text = """
+The validator accepts a configuration only if no region that is writable \
+has an address in common with a region that is executable, whether the two \
+belong to one task or to two, and whether or not they are declared shared. \
+No task can then execute what it or another task has written."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
 id = "REQ-CFG-004"
 title = "No task runs under a configuration that the validator refuses"
 text = """

@@ -116,9 +116,24 @@ fn may_overlap(tasks: &[TaskConfig], a: Region, b: Region) -> bool {
     }
 }
 
+/// Whether memory that can be written through `a` can be executed through
+/// `b`, whoever owns the two.
+// IMPLEMENTS: REQ-CFG-006
+fn injects(a: Region, b: Region) -> bool {
+    match a.access {
+        Access::ReadOnly => false,
+        Access::ReadWrite => match b.access {
+            Access::ReadOnly => false,
+            Access::ReadWrite => false,
+            Access::ReadExecute => overlap(a, b),
+        },
+        Access::ReadExecute => false,
+    }
+}
+
 /// Whether `a` leaves `b` undisturbed.
 fn apart(tasks: &[TaskConfig], a: Region, b: Region) -> bool {
-    same_owner(a.owner, b.owner) || !overlap(a, b) || may_overlap(tasks, a, b)
+    !injects(a, b) && (same_owner(a.owner, b.owner) || !overlap(a, b) || may_overlap(tasks, a, b))
 }
 
 /// Whether `a` leaves every region undisturbed.
@@ -343,6 +358,35 @@ mod tests {
     fn a_task_may_overlap_its_own_regions() {
         let within_own_stack = region(Owner::Task(1), 0x2000_1500, 0x100, Access::ReadOnly);
         assert!(validate(&TASKS, &with(within_own_stack)));
+    }
+
+    // TESTS: REQ-CFG-006
+    #[test]
+    fn no_memory_is_written_through_one_region_and_executed_through_another() {
+        // Within one task: over its stack, and next to it.
+        let over_own_stack = |access| region(Owner::Task(1), 0x2000_1500, 0x100, access);
+        assert!(!validate(
+            &TASKS,
+            &with(over_own_stack(Access::ReadExecute))
+        ));
+        assert!(validate(&TASKS, &with(over_own_stack(Access::ReadWrite))));
+        let beside = region(Owner::Task(1), 0x2000_1800, 0x100, Access::ReadExecute);
+        assert!(validate(&TASKS, &with(beside)));
+
+        // Between tasks, whichever is the more critical and whichever comes
+        // first in the table.
+        let buffer = |tid, access| shared(region(Owner::Task(tid), 0x2000_2000, 0x100, access));
+        let both = |first, second| {
+            let mut regions = [KERNEL, STACK_0, STACK_1, KERNEL, KERNEL];
+            regions[3] = first;
+            regions[4] = second;
+            validate(&TASKS, &regions)
+        };
+        let (write, execute) = (Access::ReadWrite, Access::ReadExecute);
+        assert!(both(buffer(0, write), buffer(1, Access::ReadOnly)));
+        assert!(!both(buffer(0, write), buffer(1, execute)));
+        assert!(!both(buffer(1, execute), buffer(0, write)));
+        assert!(both(buffer(0, execute), buffer(1, execute)));
     }
 
     // TESTS: REQ-CFG-001

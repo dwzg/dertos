@@ -48,9 +48,14 @@ def MayOverlap (tasks : List TaskConfig) (a b : Region) : Prop :=
     a.shared = true ∧ b.shared = true ∧
     (a.access = .ReadWrite → criticalityOf tasks tb ≤ criticalityOf tasks ta)
 
-/-- `a` leaves `b` undisturbed. -/
+/-- Memory that can be written through `a` can be executed through `b`. -/
+def Injects (a b : Region) : Prop :=
+  a.access = .ReadWrite ∧ b.access = .ReadExecute ∧ Overlap a b
+
+/-- `a` leaves `b` undisturbed: nothing written through `a` is executed
+through `b`, and the two meet only if they have one owner or may overlap. -/
 def Apart (tasks : List TaskConfig) (a b : Region) : Prop :=
-  a.owner = b.owner ∨ ¬ Overlap a b ∨ MayOverlap tasks a b
+  ¬ Injects a b ∧ (a.owner = b.owner ∨ ¬ Overlap a b ∨ MayOverlap tasks a b)
 
 /-- The stack of task `tid` is a region of its own that it can write and
 shares with nobody. -/

@@ -29,9 +29,11 @@ in a generated file.
    as two regions over the same addresses, one per task, each with that
    task's access and each marked `shared`. A region that is not marked
    `shared` meets no region of another owner. Kernel regions are never
-   shared. Regions of one owner may overlap freely.
+   shared. Regions of one owner may overlap, within the rule of item 3.
 3. **Three kinds of access**: read only, read and write, read and execute.
-   Writable and executable memory cannot be written down (REQ-MPU-002).
+   Writable and executable memory cannot be written down (REQ-MPU-002),
+   and cannot be put together from two regions either: a writable region
+   never meets an executable one, whoever owns them (REQ-CFG-006).
 4. **The validator answers yes or no.** `validate` returns a `bool`, and the
    theorem about it is an equivalence: it returns `true` exactly for the
    configurations that satisfy the specification `Valid`. Saying *why* a
