@@ -11,6 +11,7 @@ use crate::task::{Task, TaskState};
 /// Proven in `proofs/DeRTOS/Proofs/Sched.lean`.
 // IMPLEMENTS: REQ-SCHED-001
 // IMPLEMENTS: REQ-SCHED-002
+// IMPLEMENTS: REQ-KRN-001
 pub fn pick_next(tasks: &[Task]) -> Option<usize> {
     let mut best: Option<usize> = None;
     let mut i: usize = 0;

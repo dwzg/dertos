@@ -8,8 +8,10 @@ using only open-source tools.
 **Status: Phase 1 (boot and schedule).** DeRTOS boots on three emulated
 boards and schedules unprivileged tasks by priority and time, without a
 periodic tick. The scheduling logic is proven; the same scenario produces
-the same trace on all three architectures. Tasks are not yet isolated from
-each other: memory protection is Phase 2.
+the same trace on all three architectures. Requirements, code, proofs and
+tests are tied together by checks that fail when one changes without the
+others, and the checks are themselves tested with planted faults. Tasks are
+not yet isolated from each other: memory protection is Phase 2.
 
 ## TL;DR
 
@@ -47,7 +49,7 @@ Targets: Arm Cortex-M33 (lead), Arm Cortex-M4 and RISC-V RV32IMAC.
 | `crates/dertos-semihosting` | Console and exit on an emulator, for tests |
 | `boards/qemu` | Test scenarios on the three QEMU machines |
 | `proofs/` | Lean 4 specifications and proofs |
-| `xtask/` | Project automation |
+| `xtask/` | Project automation: every check is a `cargo xtask` command |
 | `docs/adr/` | Design decisions |
 | `docs/requirements/` | Numbered requirements |
 | `docs/safety/`, `docs/security/` | Hazard analysis, threat model |
@@ -59,6 +61,7 @@ Install the tools listed in `docs/verification/tools.md`, then:
 
 ```sh
 cargo xtask ci        # every check: format, lint, build, test, Miri, Kani, proofs, QEMU, traceability
+cargo xtask deep      # seed faults and check that each is caught (slow)
 cargo xtask           # list the individual checks and the boards
 cargo xtask qemu mps2-an505   # run the scenarios on one board
 cargo xtask extract   # regenerate the Lean code after changing dertos-core

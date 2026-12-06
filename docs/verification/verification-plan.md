@@ -2,11 +2,11 @@
 
 ## TL;DR
 
-Proof for the core, model checking for the shell's arithmetic, tests on the development machine and on three emulated processors, and a traceability check that ties all of it to the requirements. One command, `cargo xtask ci`, runs everything.
+Proof for the core, model checking for the shell's arithmetic, tests on the development machine and on three emulated processors, and a traceability check that ties all of it to the requirements and fails when any part changes without the others. One command, `cargo xtask ci`, runs everything; a second, `cargo xtask deep`, breaks things on purpose to show that the checks notice.
 
 ## ELI5
 
-Different checks for different parts: mathematics for the thinking part, trying every case for the small calculations, and practice runs for the part that touches hardware. A checklist makes sure nothing was skipped.
+Different checks for different parts: mathematics for the thinking part, trying every case for the small calculations, and practice runs for the part that touches hardware. A checklist makes sure nothing was skipped, and now and then we plant a mistake on purpose to see that the checks catch it.
 
 ## Methods
 
@@ -17,9 +17,12 @@ Different checks for different parts: mathematics for the thinking part, trying 
 | Undefined-behaviour check | Host tests of all crates | Miri | `cargo xtask miri` |
 | Test | Everything that builds on the development machine | `cargo test`, including random inputs and event sequences against the reference model | `cargo xtask test` |
 | Test on target | The whole kernel with its shell; the compiled core against its reference model | The scenarios in `boards/qemu` (`schedule`, `faults`, `selftest`), on QEMU machines for the three architectures; one expected output for all | `cargo xtask qemu` |
-| Traceability | Requirements to code and evidence | `cargo xtask trace` | same |
+| Traceability | Requirements to code and evidence, hazards and threats to requirements | `cargo xtask trace` | same |
+| Project checks | Dependencies, API documentation, image size, repeatable builds, tool versions, test coverage, what the core uses of the standard library | cargo-deny, rustdoc, cargo-llvm-cov and `xtask` itself | `cargo xtask deny`, `rustdoc`, `size`, `reproducible`, `tools`, `coverage`, `core-surface` |
+| Seeded faults | The checks themselves | Lean with a planted `sorry` and a planted axiom; the scenarios with planted faults in assembly and timer code; cargo-mutants on the Rust code | `cargo xtask deep` |
 
-`cargo xtask ci` runs all of them.
+`cargo xtask ci` runs all of them except the last, which takes several
+minutes more.
 
 ## How a proof is connected to the code
 
@@ -39,7 +42,27 @@ Different checks for different parts: mathematics for the thinking part, trying 
 
 To accept a proven requirement, a reviewer reads the requirement, the
 specification in `Spec/`, and the statement (not the proof) of the theorem
-tagged `PROVES:` for it. Lean checks the rest.
+tagged `PROVES:` for it. Lean checks the rest. `cargo xtask trace` writes
+`target/trace-report.md`, which puts each requirement next to those
+statements.
+
+## What keeps the parts from drifting apart
+
+Each link between two parts is a check that fails when one side changes
+without the other.
+
+| Link | Check |
+|---|---|
+| Rust core to generated Lean | `extract-check` regenerates the Lean code and compares |
+| Generated Lean to proofs | `lean` builds every proof; a proof module that the audit does not import fails the build |
+| Proofs to honesty | The axiom audit: no `sorry`, no axiom beyond Lean's three |
+| Core function to theorem | `trace`: every public function of the core has a theorem named after it |
+| Requirement to evidence | `trace`: every requirement has an implementation and every kind of evidence it declares; every tag sits on an item of the right kind; no test is ignored |
+| Requirement, theorem statement and specification to review | `trace`: `docs/requirements/trace.lock` records what was accepted. A changed requirement text, a changed or weakened theorem statement, a changed specification or a changed set of evidence fails until it is accepted again with `cargo xtask trace accept`, so the change shows in the commit |
+| Hazards and threats to requirements | `trace`: each row names a known requirement, a check or the phase that will deal with it; each requirement answers a hazard or a threat |
+| Core to independent model | `kani`, `test` and the `selftest` scenario compare them |
+| Compiled code to tested code | `reproducible`; `tools` |
+| Documents to rules | `documents` |
 
 ## Proof ladder
 

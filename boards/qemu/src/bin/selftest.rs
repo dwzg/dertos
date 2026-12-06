@@ -7,8 +7,10 @@
 
 #![no_std]
 #![no_main]
-// The entry points that the reset code and the trap handler call.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "The entry points that the reset code and the trap handler call"
+)]
 
 use core::fmt::Write;
 

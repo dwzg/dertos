@@ -51,84 +51,14 @@ pub fn ticks_until(now: u64, wake_at: Option<u64>) -> u32 {
     let Some(wake_at) = wake_at else {
         return MAX_TICKS;
     };
-    match u32::try_from(wake_at.saturating_sub(now)) {
-        Ok(ticks) if ticks < MIN_TICKS => MIN_TICKS,
-        Ok(ticks) if ticks <= MAX_TICKS => ticks,
-        _ => MAX_TICKS,
-    }
+    let distance = u32::try_from(wake_at.saturating_sub(now));
+    distance.map_or(MAX_TICKS, |ticks| ticks.clamp(MIN_TICKS, MAX_TICKS))
 }
 
+#[cfg(target_arch = "arm")]
+mod clock;
 #[cfg(target_arch = "arm")]
 pub use clock::SysTick;
-
-#[cfg(target_arch = "arm")]
-mod clock {
-    use super::{elapsed, ticks_until};
-
-    const CSR: *mut u32 = 0xE000_E010 as *mut u32;
-    const RVR: *mut u32 = 0xE000_E014 as *mut u32;
-    const CVR: *mut u32 = 0xE000_E018 as *mut u32;
-
-    const CSR_ENABLE: u32 = 1;
-    const CSR_INTERRUPT: u32 = 1 << 1;
-    const CSR_PROCESSOR_CLOCK: u32 = 1 << 2;
-    const CSR_WRAPPED: u32 = 1 << 16;
-    const CSR_STOPPED: u32 = CSR_PROCESSOR_CLOCK;
-    const CSR_RUNNING: u32 = CSR_ENABLE | CSR_INTERRUPT | CSR_PROCESSOR_CLOCK;
-
-    /// The SysTick clock.
-    pub struct SysTick {
-        /// Kernel time when the counter was last started.
-        now: u64,
-        /// The number of ticks the counter was started to run for; zero
-        /// while it is stopped.
-        period: u32,
-    }
-
-    impl Default for SysTick {
-        fn default() -> Self {
-            Self::new()
-        }
-    }
-
-    impl SysTick {
-        /// Creates the clock, stopped at time zero.
-        pub const fn new() -> Self {
-            Self { now: 0, period: 0 }
-        }
-
-        /// Stops the counter and returns the current kernel time.
-        pub fn now(&mut self) -> u64 {
-            // SAFETY: these are the SysTick registers, present on every
-            // Cortex-M and accessible in privileged mode, in which the
-            // kernel runs. Reading the status register clears the wrapped
-            // flag, so it is read exactly once per period.
-            let (status, current) = unsafe {
-                let status = CSR.read_volatile();
-                let current = CVR.read_volatile();
-                CSR.write_volatile(CSR_STOPPED);
-                (status, current)
-            };
-            let ticks = elapsed(self.period, current, status & CSR_WRAPPED != 0);
-            self.now = self.now.saturating_add(u64::from(ticks));
-            self.period = 0;
-            self.now
-        }
-
-        /// Starts the counter so that it raises the SysTick exception at
-        /// `wake_at`, or as late as it can if that is sooner.
-        pub fn set_alarm(&mut self, wake_at: Option<u64>) {
-            self.period = ticks_until(self.now, wake_at);
-            // SAFETY: as in `now`. Writing the current-value register clears
-            // it, so the counter starts from the new reload value.
-            unsafe {
-                RVR.write_volatile(self.period.saturating_sub(1));
-                CVR.write_volatile(0);
-                CSR.write_volatile(CSR_RUNNING);
-            }
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -171,6 +101,8 @@ mod tests {
     fn far_or_absent_alarm_uses_the_longest_interval() {
         assert_eq!(ticks_until(100, None), MAX_TICKS);
         assert_eq!(ticks_until(100, Some(u64::MAX)), MAX_TICKS);
+        let just_out_of_reach = 100 + u64::from(MAX_TICKS) + 1;
+        assert_eq!(ticks_until(100, Some(just_out_of_reach)), MAX_TICKS);
     }
 
     // TESTS: REQ-CLK-001
@@ -178,6 +110,7 @@ mod tests {
     fn past_alarm_fires_as_soon_as_possible() {
         assert_eq!(ticks_until(100, Some(50)), MIN_TICKS);
         assert_eq!(ticks_until(100, Some(101)), MIN_TICKS);
+        assert_eq!(ticks_until(100, Some(103)), 3);
     }
 }
 

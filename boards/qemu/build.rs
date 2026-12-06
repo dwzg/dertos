@@ -1,6 +1,12 @@
 //! Selects the memory layout and clock rate of the machine the target runs
 //! on, and links with the DeRTOS linker script.
 
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "runs while building, not on the device; a failure stops the build with a message"
+)]
+
 use std::path::PathBuf;
 use std::{env, fs};
 

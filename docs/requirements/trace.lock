@@ -1,0 +1,153 @@
+# What was reviewed and accepted. `cargo xtask trace` fails when the
+# requirements, the items linked to them, the theorem statements or the
+# specifications no longer match this file. After reviewing a change, run
+# `cargo xtask trace accept`. Do not edit by hand.
+
+[REQ-KRN-001]
+requirement = "971483b741ed3114"
+IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn step"
+IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn syscall"
+IMPLEMENTS = "crates/dertos-core/src/sched.rs: fn pick_next"
+IMPLEMENTS = "crates/dertos-core/src/timer.rs: fn next_deadline"
+IMPLEMENTS = "crates/dertos-core/src/timer.rs: fn wake_expired"
+PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem step_spec 25ef5c645708cd14"
+PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem syscall_spec 4607d4503296d814"
+PROVES = "proofs/DeRTOS/Proofs/Sched.lean: theorem pick_next_spec 6f39457b906a6af2"
+PROVES = "proofs/DeRTOS/Proofs/Timer.lean: theorem next_deadline_spec f25c5528404551cd"
+PROVES = "proofs/DeRTOS/Proofs/Timer.lean: theorem wake_expired_spec ff4ba6ccfbf212b7"
+
+[REQ-SCHED-001]
+requirement = "07259321eb42317a"
+IMPLEMENTS = "crates/dertos-core/src/sched.rs: fn pick_next"
+PROVES = "proofs/DeRTOS/Proofs/Sched.lean: theorem pick_next_spec 6f39457b906a6af2"
+MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn pick_next_agrees_with_model"
+TESTS = "crates/dertos-core/src/sched.rs: fn equal_priority_lowest_index_wins"
+TESTS = "crates/dertos-core/src/sched.rs: fn most_urgent_runnable_wins"
+TESTS = "crates/dertos-model/tests/random.rs: fn core_follows_the_model_through_a_sequence_of_events"
+
+[REQ-SCHED-002]
+requirement = "c984a0d04ecf9916"
+IMPLEMENTS = "crates/dertos-core/src/sched.rs: fn pick_next"
+PROVES = "proofs/DeRTOS/Proofs/Sched.lean: theorem pick_next_spec 6f39457b906a6af2"
+MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn pick_next_agrees_with_model"
+TESTS = "crates/dertos-core/src/sched.rs: fn empty_table_idles"
+TESTS = "crates/dertos-core/src/sched.rs: fn nothing_runnable_idles"
+TESTS = "crates/dertos-model/tests/random.rs: fn core_follows_the_model_through_a_sequence_of_events"
+
+[REQ-TIME-001]
+requirement = "78e1ebbee027a8c3"
+IMPLEMENTS = "crates/dertos-core/src/timer.rs: fn next_deadline"
+PROVES = "proofs/DeRTOS/Proofs/Timer.lean: theorem next_deadline_spec f25c5528404551cd"
+MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn next_deadline_agrees_with_model"
+TESTS = "crates/dertos-core/src/timer.rs: fn earliest_deadline_is_reported"
+TESTS = "crates/dertos-core/src/timer.rs: fn no_sleepers_no_deadline"
+TESTS = "crates/dertos-model/tests/random.rs: fn core_follows_the_model_through_a_sequence_of_events"
+
+[REQ-TIME-002]
+requirement = "8e60756cc8024ff8"
+IMPLEMENTS = "crates/dertos-core/src/timer.rs: fn wake_expired"
+PROVES = "proofs/DeRTOS/Proofs/Timer.lean: theorem wake_expired_spec ff4ba6ccfbf212b7"
+MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn wake_expired_agrees_with_model"
+TESTS = "crates/dertos-core/src/timer.rs: fn only_expired_sleepers_wake"
+TESTS = "crates/dertos-model/tests/random.rs: fn core_follows_the_model_through_a_sequence_of_events"
+
+[REQ-MPU-001]
+requirement = "90f6cf0ed1e9f56e"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn encode_region"
+MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn encode_region_is_exact"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn encodes_read_execute_code_region"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn encodes_read_only_region"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn encodes_read_write_data_region"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn region_may_end_at_top_of_address_space"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn rejects_requests_that_cannot_be_exact"
+
+[REQ-MPU-002]
+requirement = "ccf0100a354794a8"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: enum Access"
+MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn no_region_is_writable_and_executable"
+TESTS = "crates/dertos-arch-cortex-m/src/mpu_v8.rs: fn no_kind_of_access_is_writable_and_executable"
+
+[REQ-KRN-002]
+requirement = "2b663aec1128c970"
+IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn step"
+PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem step_spec 25ef5c645708cd14"
+MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn step_agrees_with_model"
+TESTS = "crates/dertos-core/src/kernel.rs: fn event_from_unknown_task_changes_nothing"
+TESTS = "crates/dertos-core/src/kernel.rs: fn event_in_the_name_of_a_sleeping_task_is_ignored"
+TESTS = "crates/dertos-core/src/kernel.rs: fn everyone_faulted_means_idle_forever"
+TESTS = "crates/dertos-core/src/kernel.rs: fn sleeping_hands_over_to_the_next_task"
+TESTS = "crates/dertos-core/src/kernel.rs: fn sleeping_until_the_past_keeps_running"
+TESTS = "crates/dertos-core/src/kernel.rs: fn timer_wakes_and_preempts"
+TESTS = "crates/dertos-model/src/exhaustive.rs: fn core_agrees_with_model_on_every_enumerated_case"
+TESTS = "crates/dertos-model/tests/random.rs: fn core_follows_the_model_through_a_sequence_of_events"
+
+[REQ-SYS-001]
+requirement = "e001dd14ec755e85"
+IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn syscall"
+PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem syscall_spec 4607d4503296d814"
+MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn syscall_agrees_with_model"
+TESTS = "crates/dertos-core/src/kernel.rs: fn sleep_call_becomes_sleep_event"
+TESTS = "crates/dertos-core/src/kernel.rs: fn unknown_call_is_a_fault"
+TESTS = "crates/dertos-model/src/exhaustive.rs: fn core_agrees_with_model_on_every_enumerated_case"
+TESTS = "crates/dertos-model/tests/random.rs: fn syscall_decoding_follows_the_model"
+
+[REQ-SHL-001]
+requirement = "211914fac5557e05"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/trap.rs: fn cause"
+IMPLEMENTS = "crates/dertos-arch-riscv32/src/trap.rs: fn cause"
+IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn enter"
+TESTS = "boards/qemu/src/bin/schedule.rs: fn fast"
+TESTS = "crates/dertos-arch-cortex-m/src/trap.rs: fn initial_context_sits_at_the_top_of_the_stack"
+TESTS = "crates/dertos-arch-cortex-m/src/trap.rs: fn other_traps_are_decoded"
+TESTS = "crates/dertos-arch-cortex-m/src/trap.rs: fn system_call_registers_are_decoded"
+TESTS = "crates/dertos-arch-cortex-m/src/trap.rs: fn the_program_counter_has_no_thumb_bit"
+TESTS = "crates/dertos-arch-riscv32/src/trap.rs: fn initial_context_sits_at_the_top_of_the_stack"
+TESTS = "crates/dertos-arch-riscv32/src/trap.rs: fn other_traps_are_decoded"
+TESTS = "crates/dertos-arch-riscv32/src/trap.rs: fn system_call_registers_are_decoded"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn a_faulting_task_never_runs_again"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn an_unknown_system_call_is_a_fault_of_the_caller"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn halts_when_no_task_can_ever_run_again"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn runs_what_the_core_selects_and_programs_the_timer"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn the_timer_preempts_a_less_urgent_task"
+TESTS = "crates/dertos-model/tests/random.rs: fn kernel_glue_carries_out_what_the_model_decides"
+
+[REQ-CLK-001]
+requirement = "a3aa20a913e2cda7"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/systick.rs: fn elapsed"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/systick.rs: fn ticks_until"
+IMPLEMENTS = "crates/dertos-arch-riscv32/src/clint.rs: fn set_alarm"
+MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/systick.rs: fn elapsed_is_bounded_and_monotonic"
+MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/systick.rs: fn ticks_until_is_in_range_and_never_late"
+TESTS = "boards/qemu/src/bin/schedule.rs: fn fast"
+TESTS = "crates/dertos-arch-cortex-m/src/systick.rs: fn alarm_is_never_late"
+TESTS = "crates/dertos-arch-cortex-m/src/systick.rs: fn elapsed_adds_a_full_period_after_a_wrap"
+TESTS = "crates/dertos-arch-cortex-m/src/systick.rs: fn elapsed_counts_down_from_the_period"
+TESTS = "crates/dertos-arch-cortex-m/src/systick.rs: fn elapsed_is_zero_while_stopped"
+TESTS = "crates/dertos-arch-cortex-m/src/systick.rs: fn far_or_absent_alarm_uses_the_longest_interval"
+TESTS = "crates/dertos-arch-cortex-m/src/systick.rs: fn past_alarm_fires_as_soon_as_possible"
+
+[REQ-PORT-001]
+requirement = "ef92187d6dd2867d"
+IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn enter"
+TESTS = "boards/qemu/src/bin/faults.rs: fn tampers"
+TESTS = "boards/qemu/src/bin/schedule.rs: fn fast"
+TESTS = "boards/qemu/src/bin/selftest.rs: fn dertos_init"
+
+[REQ-FLT-001]
+requirement = "4b3e6816119ee601"
+IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn step"
+PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem step_contains_faults 14e0f09e9f0a39d3"
+MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn step_agrees_with_model"
+TESTS = "boards/qemu/src/bin/faults.rs: fn tampers"
+TESTS = "crates/dertos-core/src/kernel.rs: fn a_faulted_task_cannot_be_revived"
+
+[REQ-FLT-002]
+requirement = "1451686158f84804"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/trap.rs: fn cause"
+IMPLEMENTS = "crates/dertos-arch-riscv32/src/trap.rs: fn cause"
+TESTS = "boards/qemu/src/bin/faults.rs: fn tampers"
+
+[specification]
+"proofs/DeRTOS/Spec/Kernel.lean" = "4a0e744dd6965734"
+"proofs/DeRTOS/Spec/Sched.lean" = "b692c0d3fee0fa3e"
+"proofs/DeRTOS/Spec/Timer.lean" = "1e4b93a9b4df7895"

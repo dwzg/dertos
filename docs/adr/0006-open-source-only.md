@@ -18,9 +18,12 @@ and costs nothing. DeRTOS itself is licensed `Apache-2.0 OR MIT`.
 ## Consequences
 
 - The compiler is upstream `rustc` at a pinned version. Ferrocene, the
-  safety-qualified Rust compiler, is not used because its qualified binaries
-  are a paid product. An adopter who needs one can switch without changing
-  code.
+  safety-qualified Rust toolchain, is open source itself, but its qualified
+  binaries and its certificate are a paid product, and DeRTOS does not need
+  them. An adopter who needs them can switch without changing code
+  (ADR 0008).
+- `cargo xtask deny` enforces this for Rust dependencies: only the licences
+  listed in `deny.toml`, only crates.io as a source.
 - All checks run locally through `cargo xtask ci`. A hosted CI service may
   call that command but nothing may depend on one.
 - Hardware must work with open debug tools (probe-rs or OpenOCD) and must
@@ -29,5 +32,6 @@ and costs nothing. DeRTOS itself is licensed `Apache-2.0 OR MIT`.
 
 ## Current tool set
 
-Rust, Lean 4, Mathlib, Charon and Aeneas, Kani and CBMC, Miri, QEMU. Versions
+Rust, Lean 4, Mathlib, Charon and Aeneas, Kani and CBMC, Miri, QEMU,
+cargo-deny, cargo-llvm-cov, cargo-mutants. Versions
 are pinned in `docs/verification/tools.md`.

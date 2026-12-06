@@ -49,11 +49,17 @@ pub fn init_stack<const N: usize>(stack: &mut [u32; N], entry: extern "C" fn() -
     let context = &mut stack[free..];
     context.fill(0);
     context[LR] = FAULT_ON_RETURN;
-    // The program counter of a context has bit 0 clear; the Thumb bit in
-    // xPSR carries that information instead. Addresses fit in 32 bits here.
-    context[PC] = entry as usize as u32 & !1;
+    // Addresses fit in 32 bits here.
+    context[PC] = program_counter(entry as usize as u32);
     context[XPSR] = XPSR_THUMB;
     context.as_ptr() as usize
+}
+
+/// The program counter of a context that continues at `address`: bit 0 of
+/// the address of Thumb code is set, but the program counter has it clear,
+/// and the Thumb bit in xPSR carries that information instead.
+const fn program_counter(address: u32) -> u32 {
+    address & !1
 }
 
 /// Decodes a trap into the kernel's terms.
@@ -222,6 +228,7 @@ mod tests {
     // TESTS: REQ-SHL-001
     #[test]
     fn initial_context_sits_at_the_top_of_the_stack() {
+        let entry: extern "C" fn() -> ! = entry;
         let mut stack = Stack([0xAAAA_AAAA; 32]);
         let base = stack.0.as_ptr() as usize;
         let stack_pointer = init_stack(&mut stack.0, entry);
@@ -229,9 +236,16 @@ mod tests {
         assert_eq!(stack_pointer, base + (32 - CONTEXT_WORDS) * 4);
         assert_eq!(stack_pointer % 8, 0);
         assert_eq!(stack.0[15], 0xAAAA_AAAA);
-        assert_eq!(stack.0[16 + XPSR], XPSR_THUMB);
+        assert_eq!(stack.0[16 + XPSR], 0x0100_0000);
         assert_eq!(stack.0[16 + LR], FAULT_ON_RETURN);
-        assert_eq!(stack.0[16 + PC] & 1, 0);
+        assert_eq!(stack.0[16 + PC], program_counter(entry as usize as u32));
+    }
+
+    // TESTS: REQ-SHL-001
+    #[test]
+    fn the_program_counter_has_no_thumb_bit() {
+        assert_eq!(program_counter(0x0800_1235), 0x0800_1234);
+        assert_eq!(program_counter(0x0800_1234), 0x0800_1234);
     }
 
     // TESTS: REQ-SHL-001

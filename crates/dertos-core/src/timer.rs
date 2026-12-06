@@ -13,6 +13,7 @@ use crate::task::{Task, TaskState};
 ///
 /// Proven in `proofs/DeRTOS/Proofs/Timer.lean`.
 // IMPLEMENTS: REQ-TIME-001
+// IMPLEMENTS: REQ-KRN-001
 pub fn next_deadline(tasks: &[Task]) -> Option<u64> {
     let mut earliest: Option<u64> = None;
     let mut i: usize = 0;
@@ -38,6 +39,7 @@ pub fn next_deadline(tasks: &[Task]) -> Option<u64> {
 ///
 /// Proven in `proofs/DeRTOS/Proofs/Timer.lean`.
 // IMPLEMENTS: REQ-TIME-002
+// IMPLEMENTS: REQ-KRN-001
 pub fn wake_expired(tasks: &mut [Task], now: u64) {
     let mut i: usize = 0;
     while i < tasks.len() {

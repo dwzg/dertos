@@ -27,6 +27,7 @@ const RLAR_ENABLE: u32 = 1;
 ///
 /// There is deliberately no writable and executable variant: memory that a
 /// task can both write and execute lets an attacker run injected code.
+// IMPLEMENTS: REQ-MPU-002
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
     /// Read only (constant data).
@@ -100,6 +101,16 @@ mod tests {
         assert_eq!(regs.rbar, 0x0801_0000 | 0b111);
     }
 
+    // TESTS: REQ-MPU-002
+    #[test]
+    fn no_kind_of_access_is_writable_and_executable() {
+        for access in [Access::ReadOnly, Access::ReadWrite, Access::ReadExecute] {
+            let regs = encode_region(0x2000_0000, 0x400, access, 0).unwrap();
+            let (read_only, execute_never) = (regs.rbar & (1 << 2) != 0, regs.rbar & 1 != 0);
+            assert!(read_only || execute_never, "{access:?}");
+        }
+    }
+
     // TESTS: REQ-MPU-001
     #[test]
     fn region_may_end_at_top_of_address_space() {
@@ -166,5 +177,20 @@ mod proofs {
         assert!(regs.rbar & (1 << 1) != 0);
         assert!(read_only == (access != Access::ReadWrite));
         assert!(execute_never == (access != Access::ReadExecute));
+    }
+
+    // MODEL-CHECKS: REQ-MPU-002
+    #[kani::proof]
+    fn no_region_is_writable_and_executable() {
+        let access = match kani::any::<u8>() % 3 {
+            0 => Access::ReadOnly,
+            1 => Access::ReadWrite,
+            _ => Access::ReadExecute,
+        };
+        if let Some(regs) = encode_region(kani::any(), kani::any(), access, kani::any()) {
+            let read_only = regs.rbar & (1 << 2) != 0;
+            let execute_never = regs.rbar & 1 != 0;
+            assert!(read_only || execute_never);
+        }
     }
 }

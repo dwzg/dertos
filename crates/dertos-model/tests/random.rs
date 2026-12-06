@@ -4,8 +4,10 @@
 //! completely; these tests reach larger tables, arbitrary values and long
 //! sequences of events.
 
-// Overflow checks are on, so an overflow here fails the test.
-#![allow(clippy::arithmetic_side_effects)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    reason = "Overflow checks are on, so an overflow here fails the test"
+)]
 
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -130,6 +132,10 @@ impl Board for &TestBoard {
     fn set_alarm(&mut self, wake_at: Option<u64>) {
         self.alarm.set(wake_at);
     }
+    #[expect(
+        clippy::panic,
+        reason = "how a halt reaches the test, which catches it"
+    )]
     fn halt(&mut self, reason: Halt) -> ! {
         std::panic::panic_any(reason)
     }

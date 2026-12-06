@@ -206,13 +206,12 @@ dispatch:
     csrw mscratch, sp
     beqz a0, idle
 
-    # Resume a task: user mode, interrupts on.
+    # Resume a task: user mode. Machine interrupts are always on there,
+    # whatever the interrupt enable bits say.
     lw t0, 124(a0)
     csrw mepc, t0
     li t0, 0x1800
     csrc mstatus, t0            # previous privilege: user
-    li t0, 0x80
-    csrs mstatus, t0            # previous interrupt enable: on
     lw x1, 0(a0)
     lw x3, 8(a0)
     lw x4, 12(a0)

@@ -5,10 +5,14 @@
 
 #![no_std]
 #![no_main]
-// The entry points that the reset code and the trap handler call.
-#![allow(unsafe_code)]
-// Overflow checks are on, so an overflow here fails the scenario.
-#![allow(clippy::arithmetic_side_effects)]
+#![allow(
+    unsafe_code,
+    reason = "The entry points that the reset code and the trap handler call"
+)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    reason = "Overflow checks are on, so an overflow here fails the scenario"
+)]
 
 use core::hint::black_box;
 

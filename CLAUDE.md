@@ -25,13 +25,18 @@ the overview and `docs/adr/` for the decisions behind it.
   a `## ELI5` section (the same for someone with no background). Keep both
   true when the document changes. `cargo xtask documents` checks that they
   exist.
+- **Accepting is reviewing.** `cargo xtask trace accept` records that a
+  changed requirement, theorem statement or specification was reviewed.
+  Read `target/trace-report.md` first, and say in the commit message what
+  changed in meaning.
 - Commit and push at every logical checkpoint, once `cargo xtask ci` passes.
 
 ## Commands
 
 ```sh
 cargo xtask ci        # everything; must pass before a change is done
-cargo xtask <check>   # fmt, lint, build, test, miri, kani, extract-check, lean, qemu, trace
+cargo xtask <check>   # one check; `cargo xtask` lists them
+cargo xtask deep      # seeded faults; slow; run when the shell or the checks change
 cargo xtask qemu <board>   # mps2-an505 (M33), mps2-an386 (M4), riscv32-virt
 cargo xtask extract   # regenerate proofs/DeRTOS/Extracted after changing dertos-core
 ```

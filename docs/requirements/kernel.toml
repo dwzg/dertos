@@ -59,6 +59,15 @@ never rounded."""
 verification = ["model-check", "test"]
 
 [[requirement]]
+id = "REQ-MPU-002"
+title = "No memory region is both writable and executable"
+text = """
+The register values computed for a memory protection region never allow \
+unprivileged code both to write to the region and to execute from it. The \
+interface cannot express such a request."""
+verification = ["model-check", "test"]
+
+[[requirement]]
 id = "REQ-KRN-002"
 title = "Every kernel entry applies the event, wakes due sleepers and decides"
 text = """

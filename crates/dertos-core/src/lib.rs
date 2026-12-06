@@ -12,10 +12,10 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-// Plain arithmetic is allowed here, and only here: the Lean proofs show that
-// it cannot overflow (REQ-KRN-001).
-#![allow(clippy::arithmetic_side_effects)]
-// IMPLEMENTS: REQ-KRN-001
+#![allow(
+    clippy::arithmetic_side_effects,
+    reason = "Plain arithmetic is allowed here, and only here: the Lean proofs show that it cannot overflow (REQ-KRN-001)"
+)]
 
 pub mod kernel;
 pub mod sched;

@@ -15,11 +15,11 @@ trusts rather than proves, and what limits the risk in each case.
 
 | Trusted | Why it matters | What limits the risk |
 |---|---|---|
-| Lean 4 proof kernel | Accepts or rejects every proof | Small, widely scrutinised; axiom audit in every build |
+| Lean 4 proof kernel | Accepts or rejects every proof | Small, widely scrutinised; axiom audit in every build, itself tested with a planted gap and a planted axiom |
 | Charon and Aeneas | The proofs are about their translation of the Rust code, not the Rust code itself | Pinned commit; the generated Lean is checked in and reviewable; the compiled core is compared with an independent reference model (`dertos-model`) by model checking, by enumeration and on random inputs |
 | The specifications in `proofs/DeRTOS/Spec/` | A proof against a wrong specification proves the wrong thing | Kept short and free of implementation detail; traced to requirements |
-| `rustc` and LLVM | Compile the proven source to machine code | Pinned version; overflow checks kept on in release builds; the `selftest` scenario compares the compiled core with the reference model on each of the three targets |
-| The shell (unsafe Rust and assembly) | Executes the core's decisions | Kept minimal and free of decisions; pure computations moved out of it and model-checked; the same scenario must give the same trace on three architectures, and is shown to fail when a register is mishandled |
+| `rustc` and LLVM | Compile the proven source to machine code | Pinned version; overflow checks kept on in release builds; the `selftest` scenario compares the compiled core with the reference model on each of the three targets; builds are repeatable (ADR 0008) |
+| The shell (unsafe Rust and assembly) | Executes the core's decisions | Kept minimal and free of decisions; pure computations moved out of it and model-checked; the same scenario must give the same trace on three architectures; faults seeded in it (`cargo xtask deep`) must make a scenario fail |
 | Kani and CBMC | Their verdict on the shell is accepted | Used alongside tests, not instead of them |
 | The build-time configuration generator | Produces the static tables | Does not exist yet. Phase 2: validator in the core, proven, run at boot |
 | Hardware and its documentation | The shell is written against the manuals | Real boards from Phase 4 |

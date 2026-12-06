@@ -7,11 +7,14 @@
 
 #![no_std]
 #![no_main]
-// The entry points that the reset code and the trap handler call, and the
-// forbidden operations themselves.
-#![allow(unsafe_code)]
-// Overflow checks are on, so an overflow here fails the scenario.
-#![allow(clippy::arithmetic_side_effects)]
+#![allow(
+    unsafe_code,
+    reason = "The entry points that the reset code and the trap handler call, and the forbidden operations themselves"
+)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    reason = "Overflow checks are on, so an overflow here fails the scenario"
+)]
 
 use core::arch::asm;
 

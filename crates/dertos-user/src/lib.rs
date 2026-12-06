@@ -3,8 +3,10 @@
 //! What code running in a task uses to talk to the kernel.
 
 #![no_std]
-// A system call is a trap instruction, which needs inline assembly.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "A system call is a trap instruction, which needs inline assembly"
+)]
 #![cfg(any(target_arch = "arm", target_arch = "riscv32"))]
 
 use core::arch::asm;

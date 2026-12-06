@@ -1,0 +1,248 @@
+//! Checks on the project itself rather than on its behaviour: what it
+//! depends on, how large it is, whether it builds the same twice, and
+//! whether the installed tools are the pinned ones.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+use crate::{BOARD_CRATE, BOARDS, EXTRACTED_DIR, Result, SCENARIOS, VERIFIED_CRATE};
+use crate::{build_board, capture, image, root, run, run_with, tools_dir};
+
+/// The most flash (code and constant data) an image may take, in bytes. The
+/// scenarios take about 6 KiB; the limit catches a step change, such as
+/// zeroed memory ending up in the image.
+const FLASH_BUDGET: u64 = 8 * 1024;
+
+/// The least share of lines that the host tests must execute, in percent,
+/// in the crates that run on the development machine.
+const LINE_COVERAGE: &str = "95";
+
+/// Everything from the standard library that the generated Lean code of the
+/// core may refer to. The fewer, the less the proofs rest on the model that
+/// Aeneas has of the standard library.
+const CORE_USES: &[&str] = &["core.clone.Clone", "core.marker.Copy"];
+
+const TOOLS_FILE: &str = "docs/verification/tools.md";
+
+/// Licences, security advisories and sources of every dependency
+/// (`deny.toml`).
+pub fn deny() -> Result {
+    run(&root(), "cargo", &["deny", "check"])
+}
+
+/// The API documentation builds without warnings, so no link in it is
+/// broken.
+pub fn rustdoc() -> Result {
+    let args = ["doc", "--no-deps", "--document-private-items"];
+    run_with(&root(), "cargo", &args, &[("RUSTDOCFLAGS", "-D warnings")])
+}
+
+/// The core has no dependencies and uses next to nothing of the standard
+/// library.
+pub fn core_surface() -> Result {
+    let manifest = fs::read_to_string(root().join(VERIFIED_CRATE).join("Cargo.toml"))?;
+    let manifest: toml::Table = toml::from_str(&manifest)?;
+    let dependencies = manifest
+        .iter()
+        .filter(|(section, _)| section.contains("dependencies"));
+    if dependencies
+        .into_iter()
+        .any(|(_, list)| list.as_table().is_none_or(|list| !list.is_empty()))
+    {
+        return Err(format!("{VERIFIED_CRATE} must not have dependencies of any kind").into());
+    }
+
+    let mut used = BTreeSet::new();
+    for entry in fs::read_dir(root().join(EXTRACTED_DIR))? {
+        let lean = fs::read_to_string(entry?.path())?;
+        let words = lean.split(|c: char| !(c.is_alphanumeric() || c == '.' || c == '_'));
+        let library = |word: &&str| {
+            ["core.", "alloc.", "std."]
+                .iter()
+                .any(|p| word.starts_with(p))
+        };
+        used.extend(
+            words
+                .filter(library)
+                .map(|word| word.trim_end_matches('.').to_owned()),
+        );
+    }
+    let unexpected: Vec<_> = used
+        .iter()
+        .filter(|item| !CORE_USES.contains(&item.as_str()))
+        .collect();
+    if !unexpected.is_empty() {
+        return Err(format!(
+            "the core uses {unexpected:?}; if that is intended, add it to CORE_USES"
+        )
+        .into());
+    }
+    println!("the core has no dependencies and uses only {CORE_USES:?}");
+    Ok(())
+}
+
+/// Every image fits the flash budget.
+pub fn size() -> Result {
+    let host = capture(&root(), "rustc", &["-vV"])?;
+    let host = host
+        .lines()
+        .find_map(|line| line.strip_prefix("host: "))
+        .ok_or("rustc names no host")?;
+    let sysroot = capture(&root(), "rustc", &["--print", "sysroot"])?;
+    let llvm_size = format!("{}/lib/rustlib/{host}/bin/llvm-size", sysroot.trim());
+
+    let mut too_large = Vec::new();
+    for board in BOARDS {
+        build_board(board)?;
+        for scenario in SCENARIOS {
+            let image = image(board, scenario).display().to_string();
+            // The second line of the output is: text data bss dec hex filename.
+            let sizes = capture(&root(), &llvm_size, &[&image])?;
+            let mut numbers = sizes.lines().nth(1).unwrap_or_default().split_whitespace();
+            let mut next = || numbers.next().and_then(|n| n.parse::<u64>().ok());
+            let (Some(text), Some(data)) = (next(), next()) else {
+                return Err(format!("cannot read the size of {image}").into());
+            };
+            let flash = text.saturating_add(data);
+            println!("{:<12} {scenario:<9} {flash:>6} bytes of flash", board.name);
+            if flash > FLASH_BUDGET {
+                too_large.push(format!("{} {scenario}: {flash} bytes", board.name));
+            }
+        }
+    }
+    if too_large.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "over the budget of {FLASH_BUDGET} bytes: {}",
+            too_large.join(", ")
+        )
+        .into())
+    }
+}
+
+/// The host tests execute at least [`LINE_COVERAGE`] percent of the lines.
+pub fn coverage() -> Result {
+    let args = [
+        "llvm-cov",
+        "--fail-under-lines",
+        LINE_COVERAGE,
+        "--summary-only",
+    ];
+    run(
+        &root(),
+        "cargo",
+        &[&args[..], crate::MIRI_TESTED, &["-p", "dertos-model"]].concat(),
+    )
+}
+
+/// A second build, in another directory, gives the same images byte for
+/// byte. Otherwise what was tested could not be shown to be what ships.
+pub fn reproducible() -> Result {
+    let second = root().join("target/reproducible");
+    if second.exists() {
+        fs::remove_dir_all(&second)?;
+    }
+    for board in BOARDS {
+        build_board(board)?;
+        let args = [
+            "build",
+            "--release",
+            "-p",
+            BOARD_CRATE,
+            "--target",
+            board.target,
+        ];
+        run_with(
+            &root(),
+            "cargo",
+            &args,
+            &[("CARGO_TARGET_DIR", &second.display().to_string())],
+        )?;
+        for scenario in SCENARIOS {
+            let first = image(board, scenario);
+            let again = second.join(first.strip_prefix(root().join("target"))?);
+            if fs::read(&first)? != fs::read(&again)? {
+                return Err(format!("{} {scenario} differs between two builds", board.name).into());
+            }
+        }
+    }
+    println!("two builds give identical images");
+    Ok(())
+}
+
+/// The installed tools, and the versions pinned in the build files, are the
+/// ones that `TOOLS_FILE` documents.
+pub fn tools() -> Result {
+    let documented = fs::read_to_string(root().join(TOOLS_FILE))?;
+    // The version cell of the row that documents `tool`: what is in
+    // backticks, or else the first word.
+    let pinned = |tool: &str| -> Result<String> {
+        let row = documented
+            .lines()
+            .find(|line| line.starts_with(&format!("| {tool} |")));
+        let row = row.ok_or_else(|| format!("{TOOLS_FILE} has no row for {tool}"))?;
+        let cell = row.split('|').nth(2).unwrap_or_default().trim();
+        let version = cell.split('`').nth(1).or(cell.split_whitespace().next());
+        Ok(version.unwrap_or_default().to_owned())
+    };
+
+    // Where a version can be found, and the text found there.
+    type Found = Result<(String, String)>;
+    let aeneas = tools_dir().join("aeneas");
+    let file = |path: &Path| -> Found {
+        Ok((
+            path.display().to_string(),
+            fs::read_to_string(root().join(path))?,
+        ))
+    };
+    let says = |program: &str, args: &[&str]| -> Found {
+        Ok((
+            format!("{program} {}", args.join(" ")),
+            capture(&root(), program, args)?,
+        ))
+    };
+    let checkout = |dir: &Path| -> Found {
+        Ok((
+            dir.display().to_string(),
+            capture(dir, "git", &["rev-parse", "HEAD"])?,
+        ))
+    };
+    let found = [
+        ("Rust (stable)", file(Path::new("rust-toolchain.toml"))?),
+        ("Rust (stable)", says("rustc", &["--version"])?),
+        (
+            "Rust (nightly)",
+            ("xtask".to_owned(), crate::MIRI_TOOLCHAIN.to_owned()),
+        ),
+        ("Lean 4", file(Path::new("proofs/lean-toolchain"))?),
+        ("Aeneas", file(Path::new("proofs/lakefile.toml"))?),
+        ("Aeneas", checkout(&aeneas)?),
+        ("Charon", file(&aeneas.join("charon-pin"))?),
+        ("Charon", checkout(&aeneas.join("charon"))?),
+        ("Kani", says("cargo", &["kani", "--version"])?),
+        ("QEMU", says("qemu-system-arm", &["--version"])?),
+        ("QEMU", says("qemu-system-riscv32", &["--version"])?),
+        ("cargo-deny", says("cargo", &["deny", "--version"])?),
+        ("cargo-llvm-cov", says("cargo", &["llvm-cov", "--version"])?),
+        ("cargo-mutants", says("cargo", &["mutants", "--version"])?),
+    ];
+
+    let mut problems = Vec::new();
+    for (tool, (source, text)) in found {
+        let version = pinned(tool)?;
+        if version.is_empty() || !text.contains(&version) {
+            let text = text.trim();
+            problems.push(format!(
+                "{tool}: {TOOLS_FILE} says {version}, but {source} says {text}"
+            ));
+        }
+    }
+    if problems.is_empty() {
+        println!("the tools are the documented versions");
+        Ok(())
+    } else {
+        Err(problems.join("\n       ").into())
+    }
+}

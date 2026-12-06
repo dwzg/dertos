@@ -5,9 +5,10 @@
 
 #![no_std]
 #![cfg(any(target_arch = "arm", target_arch = "riscv32"))]
-// A semihosting call is a breakpoint instruction, which needs inline
-// assembly.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "A semihosting call is a breakpoint instruction, which needs inline assembly"
+)]
 
 use core::arch::asm;
 use core::fmt;

@@ -1,0 +1,346 @@
+//! Checks of the checks: faults are seeded on purpose, and each must be
+//! caught. A check that cannot fail proves nothing.
+//!
+//! - A gap or a new axiom in a proof must fail the Lean build.
+//! - A fault in the code that only runs on a board (assembly, timer
+//!   registers) must fail a scenario.
+//! - A fault in the Rust code that runs on the development machine must
+//!   fail a test (`cargo-mutants` seeds these).
+//!
+//! All of this works on copies below `target/deep`; the repository itself is
+//! never changed. It takes several minutes, so `cargo xtask ci` leaves it
+//! out and `cargo xtask deep` runs it.
+
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::Path;
+use std::process::Command;
+
+use crate::{BOARD_CRATE, BOARDS, MIRI_TESTED, Result, root, run};
+
+const COPIES_DIR: &str = "target/deep";
+
+/// A fault to seed: `original`, which occurs exactly once in `file`, is
+/// replaced by `seeded`.
+struct Fault {
+    about: &'static str,
+    file: &'static str,
+    original: &'static str,
+    seeded: &'static str,
+}
+
+/// Faults in the proofs, with what the axiom audit must say about each.
+const PROOF_FAULTS: &[(Fault, &str)] = &[
+    (
+        Fault {
+            about: "a theorem with a gap in its proof",
+            file: "DeRTOS/Proofs/Sched.lean",
+            original: "",
+            seeded: "\ntheorem seeded_gap : (1 : Nat) = 2 := by sorry\n",
+        },
+        "axiom audit: seeded_gap depends on sorryAx",
+    ),
+    (
+        Fault {
+            about: "a theorem that rests on a new axiom",
+            file: "DeRTOS/Proofs/Sched.lean",
+            original: "",
+            seeded: "\naxiom seeded_axiom : (1 : Nat) = 2\n\
+                     theorem seeded_gap : (1 : Nat) = 2 := seeded_axiom\n",
+        },
+        "axiom audit: seeded_gap depends on seeded_axiom",
+    ),
+];
+
+const CORTEX_M_TRAP: &str = "crates/dertos-arch-cortex-m/src/trap.rs";
+const CORTEX_M_CLOCK: &str = "crates/dertos-arch-cortex-m/src/systick/clock.rs";
+const RISCV_TRAP: &str = "crates/dertos-arch-riscv32/src/trap.rs";
+const RISCV_CLOCK: &str = "crates/dertos-arch-riscv32/src/clint.rs";
+
+/// Faults in the code that only runs on a board, with the board whose
+/// scenarios must then fail.
+const SHELL_FAULTS: &[(Fault, &str)] = &[
+    (
+        Fault {
+            about: "Cortex-M: a task resumes in privileged mode",
+            file: CORTEX_M_TRAP,
+            original: "    movs r0, #1\n    msr control, r0\n",
+            seeded: "    movs r0, #0\n    msr control, r0\n",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "Cortex-M: a task switch loses a register",
+            file: CORTEX_M_TRAP,
+            original: "    mvn lr, #2 ",
+            seeded: "    mov r6, #0\n    mvn lr, #2 ",
+        },
+        "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "Cortex-M: a fault is taken for a timer interrupt",
+            file: CORTEX_M_TRAP,
+            original: "    movs r0, #2\n    @ fall through",
+            seeded: "    movs r0, #1\n    @ fall through",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "Cortex-M: the clock misses that the timer has expired",
+            file: CORTEX_M_CLOCK,
+            original: "elapsed(self.period, current, status & CSR_WRAPPED != 0)",
+            seeded: "elapsed(self.period, current, false)",
+        },
+        "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "RISC-V: a task resumes in machine mode",
+            file: RISCV_TRAP,
+            original: "    csrc mstatus, t0            # previous privilege: user",
+            seeded: "    csrs mstatus, t0            # previous privilege: user",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "RISC-V: the idle loop runs with interrupts off",
+            file: RISCV_TRAP,
+            original: "    li t0, 0x1880\n",
+            seeded: "    li t0, 0x1800\n",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "RISC-V: a register is restored from the wrong place",
+            file: RISCV_TRAP,
+            original: "    lw x6, 20(a0)\n",
+            seeded: "    lw x6, 24(a0)\n",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "RISC-V: a register is not saved",
+            file: RISCV_TRAP,
+            original: "    sw x19, 72(t0)\n",
+            seeded: "",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "RISC-V: a system call is repeated instead of returned from",
+            file: RISCV_TRAP,
+            original: "    addi t1, t1, 4\n    sw t1, 124(a1)",
+            seeded: "    addi t1, t1, 0\n    sw t1, 124(a1)",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "RISC-V: the alarm is set two milliseconds late",
+            file: RISCV_CLOCK,
+            original: "let wake_at = wake_at.unwrap_or(u64::MAX);",
+            seeded: "let wake_at = wake_at.unwrap_or(u64::MAX).saturating_add(20_000);",
+        },
+        "riscv32-virt",
+    ),
+];
+
+/// What `cargo-mutants` does not seed, as patterns for the names it gives
+/// its faults.
+const NOT_MUTATED: &[&str] = &[
+    // The Kani harnesses, which the tests do not build.
+    "proofs::",
+    // The code that touches timer registers. `SHELL_FAULTS` covers it.
+    r"systick/clock\.rs",
+    r"clint\.rs",
+    // Not faults: bits that do not overlap combine to the same value with
+    // xor as with or, and of two equal times either is the earliest.
+    r"replace \| with \^",
+    "replace < with <= in next_deadline",
+    // An endless loop rather than a wrong result. The proofs show that the
+    // loops of the core end.
+    r"replace \+= with \*=",
+];
+
+pub fn check() -> Result {
+    seeded_proof_faults()?;
+    seeded_shell_faults()?;
+    seeded_rust_faults()
+}
+
+fn seeded_proof_faults() -> Result {
+    let proofs = root().join(COPIES_DIR).join("proofs");
+    // The copy shares the built libraries (Mathlib and Aeneas's) with the
+    // original, and keeps what it has built itself from one run to the next.
+    copy_tree(&root().join("proofs"), &proofs, &[".lake"])?;
+    let packages = proofs.join(".lake/packages");
+    if !packages.exists() {
+        fs::create_dir_all(proofs.join(".lake"))?;
+        symlink(root().join("proofs/.lake/packages"), packages)?;
+    }
+    let build = |about: &str| {
+        println!("{about} ...");
+        outcome(&proofs, "lake", &["build"])
+    };
+
+    let (clean, output) = build("the proofs as they are")?;
+    if !clean {
+        return Err(format!("the copy of the proofs does not build:\n{output}").into());
+    }
+    for (fault, verdict) in PROOF_FAULTS {
+        let original = seed(&proofs, fault)?;
+        let result = build(fault.about);
+        fs::write(proofs.join(fault.file), original)?;
+        let (built, output) = result?;
+        if built || !output.contains(verdict) {
+            return Err(format!("not caught: {}\n{output}", fault.about).into());
+        }
+    }
+    println!(
+        "the proof build caught all {} seeded faults",
+        PROOF_FAULTS.len()
+    );
+    Ok(())
+}
+
+fn seeded_shell_faults() -> Result {
+    let workspace = root().join(COPIES_DIR).join("workspace");
+    copy_tree(&root(), &workspace, &["target", ".git", "proofs", "docs"])?;
+    let scenarios = |board: &str| outcome(&workspace, "cargo", &["xtask", "qemu", board]);
+
+    for board in BOARDS {
+        println!("{}: the code as it is ...", board.name);
+        let (passed, output) = scenarios(board.name)?;
+        if !passed {
+            return Err(format!("the copy fails without a fault:\n{output}").into());
+        }
+    }
+    let mut survivors = Vec::new();
+    for (fault, board) in SHELL_FAULTS {
+        println!("{} ...", fault.about);
+        let target = BOARDS.iter().find(|b| b.name == *board).map(|b| b.target);
+        let target = target.ok_or_else(|| format!("unknown board {board}"))?;
+        let original = seed(&workspace, fault)?;
+        // A fault that does not build is caught for the wrong reason.
+        let build = ["build", "--release", "-p", BOARD_CRATE, "--target", target];
+        let result =
+            outcome(&workspace, "cargo", &build).and_then(|built| Ok((built, scenarios(board)?)));
+        fs::write(workspace.join(fault.file), original)?;
+        match result? {
+            ((false, output), _) => {
+                return Err(format!("does not build: {}\n{output}", fault.about).into());
+            }
+            (_, (true, _)) => survivors.push(fault.about),
+            (_, (false, _)) => {}
+        }
+    }
+    if survivors.is_empty() {
+        println!(
+            "the scenarios caught all {} seeded faults",
+            SHELL_FAULTS.len()
+        );
+        Ok(())
+    } else {
+        Err(format!("not caught by any scenario: {}", survivors.join("; ")).into())
+    }
+}
+
+fn seeded_rust_faults() -> Result {
+    let not_mutated = NOT_MUTATED.join("|");
+    let options = [
+        "--exclude-re",
+        &not_mutated,
+        "--output",
+        "target/mutants",
+        "--colors",
+        "never",
+    ];
+    run(
+        &root(),
+        "cargo",
+        &[&["mutants"], MIRI_TESTED, &options].concat(),
+    )
+}
+
+/// Seeds `fault` below `dir` and returns the original content of its file.
+fn seed(dir: &Path, fault: &Fault) -> Result<String> {
+    let path = dir.join(fault.file);
+    let content = fs::read_to_string(&path)?;
+    let seeded = match fault.original {
+        "" => format!("{content}{}", fault.seeded),
+        original if content.matches(original).count() == 1 => {
+            content.replacen(original, fault.seeded, 1)
+        }
+        _ => {
+            let Fault { about, file, .. } = fault;
+            return Err(
+                format!("{about}: the text to replace is not exactly once in {file}").into(),
+            );
+        }
+    };
+    fs::write(path, seeded)?;
+    Ok(content)
+}
+
+/// Makes `to` a copy of `from`, leaving out, and leaving alone, the entries
+/// named in `except` at the top.
+fn copy_tree(from: &Path, to: &Path, except: &[&str]) -> Result {
+    fs::create_dir_all(to)?;
+    let kept = |entry: &fs::DirEntry| !except.iter().any(|name| entry.file_name() == *name);
+    for entry in fs::read_dir(to)? {
+        let entry = entry?;
+        if kept(&entry) {
+            let path = entry.path();
+            if path.is_dir() {
+                fs::remove_dir_all(path)?
+            } else {
+                fs::remove_file(path)?
+            }
+        }
+    }
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        if kept(&entry) {
+            copy_entry(&entry.path(), &to.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+fn copy_entry(from: &Path, to: &Path) -> Result {
+    if from.is_dir() {
+        fs::create_dir_all(to)?;
+        for entry in fs::read_dir(from)? {
+            let entry = entry?;
+            copy_entry(&entry.path(), &to.join(entry.file_name()))?;
+        }
+    } else {
+        // Written anew rather than copied with its old modification time:
+        // Cargo would take what an earlier run built from a seeded fault
+        // for up to date.
+        fs::write(to, fs::read(from)?)?;
+    }
+    Ok(())
+}
+
+/// Runs a program quietly. Returns whether it succeeded, and what it
+/// printed.
+fn outcome(dir: &Path, program: &str, args: &[&str]) -> Result<(bool, String)> {
+    let output = Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .map_err(|error| format!("cannot run {program}: {error}"))?;
+    let printed = [output.stdout, output.stderr].concat();
+    Ok((
+        output.status.success(),
+        String::from_utf8_lossy(&printed).into_owned(),
+    ))
+}

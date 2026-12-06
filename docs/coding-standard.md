@@ -33,9 +33,21 @@ These are the house rules for writing DeRTOS: keep everything small, tidy and un
 - Checked or explicitly wrapping arithmetic outside the core
   (`clippy::arithmetic_side_effects` is on).
 - No panicking calls (`unwrap`, `expect`, `panic!`) in code that runs on the
-  device.
+  device. The lints for them are on; tests are exempt.
+- An exception to a lint states its reason in the attribute:
+  `#[expect(lint, reason = "...")]` on an item, `#![allow(lint, reason =
+  "...")]` for a whole crate. An exception without a reason does not pass.
 - Requirement tags (`// IMPLEMENTS: REQ-...`, `// TESTS: REQ-...`,
-  `// MODEL-CHECKS: REQ-...`) on the code they refer to.
+  `// MODEL-CHECKS: REQ-...`) directly above the item they refer to. A
+  `TESTS` tag belongs on a `#[test]` function or on a task of a scenario, a
+  `MODEL-CHECKS` tag on a `#[kani::proof]` function. No test is ignored.
+- A test must be able to fail. `cargo xtask deep` changes the code in small
+  ways and expects a test to notice each; a change that survives means a
+  missing test, or an entry in the list of changes that make no difference,
+  with the reason.
+- Code that only runs on a processor (register access) lives in a file of
+  its own, apart from the arithmetic it uses, so that the arithmetic can be
+  tested on the development machine.
 
 ## Documents
 
@@ -52,8 +64,10 @@ These are the house rules for writing DeRTOS: keep everything small, tidy and un
 - The shell decides nothing. Whatever can be decided is decided by the core;
   whatever can be computed is a pure function with a Kani harness.
 - A change to trap entry, trap exit or a context layout is tested by breaking
-  it on purpose: the reference scenario must fail when a register is saved or
-  restored wrongly.
+  it on purpose: a scenario must fail when a register is saved or restored
+  wrongly, or when a task is resumed with the wrong privilege. The faults to
+  seed are listed in `xtask/src/deep.rs`; a new mechanism in the shell adds
+  one.
 - A test on QEMU runs with instruction counting (`-icount`), never against
   real time, so that its trace is repeatable.
 - A Kani harness states its conditions as distances, not as sums: `a + b`

@@ -8,9 +8,10 @@
 //! and written by separate, minimal unsafe code.
 
 #![no_std]
-// This crate is where the unsafe code of the Cortex-M port lives. Every
-// unsafe block states why it is sound.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "This crate is where the unsafe code of the Cortex-M port lives. Every unsafe block states why it is sound"
+)]
 
 pub mod mpu_v8;
 pub mod systick;

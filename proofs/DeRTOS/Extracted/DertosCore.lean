@@ -42,7 +42,7 @@ structure kernel.Decision where
   wake_at : Option Std.U64
 
 /-- [dertos_core::kernel::syscall]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 50:0-59:1
+    Source: 'crates/dertos-core/src/kernel.rs', lines 51:0-60:1
     Visibility: public -/
 def kernel.syscall
   (tid : Std.Usize) (number : Std.U32) (argument : Std.U64) :
@@ -69,7 +69,7 @@ structure task.Task where
   state : task.TaskState
 
 /-- [dertos_core::timer::wake_expired]: loop body 0:
-    Source: 'crates/dertos-core/src/timer.rs', lines 43:4-51:5
+    Source: 'crates/dertos-core/src/timer.rs', lines 45:4-53:5
     Visibility: public -/
 @[rust_loop_body]
 def timer.wake_expired_loop.body
@@ -97,7 +97,7 @@ def timer.wake_expired_loop.body
   else ok (done tasks)
 
 /-- [dertos_core::timer::wake_expired]: loop 0:
-    Source: 'crates/dertos-core/src/timer.rs', lines 43:4-51:5
+    Source: 'crates/dertos-core/src/timer.rs', lines 45:4-53:5
     Visibility: public -/
 @[rust_loop]
 def timer.wake_expired_loop
@@ -109,7 +109,7 @@ def timer.wake_expired_loop
     (tasks, i)
 
 /-- [dertos_core::timer::wake_expired]:
-    Source: 'crates/dertos-core/src/timer.rs', lines 41:0-52:1
+    Source: 'crates/dertos-core/src/timer.rs', lines 43:0-54:1
     Visibility: public -/
 @[reducible]
 def timer.wake_expired
@@ -117,7 +117,7 @@ def timer.wake_expired
   timer.wake_expired_loop tasks now 0#usize
 
 /-- [dertos_core::timer::next_deadline]: loop body 0:
-    Source: 'crates/dertos-core/src/timer.rs', lines 19:4-32:5
+    Source: 'crates/dertos-core/src/timer.rs', lines 20:4-33:5
     Visibility: public -/
 @[rust_loop_body]
 def timer.next_deadline_loop.body
@@ -146,7 +146,7 @@ def timer.next_deadline_loop.body
   else ok (done earliest)
 
 /-- [dertos_core::timer::next_deadline]: loop 0:
-    Source: 'crates/dertos-core/src/timer.rs', lines 19:4-32:5
+    Source: 'crates/dertos-core/src/timer.rs', lines 20:4-33:5
     Visibility: public -/
 @[rust_loop]
 def timer.next_deadline_loop
@@ -158,7 +158,7 @@ def timer.next_deadline_loop
     (earliest, i)
 
 /-- [dertos_core::timer::next_deadline]:
-    Source: 'crates/dertos-core/src/timer.rs', lines 16:0-34:1
+    Source: 'crates/dertos-core/src/timer.rs', lines 17:0-35:1
     Visibility: public -/
 @[reducible]
 def timer.next_deadline
@@ -166,7 +166,7 @@ def timer.next_deadline
   timer.next_deadline_loop tasks none 0#usize
 
 /-- [dertos_core::sched::pick_next]: loop body 0:
-    Source: 'crates/dertos-core/src/sched.rs', lines 17:4-29:5
+    Source: 'crates/dertos-core/src/sched.rs', lines 18:4-30:5
     Visibility: public -/
 @[rust_loop_body]
 def sched.pick_next_loop.body
@@ -198,7 +198,7 @@ def sched.pick_next_loop.body
   else ok (done best)
 
 /-- [dertos_core::sched::pick_next]: loop 0:
-    Source: 'crates/dertos-core/src/sched.rs', lines 17:4-29:5
+    Source: 'crates/dertos-core/src/sched.rs', lines 18:4-30:5
     Visibility: public -/
 @[rust_loop]
 def sched.pick_next_loop
@@ -210,14 +210,14 @@ def sched.pick_next_loop
     (best, i)
 
 /-- [dertos_core::sched::pick_next]:
-    Source: 'crates/dertos-core/src/sched.rs', lines 14:0-31:1
+    Source: 'crates/dertos-core/src/sched.rs', lines 15:0-32:1
     Visibility: public -/
 @[reducible]
 def sched.pick_next (tasks : Slice task.Task) : Result (Option Std.Usize) := do
   sched.pick_next_loop tasks none 0#usize
 
 /-- [dertos_core::kernel::set_state]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 87:0-94:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 89:0-96:1 -/
 def kernel.set_state
   (tasks : Slice task.Task) (tid : Std.Usize) (state : task.TaskState) :
   Result (Slice task.Task)
@@ -235,7 +235,7 @@ def kernel.set_state
   else ok tasks
 
 /-- [dertos_core::kernel::step]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 69:0-80:1
+    Source: 'crates/dertos-core/src/kernel.rs', lines 71:0-82:1
     Visibility: public -/
 def kernel.step
   (tasks : Slice task.Task) (event : kernel.Event) (now : Std.U64) :

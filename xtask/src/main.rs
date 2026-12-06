@@ -3,6 +3,13 @@
 //! Run `cargo xtask` for the list of commands. `cargo xtask ci` runs every
 //! check; hosted CI, if any, only calls that.
 
+#![allow(
+    clippy::expect_used,
+    reason = "a tool for the development machine; a failure stops it with a message"
+)]
+
+mod assurance;
+mod deep;
 mod documents;
 mod trace;
 
@@ -21,15 +28,50 @@ type Check = (&'static str, &'static str, fn() -> Result);
 /// Every check, in the order `ci` runs them: cheapest first.
 const CHECKS: &[Check] = &[
     ("fmt", "check source formatting", fmt),
+    (
+        "tools",
+        "check that the tools are the pinned versions",
+        assurance::tools,
+    ),
+    (
+        "deny",
+        "check licences, advisories and sources of dependencies",
+        assurance::deny,
+    ),
     ("lint", "run clippy with warnings as errors", lint),
+    (
+        "rustdoc",
+        "build the API documentation without warnings",
+        assurance::rustdoc,
+    ),
     ("build", "build the kernel for every board", build),
+    (
+        "size",
+        "check that every image fits its flash budget",
+        assurance::size,
+    ),
+    (
+        "reproducible",
+        "check that two builds give identical images",
+        assurance::reproducible,
+    ),
     ("test", "run host unit tests", test),
+    (
+        "coverage",
+        "check how much of the code the host tests execute",
+        assurance::coverage,
+    ),
     ("miri", "run host unit tests under Miri", miri),
     ("kani", "model-check the architecture shell", kani),
     (
         "extract-check",
         "check that the extracted Lean code is current",
         extract_check,
+    ),
+    (
+        "core-surface",
+        "check what the core depends on",
+        assurance::core_surface,
     ),
     ("lean", "check all Lean proofs and audit their axioms", lean),
     ("qemu", "run every scenario on every board", qemu_all),
@@ -93,6 +135,9 @@ const MIRI_TESTED: &[&str] = &[
     "dertos-arch-riscv32",
 ];
 
+/// The nightly toolchain that runs Miri. Nothing that ships is built with it.
+const MIRI_TOOLCHAIN: &str = "nightly-2026-12-06";
+
 /// Crates with host tests that Miri does not run: the reference model has no
 /// unsafe code, and its hundreds of thousands of cases would take an
 /// interpreter hours.
@@ -107,8 +152,10 @@ fn main() {
     let command = args.next().unwrap_or_default();
     let result = match (command.as_str(), args.next()) {
         ("ci", _) => ci(),
+        ("deep", _) => deep::check(),
         ("extract", _) => extract(&root().join(EXTRACTED_DIR)),
         ("qemu", Some(board)) if board != "--all" => qemu(&board),
+        ("trace", Some(accept)) if accept == "accept" => trace::accept(),
         (name, _) => match CHECKS.iter().find(|(check, ..)| *check == name) {
             Some((_, _, run)) => run(),
             None => {
@@ -130,6 +177,14 @@ fn usage() {
         println!("  {name:<14} {about}");
     }
     println!("  {:<14} run every scenario on one board", "qemu <board>");
+    println!(
+        "  {:<14} seed faults and check that each is caught (slow)",
+        "deep"
+    );
+    println!(
+        "  {:<14} record the traceability state as reviewed",
+        "trace accept"
+    );
     println!("  {:<14} regenerate the extracted Lean code", "extract");
     let boards: Vec<_> = BOARDS.iter().map(|board| board.name).collect();
     println!("\nboards: {}", boards.join(", "));
@@ -189,7 +244,11 @@ fn test() -> Result {
 }
 
 fn miri() -> Result {
-    let args = [&["run", "nightly", "cargo", "miri", "test"], MIRI_TESTED].concat();
+    let args = [
+        &["run", MIRI_TOOLCHAIN, "cargo", "miri", "test"],
+        MIRI_TESTED,
+    ]
+    .concat();
     run(&root(), "rustup", &args)
 }
 
@@ -211,6 +270,12 @@ fn qemu(name: &str) -> Result {
     }
 }
 
+/// Where the build puts the image of `scenario` for `board`.
+fn image(board: &Board, scenario: &str) -> PathBuf {
+    let target = root().join("target").join(board.target);
+    target.join("release").join(scenario)
+}
+
 /// Runs every scenario on `board`.
 fn run_board(board: &Board) -> Result {
     build_board(board)?;
@@ -224,11 +289,7 @@ fn run_board(board: &Board) -> Result {
 /// failure through the emulator's exit status.
 fn run_scenario(board: &Board, scenario: &str) -> Result {
     let name = format!("{} {scenario}", board.name);
-    let image = root()
-        .join("target")
-        .join(board.target)
-        .join("release")
-        .join(scenario);
+    let image = image(board, scenario);
     let output = root().join(format!("target/qemu/{}-{scenario}.txt", board.name));
     fs::create_dir_all(output.parent().expect("output path has a parent"))?;
     let file = File::create(&output)?;
@@ -344,9 +405,15 @@ fn lean() -> Result {
 }
 
 fn run(dir: &Path, program: &str, args: &[&str]) -> Result {
+    run_with(dir, program, args, &[])
+}
+
+/// Runs a program with additional environment variables.
+fn run_with(dir: &Path, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result {
     println!("$ {program} {}", args.join(" "));
     let status = Command::new(program)
         .args(args)
+        .envs(env.iter().copied())
         .current_dir(dir)
         .status()
         .map_err(|error| format!("cannot run {program}: {error}"))?;
@@ -354,6 +421,20 @@ fn run(dir: &Path, program: &str, args: &[&str]) -> Result {
         Ok(())
     } else {
         Err(format!("{program} failed ({status})").into())
+    }
+}
+
+/// Runs a program and returns what it prints.
+fn capture(dir: &Path, program: &str, args: &[&str]) -> Result<String> {
+    let output = Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .map_err(|error| format!("cannot run {program}: {error}"))?;
+    if output.status.success() {
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    } else {
+        Err(format!("{program} {} failed ({})", args.join(" "), output.status).into())
     }
 }
 

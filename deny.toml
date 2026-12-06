@@ -1,0 +1,26 @@
+# What `cargo xtask deny` accepts in the dependency tree (ADR 0006).
+
+[graph]
+all-features = true
+
+[licenses]
+# Open-source licences only. Add one here only after reading it.
+allow = ["Apache-2.0", "MIT", "Unicode-3.0"]
+confidence-threshold = 0.93
+
+[advisories]
+# Any known vulnerability or unmaintained crate fails the check.
+unmaintained = "all"
+yanked = "deny"
+
+[bans]
+# Two versions of a crate only cost build time: no dependency reaches the
+# device image.
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+# Everything comes from crates.io or from this repository.
+unknown-registry = "deny"
+unknown-git = "deny"

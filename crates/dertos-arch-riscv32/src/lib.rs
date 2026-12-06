@@ -6,9 +6,10 @@
 //! small and is checked with Miri and tests on QEMU.
 
 #![no_std]
-// This crate is where the unsafe code of the RISC-V port lives. Every
-// unsafe block states why it is sound.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "This crate is where the unsafe code of the RISC-V port lives. Every unsafe block states why it is sound"
+)]
 
 #[cfg(target_arch = "riscv32")]
 pub mod clint;

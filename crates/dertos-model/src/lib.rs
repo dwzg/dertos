@@ -17,9 +17,10 @@
 
 #![no_std]
 #![forbid(unsafe_code)]
-// The model is test code. Overflow checks are on, so an overflow in it fails
-// the check that uses it.
-#![allow(clippy::arithmetic_side_effects)]
+#![allow(
+    clippy::arithmetic_side_effects,
+    reason = "The model is test code. Overflow checks are on, so an overflow in it fails the check that uses it"
+)]
 
 pub mod exhaustive;
 

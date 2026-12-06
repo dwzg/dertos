@@ -7,11 +7,14 @@
 //! same for every machine.
 
 #![no_std]
-// A board owns the kernel's memory and the trap entry point.
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "A board owns the kernel's memory and the trap entry point"
+)]
 
 use core::cell::UnsafeCell;
 use core::fmt::Write;
+use core::mem::MaybeUninit;
 use core::panic::PanicInfo;
 use core::ptr;
 
@@ -47,9 +50,12 @@ struct Stack([u32; STACK_WORDS]);
 ///
 /// The reset code sets it up and only the trap handler uses it afterwards.
 /// Traps do not nest, so there is never more than one user.
+///
+/// Before `init` the whole of it is zero or uninitialised, so it takes up
+/// no space in the image.
 pub struct System<const N: usize> {
     stacks: UnsafeCell<[Stack; N]>,
-    kernel: UnsafeCell<Option<Kernel<Qemu, N>>>,
+    kernel: UnsafeCell<MaybeUninit<Kernel<Qemu, N>>>,
 }
 
 // SAFETY: see above; the processor has a single core.
@@ -61,7 +67,7 @@ impl<const N: usize> System<N> {
     pub const fn new() -> Self {
         Self {
             stacks: UnsafeCell::new([const { Stack([0; STACK_WORDS]) }; N]),
-            kernel: UnsafeCell::new(None),
+            kernel: UnsafeCell::new(MaybeUninit::uninit()),
         }
     }
 
@@ -88,23 +94,26 @@ impl<const N: usize> System<N> {
             clock: CLOCK,
             entries: 0,
         };
-        *kernel = Some(Kernel::new(board, tasks, stack_pointers));
+        kernel.write(Kernel::new(board, tasks, stack_pointers));
     }
 
     /// Handles a trap. Returns the context to resume, or null to idle.
     ///
     /// # Safety
     ///
-    /// Must only be called by the trap handler, with the saved context of
-    /// the interrupted task or null.
+    /// Must only be called by the trap handler, after `init`, with the saved
+    /// context of the interrupted task or null.
     pub unsafe fn trap(&self, code: u32, context: *mut u32) -> *mut u32 {
-        // SAFETY: only this function uses the kernel after `init`, and traps
-        // do not nest, so this is the only reference to it. `context` comes
-        // from the trap handler as `cause` requires.
-        let (kernel, cause) = unsafe { (&mut *self.kernel.get(), trap::cause(code, context)) };
-        let resume = kernel
-            .as_mut()
-            .and_then(|kernel| kernel.enter(cause, context as usize));
+        // SAFETY: `init` has written the kernel. Only this function uses it
+        // afterwards, and traps do not nest, so this is the only reference
+        // to it. `context` comes from the trap handler as `cause` requires.
+        let (kernel, cause) = unsafe {
+            (
+                (*self.kernel.get()).assume_init_mut(),
+                trap::cause(code, context),
+            )
+        };
+        let resume = kernel.enter(cause, context as usize);
         resume.map_or(ptr::null_mut(), |stack_pointer| stack_pointer as *mut u32)
     }
 }

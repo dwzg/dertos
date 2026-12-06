@@ -1,0 +1,68 @@
+//! The SysTick registers. This is the part of the clock that only runs on
+//! the processor; the arithmetic it relies on is in the parent module.
+
+use super::{elapsed, ticks_until};
+
+const CSR: *mut u32 = 0xE000_E010 as *mut u32;
+const RVR: *mut u32 = 0xE000_E014 as *mut u32;
+const CVR: *mut u32 = 0xE000_E018 as *mut u32;
+
+const CSR_ENABLE: u32 = 1;
+const CSR_INTERRUPT: u32 = 1 << 1;
+const CSR_PROCESSOR_CLOCK: u32 = 1 << 2;
+const CSR_WRAPPED: u32 = 1 << 16;
+const CSR_STOPPED: u32 = CSR_PROCESSOR_CLOCK;
+const CSR_RUNNING: u32 = CSR_ENABLE | CSR_INTERRUPT | CSR_PROCESSOR_CLOCK;
+
+/// The SysTick clock.
+pub struct SysTick {
+    /// Kernel time when the counter was last started.
+    now: u64,
+    /// The number of ticks the counter was started to run for; zero
+    /// while it is stopped.
+    period: u32,
+}
+
+impl Default for SysTick {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SysTick {
+    /// Creates the clock, stopped at time zero.
+    pub const fn new() -> Self {
+        Self { now: 0, period: 0 }
+    }
+
+    /// Stops the counter and returns the current kernel time.
+    pub fn now(&mut self) -> u64 {
+        // SAFETY: these are the SysTick registers, present on every
+        // Cortex-M and accessible in privileged mode, in which the
+        // kernel runs. Reading the status register clears the wrapped
+        // flag, so it is read exactly once per period.
+        let (status, current) = unsafe {
+            let status = CSR.read_volatile();
+            let current = CVR.read_volatile();
+            CSR.write_volatile(CSR_STOPPED);
+            (status, current)
+        };
+        let ticks = elapsed(self.period, current, status & CSR_WRAPPED != 0);
+        self.now = self.now.saturating_add(u64::from(ticks));
+        self.period = 0;
+        self.now
+    }
+
+    /// Starts the counter so that it raises the SysTick exception at
+    /// `wake_at`, or as late as it can if that is sooner.
+    pub fn set_alarm(&mut self, wake_at: Option<u64>) {
+        self.period = ticks_until(self.now, wake_at);
+        // SAFETY: as in `now`. Writing the current-value register clears
+        // it, so the counter starts from the new reload value.
+        unsafe {
+            RVR.write_volatile(self.period.saturating_sub(1));
+            CVR.write_volatile(0);
+            CSR.write_volatile(CSR_RUNNING);
+        }
+    }
+}

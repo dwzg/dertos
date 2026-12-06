@@ -47,6 +47,7 @@ pub struct Decision {
 ///
 /// Proven in `proofs/DeRTOS/Proofs/Kernel.lean`.
 // IMPLEMENTS: REQ-SYS-001
+// IMPLEMENTS: REQ-KRN-001
 pub fn syscall(tid: usize, number: u32, argument: u64) -> Event {
     if number == SYS_SLEEP_UNTIL {
         Event::Sleep {
@@ -66,6 +67,7 @@ pub fn syscall(tid: usize, number: u32, argument: u64) -> Event {
 /// Proven in `proofs/DeRTOS/Proofs/Kernel.lean`.
 // IMPLEMENTS: REQ-KRN-002
 // IMPLEMENTS: REQ-FLT-001
+// IMPLEMENTS: REQ-KRN-001
 pub fn step(tasks: &mut [Task], event: Event, now: u64) -> Decision {
     match event {
         Event::Sleep { tid, wake_at } => set_state(tasks, tid, TaskState::Sleeping(wake_at)),
@@ -214,6 +216,10 @@ mod tests {
     fn event_from_unknown_task_changes_nothing() {
         let mut tasks = table();
         let decision = step(&mut tasks, Event::Fault { tid: 7 }, 0);
+        assert_eq!(decision.run, Some(0));
+        // The first identifier past the end of the table.
+        let just_outside = tasks.len();
+        let decision = step(&mut tasks, Event::Fault { tid: just_outside }, 0);
         assert_eq!(decision.run, Some(0));
     }
 }
