@@ -1,0 +1,86 @@
+# Coding standard
+
+## Principles
+
+1. **Simplicity and elegance first.** Choose the smallest design that does
+   the job. Less code is less to prove, review and certify. No speculative
+   abstraction, no configuration nobody asked for, no placeholder code.
+2. **Make invalid states unrepresentable.** Prefer a type that cannot hold a
+   wrong value over a check that rejects one. Example: `mpu_v8::Access` has
+   no writable-and-executable variant.
+3. **Compute, then act.** Anything that can be computed goes in a pure
+   function that can be proven or model-checked. Code that touches hardware
+   only writes what was computed.
+4. **Otherwise, ordinary good Rust.** `rustfmt` formatting, no clippy
+   warnings, documented public items, tests next to the code, errors as
+   values.
+
+## All crates
+
+- `#![no_std]`. No heap allocation in anything that runs on the device.
+- No `unsafe` outside the crates that touch the machine: the architecture
+  crates, `dertos-user` and `dertos-semihosting` (one trap instruction each)
+  and the boards. Each `unsafe` block carries a `// SAFETY:` comment stating
+  why it is sound.
+- Checked or explicitly wrapping arithmetic outside the core
+  (`clippy::arithmetic_side_effects` is on).
+- No panicking calls (`unwrap`, `expect`, `panic!`) in code that runs on the
+  device.
+- Requirement tags (`// IMPLEMENTS: REQ-...`, `// TESTS: REQ-...`,
+  `// MODEL-CHECKS: REQ-...`) on the code they refer to.
+
+## The shell
+
+- The shell decides nothing. Whatever can be decided is decided by the core;
+  whatever can be computed is a pure function with a Kani harness.
+- A change to trap entry, trap exit or a context layout is tested by breaking
+  it on purpose: the reference scenario must fail when a register is saved or
+  restored wrongly.
+- A test on QEMU runs with instruction counting (`-icount`), never against
+  real time, so that its trace is repeatable.
+- A Kani harness states its conditions as distances, not as sums: `a + b`
+  saturates or overflows at the end of the number range and the condition
+  then means something else.
+
+## The kernel core (`dertos-core`)
+
+Everything in the core is translated to Lean by Aeneas and proven, so it is
+written in the subset Aeneas handles well.
+
+- `#![forbid(unsafe_code)]` and no dependencies, ever.
+- No trait objects, no interior mutability (`Cell`, `RefCell`), no function
+  pointers, no floating point.
+- Functions take slices (`&[T]`, `&mut [T]`) rather than fixed-size arrays or
+  const generics where possible: the proof then holds for every length.
+- Loops are `while` loops over an index, with a single exit at the loop
+  condition. No `return` or `break` out of a nested loop (Aeneas does not
+  support it).
+- Do not instantiate a generic type with a mutable reference (Aeneas does not
+  support it).
+- Copy an enum out of an indexed place before matching on a variant that
+  carries data: write `let state = tasks[i].state;` and match on `state`.
+  Matching on `tasks[i].state` directly fails in Aeneas with "Not allowed to
+  expand enumerations with several variants".
+- Do not give a variable, parameter or field the name of a module of the
+  crate (for example `task` when there is a module `task`): in the generated
+  code it shadows the module and types from it no longer resolve. A task
+  index is called `tid`.
+- Do not name a variable after a Lean keyword (`until`, `end`, `from`, `at`,
+  `show`, `have`, ...): it comes out quoted in the generated code.
+- Plain arithmetic is allowed: the proofs show it cannot overflow.
+- Every public function has a specification in `proofs/DeRTOS/Spec/` and a
+  theorem in `proofs/DeRTOS/Proofs/` before it is merged.
+
+## Lean
+
+- No `sorry` and no new axioms on `main`. `DeRTOS/Audit.lean` enforces this.
+- Specifications use the generated data types but never the generated
+  functions. Proofs connect the two.
+- For a loop over a table, make the loop invariant the specification itself
+  applied to the part scanned so far. Prove how the specification extends by
+  one element as pure lemmas about lists, separate from the generated code.
+- One theorem per loop (`<function>_loop_spec`), then one per public function
+  (`<function>_spec`, tagged `@[step]`).
+- Every file in `proofs/DeRTOS/Proofs/` is imported by `DeRTOS/Audit.lean`.
+- Do not use `name` as an identifier: it is a keyword once Aeneas is imported.
+- `-- PROVES: REQ-...` on the theorem that discharges a requirement.

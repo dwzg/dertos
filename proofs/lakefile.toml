@@ -1,0 +1,13 @@
+name = "dertos"
+defaultTargets = ["DeRTOS"]
+
+# The Aeneas Lean library. The revision must equal the commit of the Aeneas
+# tool that generated `DeRTOS/Extracted` (see docs/verification/tools.md).
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas"
+rev = "7d2dc3990a5947c7769da8ef5e16c028fc49b592"
+subDir = "backends/lean"
+
+[[lean_lib]]
+name = "DeRTOS"

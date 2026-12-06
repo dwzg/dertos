@@ -1,0 +1,42 @@
+# Safety plan
+
+Status: outline, grows with each phase. No certificate is claimed (ADR 0005).
+
+## Scope
+
+DeRTOS is a software element intended for use in industrial sensors with
+safety functions. Its safety role is to run the tasks of such a sensor
+correctly, on time and without interference between them, and to bring the
+device to a declared safe state when it cannot.
+
+The safety function itself (what is measured, what the safe state is) belongs
+to the product built on DeRTOS. DeRTOS provides the mechanisms and the
+evidence that they work.
+
+## Approach
+
+| Concern | Measure |
+|---|---|
+| Systematic faults in kernel logic | Formal proof of the core against its specification (ADR 0002) |
+| Systematic faults in hardware-facing code | Minimal shell, model checking, tests on three architectures |
+| Faults in one task spreading to others | Memory isolation, static configuration, supervisor task (ADR 0003) |
+| Resource exhaustion | No dynamic allocation; all resources fixed and checked at build time |
+| Timing faults | Fixed-priority scheduling, proven wake-up behaviour, later per-task time budgets and a watchdog |
+| Random hardware faults | Later: memory self-tests, stack guards, fault reporting to the supervisor |
+| Faults introduced by tools | Pinned tool versions; trusted base documented and kept small |
+
+## Lifecycle
+
+1. A hazard is recorded in `hazard-analysis.md`.
+2. Requirements that mitigate it are added to `docs/requirements/`.
+3. The requirement is implemented and traced to proof, model check or test.
+4. `cargo xtask ci` shows all evidence is present and passing.
+
+A phase is complete only when every requirement it introduced has its
+evidence.
+
+## Open items
+
+- Clause-level mapping to IEC 61508-3 once the text is available.
+- Roles and independence of review: today there is one developer and one AI
+  assistant; an assessment would need an independent reviewer.

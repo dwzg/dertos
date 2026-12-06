@@ -1,0 +1,365 @@
+//! Project automation for DeRTOS.
+//!
+//! Run `cargo xtask` for the list of commands. `cargo xtask ci` runs every
+//! check; hosted CI, if any, only calls that.
+
+mod trace;
+
+use std::error::Error;
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+use std::{env, fs, thread};
+
+type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
+
+/// A check: its command name, a one-line description, and what it runs.
+type Check = (&'static str, &'static str, fn() -> Result);
+
+/// Every check, in the order `ci` runs them: cheapest first.
+const CHECKS: &[Check] = &[
+    ("fmt", "check source formatting", fmt),
+    ("lint", "run clippy with warnings as errors", lint),
+    ("build", "build the kernel for every board", build),
+    ("test", "run host unit tests", test),
+    ("miri", "run host unit tests under Miri", miri),
+    ("kani", "model-check the architecture shell", kani),
+    (
+        "extract-check",
+        "check that the extracted Lean code is current",
+        extract_check,
+    ),
+    ("lean", "check all Lean proofs and audit their axioms", lean),
+    (
+        "qemu",
+        "run the reference scenario on every board",
+        qemu_all,
+    ),
+    ("trace", "check requirements traceability", trace::check),
+];
+
+/// A QEMU machine that the reference scenario runs on.
+struct Board {
+    name: &'static str,
+    target: &'static str,
+    emulator: &'static str,
+    machine: &'static [&'static str],
+}
+
+const BOARDS: &[Board] = &[
+    Board {
+        name: "mps2-an505",
+        target: "thumbv8m.main-none-eabi",
+        emulator: "qemu-system-arm",
+        machine: &["-machine", "mps2-an505", "-cpu", "cortex-m33"],
+    },
+    Board {
+        name: "mps2-an386",
+        target: "thumbv7em-none-eabi",
+        emulator: "qemu-system-arm",
+        machine: &["-machine", "mps2-an386", "-cpu", "cortex-m4"],
+    },
+    Board {
+        name: "riscv32-virt",
+        target: "riscv32imac-unknown-none-elf",
+        emulator: "qemu-system-riscv32",
+        machine: &["-machine", "virt", "-bios", "none"],
+    },
+];
+
+/// The crate that runs on the boards, and the trace it must print on each.
+const BOARD_CRATE: &str = "dertos-board-qemu";
+const EXPECTED_TRACE: &str = "boards/qemu/expected-trace.txt";
+
+/// How long a board may run before the scenario counts as hung. It takes a
+/// fraction of a second: the emulated clock does not wait for real time.
+const QEMU_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Crates with host unit tests, which also run under Miri.
+const HOST_TESTED: &[&str] = &[
+    "-p",
+    "dertos-core",
+    "-p",
+    "dertos-kernel",
+    "-p",
+    "dertos-arch-cortex-m",
+    "-p",
+    "dertos-arch-riscv32",
+];
+
+/// The crate Aeneas translates to Lean, and where the result goes.
+const VERIFIED_CRATE: &str = "crates/dertos-core";
+const EXTRACTED_DIR: &str = "proofs/DeRTOS/Extracted";
+
+fn main() {
+    let mut args = env::args().skip(1);
+    let command = args.next().unwrap_or_default();
+    let result = match (command.as_str(), args.next()) {
+        ("ci", _) => ci(),
+        ("extract", _) => extract(&root().join(EXTRACTED_DIR)),
+        ("qemu", Some(board)) if board != "--all" => qemu(&board),
+        (name, _) => match CHECKS.iter().find(|(check, ..)| *check == name) {
+            Some((_, _, run)) => run(),
+            None => {
+                usage();
+                return;
+            }
+        },
+    };
+    if let Err(error) = result {
+        eprintln!("error: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn usage() {
+    println!("usage: cargo xtask <command>\n");
+    println!("  {:<14} run every check below", "ci");
+    for (name, about, _) in CHECKS {
+        println!("  {name:<14} {about}");
+    }
+    println!(
+        "  {:<14} run the reference scenario on one board",
+        "qemu <board>"
+    );
+    println!("  {:<14} regenerate the extracted Lean code", "extract");
+    let boards: Vec<_> = BOARDS.iter().map(|board| board.name).collect();
+    println!("\nboards: {}", boards.join(", "));
+}
+
+fn ci() -> Result {
+    for (name, _, run) in CHECKS {
+        println!("\n== {name} ==");
+        run()?;
+    }
+    println!("\nAll checks passed.");
+    Ok(())
+}
+
+fn fmt() -> Result {
+    run(&root(), "cargo", &["fmt", "--all", "--check"])
+}
+
+/// Lints the host crates, then the code that only exists on each board.
+fn lint() -> Result {
+    let deny = ["--", "-D", "warnings"];
+    let host = [&["clippy", "--all-targets"], &deny[..]].concat();
+    run(&root(), "cargo", &host)?;
+    for board in BOARDS {
+        let args = [
+            &["clippy", "-p", BOARD_CRATE, "--target", board.target],
+            &deny[..],
+        ]
+        .concat();
+        run(&root(), "cargo", &args)?;
+    }
+    Ok(())
+}
+
+fn build() -> Result {
+    BOARDS.iter().try_for_each(build_board)
+}
+
+fn build_board(board: &Board) -> Result {
+    let args = [
+        "build",
+        "--release",
+        "-p",
+        BOARD_CRATE,
+        "--target",
+        board.target,
+    ];
+    run(&root(), "cargo", &args)
+}
+
+fn test() -> Result {
+    run(&root(), "cargo", &[&["test"], HOST_TESTED].concat())
+}
+
+fn miri() -> Result {
+    let args = [&["run", "nightly", "cargo", "miri", "test"], HOST_TESTED].concat();
+    run(&root(), "rustup", &args)
+}
+
+fn kani() -> Result {
+    run(&root(), "cargo", &["kani", "-p", "dertos-arch-cortex-m"])
+}
+
+fn qemu_all() -> Result {
+    BOARDS.iter().try_for_each(run_board)
+}
+
+fn qemu(name: &str) -> Result {
+    match BOARDS.iter().find(|board| board.name == name) {
+        Some(board) => run_board(board),
+        None => Err(format!("unknown board {name}; run `cargo xtask` for the list").into()),
+    }
+}
+
+/// Runs the reference scenario on `board` and compares what it prints with
+/// the expected trace. The scenario ends the emulation itself and reports
+/// success or failure through the emulator's exit status.
+fn run_board(board: &Board) -> Result {
+    build_board(board)?;
+    let image = root()
+        .join("target")
+        .join(board.target)
+        .join("release")
+        .join(BOARD_CRATE);
+    let output = root()
+        .join("target/qemu")
+        .join(board.name)
+        .with_extension("trace");
+    fs::create_dir_all(output.parent().expect("trace path has a parent"))?;
+    let file = File::create(&output)?;
+
+    // Counting instructions instead of real time makes the run repeatable.
+    let emulation = [
+        "-icount",
+        "shift=0,sleep=off",
+        "-display",
+        "none",
+        "-monitor",
+        "none",
+    ];
+    let semihosting = [
+        "-serial",
+        "none",
+        "-semihosting-config",
+        "enable=on,target=native",
+    ];
+    println!(
+        "$ {} {} ... -kernel {}",
+        board.emulator,
+        board.machine.join(" "),
+        image.display()
+    );
+    let mut emulator = Command::new(board.emulator)
+        .args(board.machine)
+        .args(emulation)
+        .args(semihosting)
+        .arg("-kernel")
+        .arg(&image)
+        .stdout(file.try_clone()?)
+        .stderr(file)
+        .spawn()
+        .map_err(|error| format!("cannot run {}: {error}", board.emulator))?;
+
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = emulator.try_wait()? {
+            break status;
+        }
+        if start.elapsed() > QEMU_TIMEOUT {
+            emulator.kill()?;
+            emulator.wait()?;
+            return Err(format!("{}: no result after {QEMU_TIMEOUT:?}", board.name).into());
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+
+    let trace = fs::read_to_string(&output)?;
+    let expected = fs::read_to_string(root().join(EXPECTED_TRACE))?;
+    if trace != expected {
+        return Err(format!("{}: unexpected trace:\n{trace}", board.name).into());
+    }
+    if !status.success() {
+        return Err(format!("{}: the scenario reported failure ({status})", board.name).into());
+    }
+    println!("{}: trace as expected", board.name);
+    Ok(())
+}
+
+/// Translates the verified crate to Lean: Charon turns Rust into LLBC, then
+/// Aeneas turns LLBC into pure Lean functions in `dest`.
+fn extract(dest: &Path) -> Result {
+    let tools = tools_dir();
+    let llbc = root().join("target/extract/dertos_core.llbc");
+    fs::create_dir_all(llbc.parent().expect("llbc path has a parent"))?;
+    fs::create_dir_all(dest)?;
+
+    let charon = tools.join("aeneas/charon/bin/charon");
+    let dest_file = format!("--dest-file={}", llbc.display());
+    let args = ["cargo", "--preset=aeneas", &dest_file];
+    run(&root().join(VERIFIED_CRATE), path_str(&charon)?, &args)?;
+
+    let aeneas = tools.join("aeneas/bin/aeneas");
+    let args = [
+        "-backend",
+        "lean",
+        path_str(&llbc)?,
+        "-dest",
+        path_str(dest)?,
+    ];
+    run(&root(), path_str(&aeneas)?, &args)
+}
+
+fn extract_check() -> Result {
+    let fresh = root().join("target/extract/lean");
+    if fresh.exists() {
+        fs::remove_dir_all(&fresh)?;
+    }
+    extract(&fresh)?;
+    let checked_in = root().join(EXTRACTED_DIR);
+    let args = ["-r", path_str(&checked_in)?, path_str(&fresh)?];
+    run(&root(), "diff", &args)
+        .map_err(|_| "extracted Lean code is out of date; run `cargo xtask extract`".into())
+}
+
+/// Builds the proofs. `DeRTOS/Audit.lean` is part of the build and fails it
+/// if any theorem depends on `sorry` or on an axiom outside the allowlist.
+fn lean() -> Result {
+    let proofs = root().join("proofs");
+    // A proof module the audit does not import is neither built nor audited,
+    // yet its `PROVES:` tags would still count as evidence.
+    let audit = fs::read_to_string(proofs.join("DeRTOS/Audit.lean"))?;
+    for entry in fs::read_dir(proofs.join("DeRTOS/Proofs"))? {
+        let path = entry?.path();
+        let module = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or_default();
+        if !audit.contains(&format!("import DeRTOS.Proofs.{module}\n")) {
+            return Err(format!("DeRTOS/Audit.lean does not import {}", path.display()).into());
+        }
+    }
+    run(&proofs, "lake", &["build"])
+}
+
+fn run(dir: &Path, program: &str, args: &[&str]) -> Result {
+    println!("$ {program} {}", args.join(" "));
+    let status = Command::new(program)
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .map_err(|error| format!("cannot run {program}: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{program} failed ({status})").into())
+    }
+}
+
+/// The repository root.
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("xtask lives one level below the repository root")
+        .to_path_buf()
+}
+
+/// Where Charon and Aeneas are installed (see `docs/verification/tools.md`).
+fn tools_dir() -> PathBuf {
+    match env::var_os("DERTOS_TOOLS") {
+        Some(dir) => PathBuf::from(dir),
+        None => env::home_dir()
+            .expect("home directory is known")
+            .join(".local/share/dertos-tools"),
+    }
+}
+
+fn path_str(path: &Path) -> Result<&str> {
+    path.to_str()
+        .ok_or_else(|| format!("path is not valid UTF-8: {}", path.display()).into())
+}

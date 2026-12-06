@@ -1,0 +1,4 @@
+/target/
+/proofs/.lake/
+*.llbc
+.DS_Store

@@ -1,0 +1,61 @@
+# DeRTOS
+
+DeRTOS (Dennis' RTOS) is a real-time operating system for industrial sensors,
+written in Rust and formally verified from the first line of kernel code. It
+is built for low energy consumption, functional safety and cyber security,
+using only open-source tools.
+
+**Status: Phase 1 (boot and schedule).** DeRTOS boots on three emulated
+boards and schedules unprivileged tasks by priority and time, without a
+periodic tick. The scheduling logic is proven; the same scenario produces
+the same trace on all three architectures. Tasks are not yet isolated from
+each other: memory protection is Phase 2.
+
+## How it is built
+
+The kernel is split in two (see `docs/adr/0001-verified-core-thin-shell.md`):
+
+- The **core** is the kernel as a pure state machine in safe Rust. It is
+  translated to Lean 4 by Aeneas and proven correct.
+- The **shell** is the small unsafe layer that executes the core's decisions
+  on hardware. It is model-checked with Kani and tested.
+
+DeRTOS is a static microkernel: tasks, priorities, memory regions and
+communication paths are fixed at build time, and tasks are isolated from each
+other by the memory protection unit.
+
+Targets: Arm Cortex-M33 (lead), Arm Cortex-M4 and RISC-V RV32IMAC.
+
+## Layout
+
+| Path | Content |
+|---|---|
+| `crates/dertos-core` | Verified kernel core |
+| `crates/dertos-kernel` | Shell, architecture-independent part: connects the core to a board |
+| `crates/dertos-arch-cortex-m` | Shell for Cortex-M33 and Cortex-M4 |
+| `crates/dertos-arch-riscv32` | Shell for RISC-V RV32 |
+| `crates/dertos-user` | What code in a task uses to call the kernel |
+| `crates/dertos-semihosting` | Console and exit on an emulator, for tests |
+| `boards/qemu` | Reference scenario on the three QEMU machines |
+| `proofs/` | Lean 4 specifications and proofs |
+| `xtask/` | Project automation |
+| `docs/adr/` | Design decisions |
+| `docs/requirements/` | Numbered requirements |
+| `docs/safety/`, `docs/security/` | Hazard analysis, threat model |
+| `docs/verification/` | Verification plan, trusted base, tools |
+
+## Working with it
+
+Install the tools listed in `docs/verification/tools.md`, then:
+
+```sh
+cargo xtask ci        # every check: format, lint, build, test, Miri, Kani, proofs, QEMU, traceability
+cargo xtask           # list the individual checks and the boards
+cargo xtask qemu mps2-an505   # run the reference scenario on one board
+cargo xtask extract   # regenerate the Lean code after changing dertos-core
+```
+
+## Licence
+
+Licensed under either of Apache License, Version 2.0 (`LICENSE-APACHE`) or
+MIT license (`LICENSE-MIT`) at your option.

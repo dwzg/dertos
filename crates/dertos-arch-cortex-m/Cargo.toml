@@ -1,0 +1,14 @@
+[package]
+name = "dertos-arch-cortex-m"
+description = "DeRTOS architecture shell for ARMv8-M (Cortex-M33) and ARMv7-M (Cortex-M4)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dertos-kernel = { path = "../dertos-kernel" }
+
+[lints]
+workspace = true

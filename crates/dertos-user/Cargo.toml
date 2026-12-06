@@ -1,0 +1,15 @@
+[package]
+name = "dertos-user"
+description = "DeRTOS task-side library: system calls for code that runs in a task"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Only for the system call numbers, so that tasks and kernel cannot disagree.
+[dependencies]
+dertos-core = { path = "../dertos-core" }
+
+[lints]
+workspace = true

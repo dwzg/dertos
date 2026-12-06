@@ -1,0 +1,170 @@
+//! ARMv8-M memory protection unit (PMSAv8), as found on the Cortex-M33.
+//!
+//! A region is described by two registers:
+//!
+//! - `RBAR`: base address in bits 31:5, shareability in 4:3, access
+//!   permissions in 2:1, execute-never in bit 0.
+//! - `RLAR`: limit address in bits 31:5, attribute index in 3:1, enable in
+//!   bit 0. Bit 4 is reserved on the Cortex-M33 and written as zero.
+//!
+//! The region covers every address from `RBAR & !0x1F` up to and including
+//! `RLAR | 0x1F`, so regions are multiples of 32 bytes.
+
+/// Smallest region size and alignment in bytes.
+pub const GRANULE: u32 = 32;
+
+/// Number of memory attribute slots (`MAIR0` and `MAIR1` hold four each).
+pub const ATTR_SLOTS: u8 = 8;
+
+const ADDR_MASK: u32 = !(GRANULE - 1);
+const RBAR_READ_ONLY: u32 = 1 << 2;
+const RBAR_UNPRIVILEGED: u32 = 1 << 1;
+const RBAR_EXECUTE_NEVER: u32 = 1;
+const RLAR_ATTR_SHIFT: u32 = 1;
+const RLAR_ENABLE: u32 = 1;
+
+/// What an unprivileged task may do with a region.
+///
+/// There is deliberately no writable and executable variant: memory that a
+/// task can both write and execute lets an attacker run injected code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Access {
+    /// Read only (constant data).
+    ReadOnly,
+    /// Read and write (data, stack).
+    ReadWrite,
+    /// Read and execute (code).
+    ReadExecute,
+}
+
+/// The register pair that programs one MPU region.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RegionRegs {
+    /// Value for the `MPU_RBAR` register.
+    pub rbar: u32,
+    /// Value for the `MPU_RLAR` register.
+    pub rlar: u32,
+}
+
+/// Computes the register values that grant an unprivileged task `access` to
+/// the `size` bytes starting at `base`. `attr_index` selects the memory
+/// attribute slot.
+///
+/// Returns `None` if the request cannot be represented exactly: `size` is
+/// zero, `base` or `size` is not a multiple of [`GRANULE`], the region would
+/// extend past the end of the address space, or `attr_index` is not below
+/// [`ATTR_SLOTS`]. The function never rounds a region, because rounding would
+/// grant access to memory that was not requested.
+// IMPLEMENTS: REQ-MPU-001
+pub fn encode_region(base: u32, size: u32, access: Access, attr_index: u8) -> Option<RegionRegs> {
+    if !base.is_multiple_of(GRANULE) || !size.is_multiple_of(GRANULE) || attr_index >= ATTR_SLOTS {
+        return None;
+    }
+    let last = base.checked_add(size.checked_sub(1)?)?;
+    let permissions = RBAR_UNPRIVILEGED
+        | match access {
+            Access::ReadOnly => RBAR_READ_ONLY | RBAR_EXECUTE_NEVER,
+            Access::ReadWrite => RBAR_EXECUTE_NEVER,
+            Access::ReadExecute => RBAR_READ_ONLY,
+        };
+    Some(RegionRegs {
+        rbar: base | permissions,
+        rlar: (last & ADDR_MASK) | (u32::from(attr_index) << RLAR_ATTR_SHIFT) | RLAR_ENABLE,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // TESTS: REQ-MPU-001
+    #[test]
+    fn encodes_read_write_data_region() {
+        let regs = encode_region(0x2000_0000, 0x400, Access::ReadWrite, 1).unwrap();
+        assert_eq!(regs.rbar, 0x2000_0000 | 0b011);
+        assert_eq!(regs.rlar, 0x2000_03E0 | (1 << 1) | 1);
+    }
+
+    // TESTS: REQ-MPU-001
+    #[test]
+    fn encodes_read_execute_code_region() {
+        let regs = encode_region(0x0800_0000, 0x1_0000, Access::ReadExecute, 0).unwrap();
+        assert_eq!(regs.rbar, 0x0800_0000 | 0b110);
+        assert_eq!(regs.rlar, 0x0800_FFE0 | 1);
+    }
+
+    // TESTS: REQ-MPU-001
+    #[test]
+    fn encodes_read_only_region() {
+        let regs = encode_region(0x0801_0000, 32, Access::ReadOnly, 0).unwrap();
+        assert_eq!(regs.rbar, 0x0801_0000 | 0b111);
+    }
+
+    // TESTS: REQ-MPU-001
+    #[test]
+    fn region_may_end_at_top_of_address_space() {
+        let regs = encode_region(0xFFFF_FFE0, 32, Access::ReadWrite, 0).unwrap();
+        assert_eq!(regs.rlar & ADDR_MASK, 0xFFFF_FFE0);
+    }
+
+    // TESTS: REQ-MPU-001
+    #[test]
+    fn rejects_requests_that_cannot_be_exact() {
+        let rw = Access::ReadWrite;
+        assert_eq!(encode_region(0x2000_0000, 0, rw, 0), None);
+        assert_eq!(encode_region(0x2000_0010, 32, rw, 0), None);
+        assert_eq!(encode_region(0x2000_0000, 48, rw, 0), None);
+        assert_eq!(encode_region(0xFFFF_FFE0, 64, rw, 0), None);
+        assert_eq!(encode_region(0x2000_0000, 32, rw, 8), None);
+    }
+}
+
+/// Model-checked proof (run with `cargo kani`).
+///
+/// The harness decodes the registers the way the hardware does and checks
+/// the result against the request, for every possible input.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    // MODEL-CHECKS: REQ-MPU-001
+    #[kani::proof]
+    fn encode_region_is_exact() {
+        let base: u32 = kani::any();
+        let size: u32 = kani::any();
+        let attr_index: u8 = kani::any();
+        let access = match kani::any::<u8>() % 3 {
+            0 => Access::ReadOnly,
+            1 => Access::ReadWrite,
+            _ => Access::ReadExecute,
+        };
+
+        let end = base as u64 + size as u64;
+        let representable =
+            size != 0 && base % 32 == 0 && size % 32 == 0 && end <= 1 << 32 && attr_index < 8;
+
+        let Some(regs) = encode_region(base, size, access, attr_index) else {
+            assert!(!representable);
+            return;
+        };
+        assert!(representable);
+
+        // The address range, decoded as the hardware decodes it.
+        assert!((regs.rbar & !0x1F) as u64 == base as u64);
+        assert!((regs.rlar | 0x1F) as u64 + 1 == end);
+
+        // Enabled, reserved bit clear, non-shareable, right attribute slot.
+        assert!(regs.rlar & 1 == 1);
+        assert!(regs.rlar & (1 << 4) == 0);
+        assert!((regs.rbar >> 3) & 0b11 == 0);
+        assert!((regs.rlar >> 1) & 0b111 == attr_index as u32);
+
+        // Permissions: unprivileged access allowed, and exactly the
+        // requested rights.
+        let read_only = regs.rbar & (1 << 2) != 0;
+        let execute_never = regs.rbar & 1 != 0;
+        assert!(regs.rbar & (1 << 1) != 0);
+        assert!(read_only == (access != Access::ReadWrite));
+        assert!(execute_never == (access != Access::ReadExecute));
+    }
+}

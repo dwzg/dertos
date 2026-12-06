@@ -1,0 +1,51 @@
+# DeRTOS
+
+A formally verified Rust RTOS for industrial sensors. Read `README.md` for
+the overview and `docs/adr/` for the decisions behind it.
+
+## Rules
+
+- **Simplicity and elegance are a primary goal.** Smallest design that does
+  the job; no speculative abstraction or placeholder code. Otherwise follow
+  ordinary Rust and software-engineering practice. Details:
+  `docs/coding-standard.md`.
+- **Open-source and free tools and dependencies only** (ADR 0006).
+- **`dertos-core` is proven.** It is safe Rust with no dependencies, written
+  in the subset Aeneas supports. A change to it is not done until the Lean
+  code is regenerated and the proofs pass.
+- **No `sorry`, no new axioms.** The Lean build fails on either.
+- **Every requirement is traced.** New behaviour needs a requirement in
+  `docs/requirements/` and `IMPLEMENTS:` / `PROVES:` / `MODEL-CHECKS:` /
+  `TESTS:` tags.
+- **Safety and security documents move with the code.** Update
+  `docs/safety/hazard-analysis.md` and `docs/security/threat-model.md` in
+  the same change as a feature that affects them.
+- Commit and push at every logical checkpoint, once `cargo xtask ci` passes.
+
+## Commands
+
+```sh
+cargo xtask ci        # everything; must pass before a change is done
+cargo xtask <check>   # fmt, lint, build, test, miri, kani, extract-check, lean, qemu, trace
+cargo xtask qemu <board>   # mps2-an505 (M33), mps2-an386 (M4), riscv32-virt
+cargo xtask extract   # regenerate proofs/DeRTOS/Extracted after changing dertos-core
+```
+
+If `cargo` is not on the PATH, it is at `~/.cargo/bin/cargo`.
+
+## Changing the core
+
+1. Edit `crates/dertos-core`, with unit tests.
+2. `cargo xtask extract`.
+3. Write or update the specification in `proofs/DeRTOS/Spec/` and the proof
+   in `proofs/DeRTOS/Proofs/`.
+4. `cargo xtask ci`.
+
+Never edit `proofs/DeRTOS/Extracted/` by hand.
+
+## Lean proofs
+
+Aeneas's own guides are the reference: `documentation/proof-strategies.md`
+and `documentation/tactics-reference.md` in the Aeneas checkout
+(`~/.local/share/dertos-tools/aeneas`). Tool versions and installation:
+`docs/verification/tools.md`.

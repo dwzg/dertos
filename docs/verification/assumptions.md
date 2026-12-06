@@ -1,0 +1,35 @@
+# Assumptions
+
+Everything the proofs take for granted. An entry is added in the same change
+as the proof that needs it.
+
+## Axioms
+
+DeRTOS theorems depend only on the three standard axioms of Lean:
+`propext`, `Classical.choice` and `Quot.sound`. `DeRTOS/Audit.lean` checks
+this in every build. No DeRTOS-specific axiom exists.
+
+## Modelling assumptions
+
+| Assumption | Where it enters | Why it is acceptable |
+|---|---|---|
+| The Lean code in `proofs/DeRTOS/Extracted/` means the same as the Rust code in `dertos-core` | Charon and Aeneas | See `trusted-base.md`; the same functions are also exercised by host tests and Miri |
+| A slice has at most `usize::MAX` elements | Aeneas's model of `Slice` | Guaranteed by Rust |
+| Integer arithmetic fails on overflow instead of wrapping | Aeneas's model of `+` | The proofs show the failure never happens; release builds keep overflow checks on regardless |
+
+## Preconditions of proven functions
+
+None so far: every function of the core, including the kernel step and the
+system call decoder, is proven for every input.
+
+## Assumptions of the shell
+
+The shell is tested, not proven. Its code relies on the following.
+
+| Assumption | Where it enters | Why it holds |
+|---|---|---|
+| There is one processor core | The kernel state has no lock | The supported processors are single-core |
+| The kernel is never interrupted | Trap handlers and the kernel glue | Cortex-M: all exceptions have the same priority, so none preempts another. RISC-V: the kernel runs with interrupts off. A trap inside the kernel stops the system |
+| Kernel time on SysTick runs slightly slow | `systick.rs` | The counter is stopped while the kernel runs, so those cycles are not counted. Acceptable on the QEMU boards; a real board uses a free-running timer, as the RISC-V port already does |
+| A SysTick alarm is at most 2^24 ticks ahead | `systick.rs` | The kernel is entered early and sets the alarm again; proven never late by Kani (REQ-CLK-001) |
+| QEMU with instruction counting is a fair model of the timers | Reference scenario | Times in the trace are compared in milliseconds, far above what the model could get wrong; real boards follow in Phase 4 |

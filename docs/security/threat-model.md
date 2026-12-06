@@ -1,0 +1,43 @@
+# Threat model
+
+Status: initial. Updated in the same change as any feature that affects it.
+
+## What is protected
+
+| Asset | Property |
+|---|---|
+| Measurement and its transmission | Integrity, availability |
+| Firmware and configuration | Integrity, authenticity |
+| Keys and device identity | Confidentiality, integrity |
+| Kernel and other tasks' memory | Integrity, confidentiality |
+
+## Who attacks, and from where
+
+| Attacker | Capability |
+|---|---|
+| Remote, on the fieldbus or network | Sends arbitrary messages to any exposed protocol task |
+| Compromised task | Runs arbitrary unprivileged code inside one task after exploiting it |
+| Supply chain | Tampers with a dependency or a tool |
+| Local, with physical access | Uses debug ports, replaces firmware; fault injection and side channels are out of scope for now |
+
+## Trust boundaries
+
+1. Between each task and the kernel: the system call interface.
+2. Between tasks: IPC.
+3. Between the device and the outside: protocol tasks.
+4. Between the build environment and the device: firmware images.
+
+## Threats and mitigations
+
+| ID | Threat | Mitigation | Status |
+|---|---|---|---|
+| THR-01 | A compromised task reads or writes memory it does not own | Memory protection per task, regions exact and disjoint | **Open.** Tasks run unprivileged, but memory protection is not switched on yet: every task can still reach all memory. Region encoding model-checked (REQ-MPU-001); enforcement and isolation proof in Phase 2 |
+| THR-02 | A compromised task crashes or confuses the kernel through system call arguments | Every argument validated by proven core code; core free of runtime errors | Done for the one system call that exists: any number and argument is handled, an unknown call stops the caller (REQ-SYS-001, REQ-KRN-001, REQ-KRN-002) |
+| THR-03 | A compromised task runs injected code | No region is both writable and executable; the encoding API cannot express one | Done for ARMv8-M |
+| THR-04 | A compromised task starves others | Fixed priorities; later per-task time budgets | Phase 5 |
+| THR-05 | A task talks to a task it has no business with | IPC partners declared statically and checked by the kernel | Phase 3 |
+| THR-06 | Modified or downgraded firmware is installed | Secure boot, signed updates, rollback protection | Phase 6 |
+| THR-07 | Keys are extracted by a compromised task | Keys held by a dedicated task; later TrustZone | Phase 6 |
+| THR-08 | A malicious or vulnerable dependency enters the build | Core has no dependencies; others are few, pinned and audited | Lock file today; audit tooling when the first target dependency is added |
+| THR-09 | A tool miscompiles or mistranslates | Pinned versions; trusted base documented; tests on three architectures | See `docs/verification/trusted-base.md` |
+| THR-10 | A compromised task sets its stack pointer to memory it does not own and traps, so that the kernel writes the task's registers there | The kernel must not write through a task's stack pointer without checking it against the task's own memory | **Open.** The shell saves a task's context on the task's stack with kernel rights. Closed in Phase 2 together with THR-01, by checking the stack pointer or by saving contexts in kernel memory |
