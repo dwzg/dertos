@@ -138,8 +138,12 @@ const MIRI_TESTED: &[&str] = &[
 /// The nightly toolchain that runs Miri. Nothing that ships is built with it.
 const MIRI_TOOLCHAIN: &str = "nightly-2026-12-06";
 
-/// Crates with host tests that Miri does not run: the reference model has no
-/// unsafe code, and its hundreds of thousands of cases would take an
+/// The crate that generates the static tables of a system. It runs on the
+/// development machine and has no unsafe code, so Miri has nothing to find.
+const GENERATOR: &[&str] = &["-p", "dertos-config"];
+
+/// Other crates with host tests that Miri does not run: the reference model
+/// has no unsafe code, and its hundreds of thousands of cases would take an
 /// interpreter hours.
 const HOST_ONLY_TESTED: &[&str] = &["-p", "dertos-model", "-p", "xtask"];
 
@@ -242,7 +246,7 @@ fn test() -> Result {
     run(
         &root(),
         "cargo",
-        &[&["test"], MIRI_TESTED, HOST_ONLY_TESTED].concat(),
+        &[&["test"], MIRI_TESTED, GENERATOR, HOST_ONLY_TESTED].concat(),
     )
 }
 

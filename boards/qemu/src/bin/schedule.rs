@@ -19,12 +19,16 @@ use core::hint::black_box;
 use dertos_board_qemu::{System, TICKS_PER_MS, stop};
 use dertos_user::sleep_until;
 
-static SYSTEM: System<3> = System::new();
+// The tables of `systems/schedule.toml`: `TASKS`, `REGIONS` and `ENTRIES`.
+include!(concat!(env!("OUT_DIR"), "/schedule/system.rs"));
+
+static SYSTEM: System<{ TASKS.len() }> = System::new();
 
 #[unsafe(no_mangle)]
 extern "C" fn dertos_init() {
-    // SAFETY: the reset code calls this once, before the first trap.
-    unsafe { SYSTEM.init([fast, slow, background]) }
+    // SAFETY: the reset code calls this once, before the first trap, and
+    // the tables are the ones generated for this image.
+    unsafe { SYSTEM.init(&TASKS, &REGIONS, ENTRIES) }
 }
 
 #[unsafe(no_mangle)]

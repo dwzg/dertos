@@ -13,6 +13,9 @@ dertos-model = { path = "../../crates/dertos-model" }
 dertos-semihosting = { path = "../../crates/dertos-semihosting" }
 dertos-user = { path = "../../crates/dertos-user" }
 
+[build-dependencies]
+dertos-config = { path = "../../crates/dertos-config" }
+
 [target.'cfg(target_arch = "arm")'.dependencies]
 dertos-arch-cortex-m = { path = "../../crates/dertos-arch-cortex-m" }
 

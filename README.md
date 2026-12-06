@@ -11,9 +11,10 @@ periodic tick. The scheduling logic is proven; the same scenario produces
 the same trace on all three architectures. Requirements, code, proofs and
 tests are tied together by checks that fail when one changes without the
 others, and the checks are themselves tested with planted faults. Phase 2
-(isolation) has begun: the check that a static configuration keeps tasks
-apart is written and proven. Tasks are not yet isolated from each other,
-because memory protection is not switched on yet.
+(isolation) has begun: a system is generated from a description of its
+tasks, and the check that the result keeps tasks apart is proven and runs
+again at boot. Tasks are not yet isolated from each other, because memory
+protection is not switched on yet.
 
 ## TL;DR
 
@@ -44,6 +45,7 @@ Targets: Arm Cortex-M33 (lead), Arm Cortex-M4 and RISC-V RV32IMAC.
 |---|---|
 | `crates/dertos-core` | Verified kernel core |
 | `crates/dertos-kernel` | Shell, architecture-independent part: connects the core to a board |
+| `crates/dertos-config` | Generator: turns the description of a system (`system.toml`) into the kernel's tables, on the development machine |
 | `crates/dertos-model` | Independent reference model of the core, and checks of the core against it |
 | `crates/dertos-arch-cortex-m` | Shell for Cortex-M33 and Cortex-M4 |
 | `crates/dertos-arch-riscv32` | Shell for RISC-V RV32 |

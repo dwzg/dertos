@@ -169,3 +169,24 @@ text = """
 The validator accepts a configuration only if no task has a more urgent \
 priority than a task that is more critical."""
 verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-CFG-004"
+title = "No task runs under a configuration that the validator refuses"
+text = """
+Before the first task runs, the kernel runs the validator on the \
+configuration it was built with. If the validator refuses it, or if a task \
+cannot be started on its stack region, the kernel halts and no task runs."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-CFG-005"
+title = "The generator lays a described system out in the machine's RAM"
+text = """
+From the description of a system and the RAM of the machine, the generator \
+produces tables that the validator accepts: for each task a private, \
+writable stack region of the described size, which is a power of two, \
+aligned to its size and inside the RAM; and one kernel region, which is the \
+RAM below the stacks. It refuses a description that cannot become such \
+tables, and gives the reason."""
+verification = ["test"]

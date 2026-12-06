@@ -4,7 +4,7 @@ Date: 2026-12-06. Status: accepted.
 
 ## TL;DR
 
-A system is described by two tables that never change while it runs: its tasks and its memory regions. A region names its owner; a task names its stack. One proven function, `validate`, answers yes or no to the question whether the tables keep tasks apart. Everything else about a configuration (reading `system.toml`, explaining why a configuration was refused, fitting regions to a processor's protection unit) happens outside the proven core.
+A system is described by two tables that never change while it runs: its tasks and its memory regions. A region names its owner; a task names its stack. One proven function, `validate`, answers yes or no to the question whether the tables keep tasks apart. Everything else about a configuration (reading `system.toml`, placing regions in memory, explaining why a configuration was refused, fitting regions to a processor's protection unit) happens outside the proven core. A generator writes the tables from a short description of the tasks, and the kernel runs the validator again before it starts the first task.
 
 ## ELI5
 
@@ -35,15 +35,30 @@ in a generated file.
 4. **The validator answers yes or no.** `validate` returns a `bool`, and the
    theorem about it is an equivalence: it returns `true` exactly for the
    configurations that satisfy the specification `Valid`. Saying *why* a
-   configuration is refused is the generator's job (Phase 2, next step);
-   the generator is not trusted, so a wrong explanation cannot make an
-   invalid configuration pass.
+   configuration is refused is the generator's job; a wrong explanation
+   cannot make an invalid configuration pass.
 5. **Only what holds on every processor is checked here.** How fine a
    region can be, and whether it must be a power of two, differs between
    the ARMv8-M MPU, the ARMv7-M MPU and RISC-V PMP. Those checks belong to
    each architecture's encoder, which refuses a region it cannot express
    exactly (REQ-MPU-001 for ARMv8-M; the others with memory protection in
    Phase 2).
+6. **A generator writes the tables.** `system.toml` lists the tasks: the
+   name of the entry function, priority, criticality and stack size. The
+   board's build script gives this description and the machine's RAM to
+   `dertos-config`, which places each stack at the top of the RAM and
+   gives the kernel everything below. The same layout tells the linker how
+   much RAM the kernel has, so nothing is linked into a task's memory.
+   What depends on the machine stays with the board; one description
+   serves all three.
+7. **Every generated region is a power of two in size and aligned to its
+   size.** The ARMv7-M MPU can express nothing else, and the other two can
+   express that exactly, so a system is laid out the same way everywhere.
+   A stack size that is not a power of two is refused, not rounded.
+8. **The kernel validates at boot.** `Kernel::boot` runs the validator on
+   the tables it was built with and halts before any task runs if they are
+   refused (REQ-CFG-004). Tables that were altered after the build, by a
+   tool or in flash, are then caught by proven code.
 
 ## Consequences
 
@@ -51,6 +66,12 @@ in a generated file.
   from which the isolation property follows as a theorem about addresses.
 - A reviewer of a generated configuration reads two tables and needs no
   knowledge of the generator.
+- The generator is trusted for less than it does: that the regions lie in
+  RAM that exists and that the linker script matches the kernel's region
+  (`docs/verification/trusted-base.md`). Separation is the validator's
+  verdict.
+- Tasks still share the code in flash and have no memory but their stacks.
+  Regions for code and data come with memory protection, which needs them.
 - Shared memory costs two table entries, and the pair must agree on its
   addresses by construction of whoever writes it. A pair that does not
   agree is still safe: the validator judges every overlap, whatever was

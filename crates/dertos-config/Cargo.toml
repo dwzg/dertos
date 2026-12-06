@@ -1,0 +1,16 @@
+[package]
+name = "dertos-config"
+description = "Turns the description of a DeRTOS system (system.toml) into the tables the kernel is built with"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dertos-core = { path = "../dertos-core" }
+serde = { version = "1", features = ["derive"] }
+toml = { version = "1", default-features = false, features = ["parse", "serde"] }
+
+[lints]
+workspace = true

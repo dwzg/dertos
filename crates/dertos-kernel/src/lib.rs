@@ -11,6 +11,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub use dertos_core::config;
+use dertos_core::config::{Region, TaskConfig, validate};
 use dertos_core::kernel::{Event, step, syscall};
 pub use dertos_core::task::{Task, TaskState};
 
@@ -37,6 +39,9 @@ pub enum Halt {
     NothingToRun,
     /// Code outside any task faulted: a failure of the kernel itself.
     KernelFault,
+    /// The configuration does not keep tasks apart, or gives a task a stack
+    /// it cannot start on. No task has run.
+    BadConfig,
 }
 
 /// What a board provides to the kernel.
@@ -67,12 +72,38 @@ pub struct Kernel<B: Board, const N: usize> {
 }
 
 impl<B: Board, const N: usize> Kernel<B, N> {
-    /// Creates a kernel for `tasks`. `stack_pointers[i]` is the stack pointer
-    /// to resume task `i` with for the first time.
-    pub const fn new(board: B, tasks: [Task; N], stack_pointers: [usize; N]) -> Self {
+    /// Creates the kernel of the system that the two tables describe, or
+    /// halts if the validator does not accept them.
+    ///
+    /// `init_stack` prepares a task for its first run: given the task's
+    /// index and its stack region, it returns the stack pointer to start the
+    /// task with, or `None` if the region cannot hold a stack. It is called
+    /// only for a configuration that is valid, in which the region is
+    /// private, writable memory of that task.
+    // IMPLEMENTS: REQ-CFG-004
+    pub fn boot(
+        mut board: B,
+        tasks: &[TaskConfig; N],
+        regions: &[Region],
+        mut init_stack: impl FnMut(usize, Region) -> Option<usize>,
+    ) -> Self {
+        if !validate(tasks, regions) {
+            board.halt(Halt::BadConfig);
+        }
+        let mut stack_pointers = [0; N];
+        for (tid, (task, stack_pointer)) in tasks.iter().zip(&mut stack_pointers).enumerate() {
+            let stack = regions.get(task.stack).copied();
+            *stack_pointer = match stack.and_then(|stack| init_stack(tid, stack)) {
+                Some(stack_pointer) => stack_pointer,
+                None => board.halt(Halt::BadConfig),
+            };
+        }
         Self {
             board,
-            tasks,
+            tasks: tasks.map(|task| Task {
+                priority: task.priority,
+                state: TaskState::Runnable,
+            }),
             stack_pointers,
             current: None,
         }
@@ -121,6 +152,7 @@ mod tests {
     extern crate std;
 
     use super::*;
+    use dertos_core::config::{Access, Owner};
     use dertos_core::kernel::SYS_SLEEP_UNTIL;
     use std::vec::Vec;
 
@@ -147,16 +179,34 @@ mod tests {
         }
     }
 
-    const TASKS: [Task; 2] = [
-        Task {
-            priority: 0,
-            state: TaskState::Runnable,
-        },
-        Task {
-            priority: 1,
-            state: TaskState::Runnable,
-        },
-    ];
+    /// Two tasks, the first more urgent, each with a stack of its own.
+    const TASKS: [TaskConfig; 2] = [task(0, 0), task(1, 1)];
+    const REGIONS: [Region; 2] = [stack(0, 0x100), stack(1, 0x200)];
+
+    const fn task(priority: u8, stack: usize) -> TaskConfig {
+        TaskConfig {
+            priority,
+            criticality: 0,
+            stack,
+        }
+    }
+
+    const fn stack(tid: usize, base: u32) -> Region {
+        Region {
+            owner: Owner::Task(tid),
+            base,
+            size: 0x100,
+            access: Access::ReadWrite,
+            shared: false,
+        }
+    }
+
+    /// A kernel for `TASKS`, whose stack pointers start at 100 and 200.
+    fn boot(board: &mut TestBoard) -> Kernel<&mut TestBoard, 2> {
+        Kernel::boot(board, &TASKS, &REGIONS, |tid, _| {
+            [100, 200].get(tid).copied()
+        })
+    }
 
     fn sleep(wake_at: u64) -> Cause {
         Cause::Syscall {
@@ -169,7 +219,7 @@ mod tests {
     #[test]
     fn runs_what_the_core_selects_and_programs_the_timer() {
         let mut board = TestBoard::default();
-        let mut kernel = Kernel::new(&mut board, TASKS, [100, 200]);
+        let mut kernel = boot(&mut board);
 
         // Boot: the most urgent task starts with its initial stack pointer.
         assert_eq!(kernel.enter(Cause::Timer, 0), Some(100));
@@ -192,7 +242,7 @@ mod tests {
     #[test]
     fn a_faulting_task_never_runs_again() {
         let mut board = TestBoard::default();
-        let mut kernel = Kernel::new(&mut board, TASKS, [100, 200]);
+        let mut kernel = boot(&mut board);
         kernel.enter(Cause::Timer, 0);
         assert_eq!(kernel.enter(Cause::Fault, 96), Some(200));
         // The other task sleeps: the faulted one is not selected again.
@@ -203,7 +253,7 @@ mod tests {
     #[test]
     fn the_timer_preempts_a_less_urgent_task() {
         let mut board = TestBoard::default();
-        let mut kernel = Kernel::new(&mut board, TASKS, [100, 200]);
+        let mut kernel = boot(&mut board);
         kernel.enter(Cause::Timer, 0);
         assert_eq!(kernel.enter(sleep(50), 96), Some(200));
 
@@ -217,7 +267,7 @@ mod tests {
     #[test]
     fn an_unknown_system_call_is_a_fault_of_the_caller() {
         let mut board = TestBoard::default();
-        let mut kernel = Kernel::new(&mut board, TASKS, [100, 200]);
+        let mut kernel = boot(&mut board);
         kernel.enter(Cause::Timer, 0);
         assert_eq!(
             kernel.enter(
@@ -237,9 +287,45 @@ mod tests {
     #[should_panic(expected = "halt: NothingToRun")]
     fn halts_when_no_task_can_ever_run_again() {
         let mut board = TestBoard::default();
-        let mut kernel = Kernel::new(&mut board, TASKS, [100, 200]);
+        let mut kernel = boot(&mut board);
         kernel.enter(Cause::Timer, 0);
         kernel.enter(Cause::Fault, 96);
         kernel.enter(Cause::Fault, 192);
+    }
+
+    // TESTS: REQ-CFG-004
+    #[test]
+    fn each_task_starts_on_the_stack_of_its_own_region() {
+        let mut board = TestBoard::default();
+        let mut seen = Vec::new();
+        let mut kernel = Kernel::boot(&mut board, &TASKS, &REGIONS, |tid, stack| {
+            seen.push((tid, stack.base, stack.size));
+            Some(stack.base as usize)
+        });
+        assert_eq!(seen, [(0, 0x100, 0x100), (1, 0x200, 0x100)]);
+        assert_eq!(kernel.enter(Cause::Timer, 0), Some(0x100));
+        assert_eq!(kernel.enter(sleep(50), 0xF0), Some(0x200));
+    }
+
+    // TESTS: REQ-CFG-004
+    #[test]
+    #[should_panic(expected = "halt: BadConfig")]
+    fn halts_on_a_configuration_that_the_validator_refuses() {
+        // The second task's stack reaches into the first one's.
+        let regions = [stack(0, 0x100), stack(1, 0x180)];
+        let mut board = TestBoard::default();
+        Kernel::boot(&mut board, &TASKS, &regions, |_, _| -> Option<usize> {
+            unreachable!("no stack is touched before the configuration is known to be valid")
+        });
+    }
+
+    // TESTS: REQ-CFG-004
+    #[test]
+    #[should_panic(expected = "halt: BadConfig")]
+    fn halts_when_a_task_cannot_start_on_its_stack() {
+        let mut board = TestBoard::default();
+        Kernel::boot(&mut board, &TASKS, &REGIONS, |tid, _| {
+            (tid == 0).then_some(100)
+        });
     }
 }

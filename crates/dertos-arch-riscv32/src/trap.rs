@@ -37,20 +37,19 @@ const MCAUSE_TIMER: u32 = 0x8000_0007;
 /// Writes the initial context of a task that starts at `entry` to the top of
 /// `stack`, and returns the stack pointer to resume the task with.
 ///
-/// The stack must be aligned to sixteen bytes, as the RISC-V procedure call
-/// standard requires.
-pub fn init_stack<const N: usize>(stack: &mut [u32; N], entry: extern "C" fn() -> !) -> usize {
-    // A stack too small for a context fails to compile here.
-    let free = const {
-        assert!(N.is_multiple_of(4));
-        N - CONTEXT_WORDS
-    };
-    let context = &mut stack[free..];
-    context.fill(0);
+/// Returns `None` if the stack is too small for a context, or does not end
+/// at a multiple of sixteen bytes, as the RISC-V procedure call standard
+/// requires.
+pub fn init_stack(stack: &mut [u32], entry: extern "C" fn() -> !) -> Option<usize> {
+    if !stack.as_ptr_range().end.addr().is_multiple_of(16) {
+        return None;
+    }
+    let context = stack.last_chunk_mut::<CONTEXT_WORDS>()?;
+    *context = [0; CONTEXT_WORDS];
     context[RA] = FAULT_ON_RETURN;
     // Addresses fit in 32 bits on this architecture.
     context[PC] = entry as usize as u32;
-    context.as_ptr() as usize
+    Some(context.as_ptr() as usize)
 }
 
 /// Decodes a trap into the kernel's terms.
@@ -278,13 +277,27 @@ mod tests {
         let mut stack = Stack([0xAAAA_AAAA; 64]);
         let base = stack.0.as_ptr() as usize;
         let entry: extern "C" fn() -> ! = entry;
-        let stack_pointer = init_stack(&mut stack.0, entry);
+        let stack_pointer = init_stack(&mut stack.0, entry).unwrap();
 
         assert_eq!(stack_pointer, base + (64 - CONTEXT_WORDS) * 4);
         assert_eq!(stack_pointer % 16, 0);
         assert_eq!(stack.0[31], 0xAAAA_AAAA);
         assert_eq!(stack.0[32 + RA], FAULT_ON_RETURN);
         assert_eq!(stack.0[32 + PC], entry as usize as u32);
+    }
+
+    // TESTS: REQ-SHL-001
+    #[test]
+    fn a_stack_that_cannot_hold_a_context_is_refused() {
+        let entry: extern "C" fn() -> ! = entry;
+        let mut stack = Stack([0; 64]);
+        // One word too small, and just large enough.
+        let small = 64 - CONTEXT_WORDS + 1;
+        assert_eq!(init_stack(&mut stack.0[small..], entry), None);
+        assert!(init_stack(&mut stack.0[small - 1..], entry).is_some());
+        // Not ending where a stack may end.
+        assert_eq!(init_stack(&mut stack.0[..63], entry), None);
+        assert_eq!(init_stack(&mut stack.0[..62], entry), None);
     }
 
     // TESTS: REQ-SHL-001

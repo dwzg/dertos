@@ -140,7 +140,13 @@ pub fn coverage() -> Result {
     run(
         &root(),
         "cargo",
-        &[&args[..], crate::MIRI_TESTED, &["-p", "dertos-model"]].concat(),
+        &[
+            &args[..],
+            crate::MIRI_TESTED,
+            crate::GENERATOR,
+            &["-p", "dertos-model"],
+        ]
+        .concat(),
     )
 }
 

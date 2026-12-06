@@ -12,6 +12,7 @@
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use dertos_core::config::{Access, Owner, Region, TaskConfig};
 use dertos_core::kernel::{self, Event, SYS_SLEEP_UNTIL};
 use dertos_core::task::{Task, TaskState};
 use dertos_kernel::{Board, Cause, Halt, Kernel};
@@ -174,7 +175,20 @@ proptest! {
         let mut current: Option<usize> = None;
 
         let board = TestBoard::default();
-        let mut kernel = Kernel::new(&board, tasks, stack_pointers);
+        // A stack of its own for each task makes the configuration valid.
+        let config: [TaskConfig; TASKS] = std::array::from_fn(|tid| TaskConfig {
+            priority: priorities[tid],
+            criticality: 0,
+            stack: tid,
+        });
+        let regions: [Region; TASKS] = std::array::from_fn(|tid| Region {
+            owner: Owner::Task(tid),
+            base: 0x100 * (tid as u32 + 1),
+            size: 0x100,
+            access: Access::ReadWrite,
+            shared: false,
+        });
+        let mut kernel = Kernel::boot(&board, &config, &regions, |tid, _| Some(stack_pointers[tid]));
 
         // The first entry is the boot: the timer, with no task running.
         let boot = [(Action::Timer, 0)];

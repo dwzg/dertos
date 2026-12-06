@@ -1,10 +1,11 @@
 //! The QEMU boards: what the scenarios in `src/bin` have in common.
 //!
-//! A scenario is a set of tasks. This crate gives each task a stack, builds
-//! the kernel around them, and prints a line for every change of the running
-//! task and one when the system ends. `cargo xtask qemu` compares that
-//! output with the file of the scenario's name in `expected/`, which is the
-//! same for every machine.
+//! A scenario is a set of tasks, described in the file of its name in
+//! `systems/`. The build script lays each system out in the memory of the
+//! machine; this crate builds the kernel around the resulting tables, and
+//! prints a line for every change of the running task and one when the
+//! system ends. `cargo xtask qemu` compares that output with the file of the
+//! scenario's name in `expected/`, which is the same for every machine.
 
 #![no_std]
 #![allow(
@@ -16,13 +17,14 @@ use core::cell::UnsafeCell;
 use core::fmt::Write;
 use core::mem::MaybeUninit;
 use core::panic::PanicInfo;
-use core::ptr;
+use core::{ptr, slice};
 
 #[cfg(target_arch = "arm")]
 use dertos_arch_cortex_m::{systick::SysTick as Clock, trap};
 #[cfg(target_arch = "riscv32")]
 use dertos_arch_riscv32::{clint::Clint as Clock, trap};
-use dertos_kernel::{Board, Halt, Kernel, Task, TaskState};
+use dertos_kernel::config::{Region, TaskConfig};
+use dertos_kernel::{Board, Halt, Kernel};
 use dertos_semihosting::{Console, exit};
 
 #[cfg(target_arch = "arm")]
@@ -41,20 +43,13 @@ pub const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
 /// The entry function of a task.
 pub type Entry = extern "C" fn() -> !;
 
-const STACK_WORDS: usize = 256;
-
-#[repr(align(16))]
-struct Stack([u32; STACK_WORDS]);
-
-/// A kernel with `N` tasks and their stacks.
+/// A kernel with `N` tasks.
 ///
 /// The reset code sets it up and only the trap handler uses it afterwards.
 /// Traps do not nest, so there is never more than one user.
 ///
-/// Before `init` the whole of it is zero or uninitialised, so it takes up
-/// no space in the image.
+/// Before `init` it is uninitialised, so it takes up no space in the image.
 pub struct System<const N: usize> {
-    stacks: UnsafeCell<[Stack; N]>,
     kernel: UnsafeCell<MaybeUninit<Kernel<Qemu, N>>>,
 }
 
@@ -66,35 +61,41 @@ impl<const N: usize> System<N> {
     #[expect(clippy::new_without_default, reason = "only ever created as a static")]
     pub const fn new() -> Self {
         Self {
-            stacks: UnsafeCell::new([const { Stack([0; STACK_WORDS]) }; N]),
             kernel: UnsafeCell::new(MaybeUninit::uninit()),
         }
     }
 
-    /// Gives the system its tasks, most urgent first.
+    /// Starts the kernel of the system that the tables describe. Task `i`
+    /// starts at `entries[i]`.
     ///
     /// # Safety
     ///
-    /// Must be called once, by the reset code, before the first trap.
-    pub unsafe fn init(&self, entries: [Entry; N]) {
-        const { assert!(N <= 256, "a priority is one byte") };
-        // SAFETY: the caller guarantees that nothing else refers to the
-        // stacks or the kernel yet.
-        let (stacks, kernel) = unsafe { (&mut *self.stacks.get(), &mut *self.kernel.get()) };
-        let mut tasks = [Task {
-            priority: 0,
-            state: TaskState::Runnable,
-        }; N];
-        let mut stack_pointers = [0; N];
-        for (tid, (stack, entry)) in stacks.iter_mut().zip(entries).enumerate() {
-            tasks[tid].priority = tid as u8;
-            stack_pointers[tid] = trap::init_stack(&mut stack.0, entry);
-        }
+    /// Must be called once, by the reset code, before the first trap, and
+    /// with the tables that the build script generated for this image: the
+    /// linker then keeps everything else out of the memory of the tasks.
+    pub unsafe fn init(&self, tasks: &[TaskConfig; N], regions: &[Region], entries: [Entry; N]) {
+        let init_stack = |tid: usize, stack: Region| {
+            let (base, words) = (stack.base as *mut u32, stack.size as usize / 4);
+            if base.is_null() || !base.is_aligned() {
+                return None;
+            }
+            // SAFETY: the kernel calls this only for the stack region of a
+            // task in a configuration that it has validated, so the region
+            // lies in the address space and neither the kernel nor another
+            // task uses it; the caller guarantees that nothing else does.
+            // The pointer is aligned and not null. No reference to the
+            // memory exists, because the task has not run yet.
+            let stack = unsafe { slice::from_raw_parts_mut(base, words) };
+            trap::init_stack(stack, *entries.get(tid)?)
+        };
         let board = Qemu {
             clock: CLOCK,
             entries: 0,
         };
-        kernel.write(Kernel::new(board, tasks, stack_pointers));
+        // SAFETY: the caller guarantees that nothing else refers to the
+        // kernel yet.
+        let kernel = unsafe { &mut *self.kernel.get() };
+        kernel.write(Kernel::boot(board, tasks, regions, init_stack));
     }
 
     /// Handles a trap. Returns the context to resume, or null to idle.
@@ -153,6 +154,7 @@ impl Board for Qemu {
         let _ = match reason {
             Halt::NothingToRun => writeln!(Console, "done after {} kernel entries", self.entries),
             Halt::KernelFault => writeln!(Console, "kernel fault"),
+            Halt::BadConfig => writeln!(Console, "bad configuration"),
         };
         exit(reason == Halt::NothingToRun)
     }

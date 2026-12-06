@@ -21,7 +21,7 @@ trusts rather than proves, and what limits the risk in each case.
 | `rustc` and LLVM | Compile the proven source to machine code | Pinned version; overflow checks kept on in release builds; the `selftest` scenario compares the compiled core with the reference model on each of the three targets; builds are repeatable (ADR 0008) |
 | The shell (unsafe Rust and assembly) | Executes the core's decisions | Kept minimal and free of decisions; pure computations moved out of it and model-checked; the same scenario must give the same trace on three architectures; faults seeded in it (`cargo xtask deep`) must make a scenario fail |
 | Kani and CBMC | Their verdict on the shell is accepted | Used alongside tests, not instead of them |
-| The build-time configuration generator | Produces the static tables | Does not exist yet. Phase 2: validator in the core, proven, run at boot |
+| The build-time configuration generator (`dertos-config`) | Produces the static tables and the kernel's share of the RAM for the linker | Whether the tables keep tasks apart is not left to it: the proven validator decides, at build time and again at boot (REQ-CFG-004). Trusted for the rest: that the regions lie in RAM that exists, and that the linker script matches the kernel's region. Small, tested, and seeded with faults (`cargo xtask deep`); its output is a short file a reviewer can read |
 | Hardware and its documentation | The shell is written against the manuals | Real boards from Phase 4 |
 | QEMU | Until there is a real board, it stands in for the hardware in every test of the shell | Three machine models of two unrelated architectures would have to be wrong in the same way |
 

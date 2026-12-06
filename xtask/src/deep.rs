@@ -16,7 +16,7 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::Command;
 
-use crate::{BOARD_CRATE, BOARDS, MIRI_TESTED, Result, root, run};
+use crate::{BOARD_CRATE, BOARDS, GENERATOR, MIRI_TESTED, Result, root, run};
 
 const COPIES_DIR: &str = "target/deep";
 
@@ -265,7 +265,7 @@ fn seeded_rust_faults() -> Result {
     run(
         &root(),
         "cargo",
-        &[&["mutants"], MIRI_TESTED, &options].concat(),
+        &[&["mutants"], MIRI_TESTED, GENERATOR, &options].concat(),
     )
 }
 

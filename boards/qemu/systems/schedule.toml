@@ -1,0 +1,19 @@
+# The tasks of the `schedule` scenario (src/bin/schedule.rs).
+
+[[task]]
+name = "fast"
+priority = 0
+criticality = 0
+stack = 1024
+
+[[task]]
+name = "slow"
+priority = 1
+criticality = 0
+stack = 1024
+
+[[task]]
+name = "background"
+priority = 2
+criticality = 0
+stack = 1024

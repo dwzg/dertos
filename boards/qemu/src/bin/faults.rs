@@ -16,21 +16,21 @@
     reason = "Overflow checks are on, so an overflow here fails the scenario"
 )]
 
-use core::arch::asm;
+use core::arch::{asm, naked_asm};
 
-use dertos_board_qemu::{Entry, System, TICKS_PER_MS, stop};
+use dertos_board_qemu::{System, TICKS_PER_MS, stop};
 use dertos_user::sleep_until;
 
-static SYSTEM: System<4> = System::new();
+// The tables of `systems/faults.toml`: `TASKS`, `REGIONS` and `ENTRIES`.
+include!(concat!(env!("OUT_DIR"), "/faults/system.rs"));
+
+static SYSTEM: System<{ TASKS.len() }> = System::new();
 
 #[unsafe(no_mangle)]
 extern "C" fn dertos_init() {
-    // SAFETY: a function that returns is given to the kernel as one that
-    // does not. That is the misbehaviour under test: the kernel must stop
-    // the task when it returns.
-    let returns = unsafe { core::mem::transmute::<extern "C" fn(), Entry>(returns) };
-    // SAFETY: the reset code calls this once, before the first trap.
-    unsafe { SYSTEM.init([tampers, undefined, returns, survivor]) }
+    // SAFETY: the reset code calls this once, before the first trap, and
+    // the tables are the ones generated for this image.
+    unsafe { SYSTEM.init(&TASKS, &REGIONS, ENTRIES) }
 }
 
 #[unsafe(no_mangle)]
@@ -67,8 +67,15 @@ extern "C" fn undefined() -> ! {
     survived()
 }
 
-/// Returns from its entry function.
-extern "C" fn returns() {}
+/// Returns from its entry function, which a task must not do: the kernel
+/// must stop it.
+#[unsafe(naked)]
+extern "C" fn returns() -> ! {
+    #[cfg(target_arch = "arm")]
+    naked_asm!("bx lr");
+    #[cfg(target_arch = "riscv32")]
+    naked_asm!("ret");
+}
 
 /// Does nothing wrong: sleeps twice and stops.
 extern "C" fn survivor() -> ! {
