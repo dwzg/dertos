@@ -550,7 +550,7 @@ def kernel.syscall
   else ok (kernel.Event.Fault tid)
 
 /-- [dertos_core::task::TaskState]
-    Source: 'crates/dertos-core/src/task.rs', lines 5:0-12:1
+    Source: 'crates/dertos-core/src/task.rs', lines 6:0-13:1
     Visibility: public -/
 @[discriminant isize]
 inductive task.TaskState where
@@ -559,7 +559,7 @@ inductive task.TaskState where
 | Faulted : task.TaskState
 
 /-- [dertos_core::task::Task]
-    Source: 'crates/dertos-core/src/task.rs', lines 16:0-22:1
+    Source: 'crates/dertos-core/src/task.rs', lines 17:0-23:1
     Visibility: public -/
 structure task.Task where
   priority : Std.U8
@@ -714,7 +714,7 @@ def sched.pick_next (tasks : Slice task.Task) : Result (Option Std.Usize) := do
   sched.pick_next_loop tasks none 0#usize
 
 /-- [dertos_core::kernel::set_state]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 89:0-96:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 134:0-141:1 -/
 def kernel.set_state
   (tasks : Slice task.Task) (tid : Std.Usize) (state : task.TaskState) :
   Result (Slice task.Task)
@@ -750,46 +750,174 @@ def kernel.step
   let o1 ← timer.next_deadline tasks2
   ok ({ run := o, wake_at := o1 }, tasks2)
 
+/-- [dertos_core::kernel::settled]: loop body 0:
+    Source: 'crates/dertos-core/src/kernel.rs', lines 88:4-100:5 -/
+@[rust_loop_body]
+def kernel.settled_loop.body
+  (tasks : Slice task.Task) (last : Std.U64) (ok1 : Bool) (i : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  let i1 := Slice.len tasks
+  if i < i1
+  then
+    let t ← Slice.index_usize tasks i
+    let ok2 ←
+      match t.state with
+      | task.TaskState.Runnable => ok ok1
+      | task.TaskState.Sleeping wake_at =>
+        if wake_at < last
+        then ok false
+        else ok ok1
+      | task.TaskState.Faulted => ok ok1
+    let i2 ← i + 1#usize
+    ok (cont (ok2, i2))
+  else ok (done ok1)
+
+/-- [dertos_core::kernel::settled]: loop 0:
+    Source: 'crates/dertos-core/src/kernel.rs', lines 88:4-100:5 -/
+@[rust_loop]
+def kernel.settled_loop
+  (tasks : Slice task.Task) (last : Std.U64) (ok1 : Bool) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (ok2, i1) => kernel.settled_loop.body tasks last ok2 i1)
+    (ok1, i)
+
+/-- [dertos_core::kernel::settled]:
+    Source: 'crates/dertos-core/src/kernel.rs', lines 85:0-102:1 -/
+@[reducible]
+def kernel.settled
+  (tasks : Slice task.Task) (last : Std.U64) : Result Bool := do
+  kernel.settled_loop tasks last true 0#usize
+
+/-- [dertos_core::kernel::consistent]:
+    Source: 'crates/dertos-core/src/kernel.rs', lines 115:0-127:1
+    Visibility: public -/
+def kernel.consistent
+  (tasks : Slice task.Task) (current : Option Std.Usize) (last : Std.U64) :
+  Result Bool
+  := do
+  let settled ← kernel.settled tasks last
+  let o ← sched.pick_next tasks
+  match o with
+  | none => match current with
+            | none => ok settled
+            | some _ => ok false
+  | some next =>
+    match current with
+    | none => ok false
+    | some tid => if settled
+                  then ok (tid = next)
+                  else ok false
+
 /-- [dertos_core::task::{impl core::clone::Clone for dertos_core::task::TaskState}::clone]:
-    Source: 'crates/dertos-core/src/task.rs', lines 4:9-4:14
+    Source: 'crates/dertos-core/src/task.rs', lines 5:9-5:14
     Visibility: public -/
 def task.TaskState.Insts.CoreCloneClone.clone
   (self : task.TaskState) : Result task.TaskState := do
   ok self
 
 /-- Trait implementation: [dertos_core::task::{impl core::clone::Clone for dertos_core::task::TaskState}]
-    Source: 'crates/dertos-core/src/task.rs', lines 4:9-4:14 -/
+    Source: 'crates/dertos-core/src/task.rs', lines 5:9-5:14 -/
 @[reducible]
 def task.TaskState.Insts.CoreCloneClone : core.clone.Clone task.TaskState := {
   clone := task.TaskState.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [dertos_core::task::{impl core::marker::Copy for dertos_core::task::TaskState}]
-    Source: 'crates/dertos-core/src/task.rs', lines 4:16-4:20 -/
+    Source: 'crates/dertos-core/src/task.rs', lines 5:16-5:20 -/
 @[reducible]
 def task.TaskState.Insts.CoreMarkerCopy : core.marker.Copy task.TaskState := {
   cloneInst := task.TaskState.Insts.CoreCloneClone
 }
 
 /-- [dertos_core::task::{impl core::clone::Clone for dertos_core::task::Task}::clone]:
-    Source: 'crates/dertos-core/src/task.rs', lines 15:9-15:14
+    Source: 'crates/dertos-core/src/task.rs', lines 16:9-16:14
     Visibility: public -/
 def task.Task.Insts.CoreCloneClone.clone
   (self : task.Task) : Result task.Task := do
   ok self
 
 /-- Trait implementation: [dertos_core::task::{impl core::clone::Clone for dertos_core::task::Task}]
-    Source: 'crates/dertos-core/src/task.rs', lines 15:9-15:14 -/
+    Source: 'crates/dertos-core/src/task.rs', lines 16:9-16:14 -/
 @[reducible]
 def task.Task.Insts.CoreCloneClone : core.clone.Clone task.Task := {
   clone := task.Task.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [dertos_core::task::{impl core::marker::Copy for dertos_core::task::Task}]
-    Source: 'crates/dertos-core/src/task.rs', lines 15:16-15:20 -/
+    Source: 'crates/dertos-core/src/task.rs', lines 16:16-16:20 -/
 @[reducible]
 def task.Task.Insts.CoreMarkerCopy : core.marker.Copy task.Task := {
   cloneInst := task.Task.Insts.CoreCloneClone
 }
+
+/-- [dertos_core::task::Stored]
+    Source: 'crates/dertos-core/src/task.rs', lines 29:0-34:1
+    Visibility: public -/
+structure task.Stored where
+  kind : Std.U8
+  time : Std.U64
+
+/-- [dertos_core::task::{impl core::clone::Clone for dertos_core::task::Stored}::clone]:
+    Source: 'crates/dertos-core/src/task.rs', lines 28:9-28:14
+    Visibility: public -/
+def task.Stored.Insts.CoreCloneClone.clone
+  (self : task.Stored) : Result task.Stored := do
+  ok self
+
+/-- Trait implementation: [dertos_core::task::{impl core::clone::Clone for dertos_core::task::Stored}]
+    Source: 'crates/dertos-core/src/task.rs', lines 28:9-28:14 -/
+@[reducible]
+def task.Stored.Insts.CoreCloneClone : core.clone.Clone task.Stored := {
+  clone := task.Stored.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [dertos_core::task::{impl core::marker::Copy for dertos_core::task::Stored}]
+    Source: 'crates/dertos-core/src/task.rs', lines 28:16-28:20 -/
+@[reducible]
+def task.Stored.Insts.CoreMarkerCopy : core.marker.Copy task.Stored := {
+  cloneInst := task.Stored.Insts.CoreCloneClone
+}
+
+/-- [dertos_core::task::RUNNABLE]
+    Source: 'crates/dertos-core/src/task.rs', lines 38:0-38:26 -/
+@[global_simps, irreducible] def task.RUNNABLE : Std.U8 := 15#u8
+
+/-- [dertos_core::task::SLEEPING]
+    Source: 'crates/dertos-core/src/task.rs', lines 39:0-39:26 -/
+@[global_simps, irreducible] def task.SLEEPING : Std.U8 := 51#u8
+
+/-- [dertos_core::task::FAULTED]
+    Source: 'crates/dertos-core/src/task.rs', lines 40:0-40:25 -/
+@[global_simps, irreducible] def task.FAULTED : Std.U8 := 85#u8
+
+/-- [dertos_core::task::store]:
+    Source: 'crates/dertos-core/src/task.rs', lines 47:0-62:1
+    Visibility: public -/
+def task.store (state : task.TaskState) : Result task.Stored := do
+  match state with
+  | task.TaskState.Runnable => ok { kind := task.RUNNABLE, time := 0#u64 }
+  | task.TaskState.Sleeping wake_at =>
+    ok { kind := task.SLEEPING, time := wake_at }
+  | task.TaskState.Faulted => ok { kind := task.FAULTED, time := 0#u64 }
+
+/-- [dertos_core::task::restore]:
+    Source: 'crates/dertos-core/src/task.rs', lines 70:0-84:1
+    Visibility: public -/
+def task.restore (stored : task.Stored) : Result (Option task.TaskState) := do
+  if stored.kind = task.SLEEPING
+  then ok (some (task.TaskState.Sleeping stored.time))
+  else
+    if stored.time = 0#u64
+    then
+      if stored.kind = task.RUNNABLE
+      then ok (some task.TaskState.Runnable)
+      else
+        if stored.kind = task.FAULTED
+        then ok (some task.TaskState.Faulted)
+        else ok none
+    else ok none
 
 end dertos_core

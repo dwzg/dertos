@@ -9,7 +9,7 @@
 use dertos_core::kernel::{self, Event};
 use dertos_core::task::{Task, TaskState};
 
-use crate::{IDLE, compare, same_event, syscall};
+use crate::{IDLE, agree_on_restored, agree_on_stored, compare, same_event, syscall};
 
 /// The largest table that is enumerated.
 pub const MAX_TASKS: usize = 3;
@@ -72,6 +72,23 @@ pub fn check() -> Result<u32, &'static str> {
         }
     }
 
+    // What is kept of a state between two entries: every state, and every
+    // content that the byte for its kind can have.
+    for variant in 0..VARIANTS {
+        if !agree_on_stored(task(variant).state) {
+            return Err("store");
+        }
+        cases += 1;
+    }
+    for kind in 0..=u8::MAX {
+        for time in TIMES {
+            if !agree_on_restored(kind, time) {
+                return Err("restore");
+            }
+            cases += 1;
+        }
+    }
+
     for len in 0..=MAX_TASKS {
         // Each table of this length is a number with one digit per task.
         for table in 0..VARIANTS.pow(len as u32) {
@@ -97,16 +114,18 @@ mod tests {
     use super::*;
 
     // TESTS: REQ-KRN-002
+    // TESTS: REQ-KRN-003
     // TESTS: REQ-SYS-001
     #[test]
     fn core_agrees_with_model_on_every_enumerated_case() {
         assert_eq!(check(), Ok(CASES));
     }
 
-    /// What `check` returns, worked out by hand: 45 system calls, and for
-    /// each of 1 + 15 + 225 + 3375 tables, 3 times and 21 events. The
-    /// `selftest` scenario prints the same number on every target.
-    const CASES: u32 = 45 + 3616 * 3 * 21;
+    /// What `check` returns, worked out by hand: 45 system calls, 15 states
+    /// and 256 times 3 contents of what is kept of one, and for each of
+    /// 1 + 15 + 225 + 3375 tables, 3 times and 21 events. The `selftest`
+    /// scenario prints the same number on every target.
+    const CASES: u32 = 45 + 15 + 256 * 3 + 3616 * 3 * 21;
 
     #[test]
     fn every_kind_of_task_is_enumerated() {

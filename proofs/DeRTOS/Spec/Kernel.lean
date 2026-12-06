@@ -49,4 +49,19 @@ structure Contained (tasks tasks' : List Task) (run : Option Nat) : Prop where
     tasks[i]? = some t → t.state = .Faulted → tasks'[i]? = some t
   run : ∀ (i : Nat), run = some i → ∃ t, tasks'[i]? = some t ∧ Runnable t
 
+/-- The form in which the kernel keeps a task state between two entries: a
+code for the kind of state, and the time until which the task sleeps. The
+three codes differ from each other in four bits. -/
+def stored : TaskState → Stored
+  | .Runnable => { kind := 15#u8, time := 0#u64 }
+  | .Sleeping wakeAt => { kind := 51#u8, time := wakeAt }
+  | .Faulted => { kind := 85#u8, time := 0#u64 }
+
+/-- A state in which a kernel entry at time `last` can have left the kernel:
+no task sleeps until a time before `last`, and `current` is the scheduler's
+answer for the task table. -/
+structure Consistent (tasks : List Task) (current : Option Nat) (last : Nat) : Prop where
+  settled : ∀ t ∈ tasks, ∀ w, wakeTime t = some w → last ≤ w
+  current : PickNext tasks current
+
 end DeRTOS.Spec

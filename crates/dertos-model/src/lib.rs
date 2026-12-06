@@ -27,7 +27,7 @@ pub mod config;
 pub mod exhaustive;
 
 use dertos_core::kernel::{self, Decision, Event, SYS_SLEEP_UNTIL};
-use dertos_core::task::{Task, TaskState};
+use dertos_core::task::{self, Stored, Task, TaskState};
 use dertos_core::{sched, timer};
 
 /// The time at which `task` wants to be woken, if it sleeps.
@@ -95,6 +95,39 @@ pub fn step(tasks: &mut [Task], event: Event, now: u64) -> Decision {
     }
 }
 
+/// Whether a kernel entry at time `last` can have left this state: `current`
+/// is the task that the scheduler selects, and no task sleeps until a time
+/// before `last`.
+pub fn consistent(tasks: &[Task], current: Option<usize>, last: u64) -> bool {
+    let settled = |wake_at| wake_at >= last;
+    current == pick_next(tasks) && tasks.iter().filter_map(wake_time).all(settled)
+}
+
+/// The two numbers as which the kernel keeps a state between two entries.
+pub fn stored(state: TaskState) -> (u8, u64) {
+    match state {
+        TaskState::Runnable => (0x0F, 0),
+        TaskState::Sleeping(wake_at) => (0x33, wake_at),
+        TaskState::Faulted => (0x55, 0),
+    }
+}
+
+/// Whether the core keeps `state` as the model says, and gets it back.
+pub fn agree_on_stored(state: TaskState) -> bool {
+    let kept = task::store(state);
+    let same = |restored: TaskState| stored(restored) == stored(state);
+    (kept.kind, kept.time) == stored(state) && task::restore(kept).is_some_and(same)
+}
+
+/// Whether the core takes these two numbers for a state exactly if they are
+/// what some state is kept as.
+pub fn agree_on_restored(kind: u8, time: u64) -> bool {
+    match task::restore(Stored { kind, time }) {
+        Some(state) => stored(state) == (kind, time),
+        None => ![0x0F, 0x33, 0x55].contains(&kind) || (kind != 0x33 && time != 0),
+    }
+}
+
 /// Whether two task tables are equal. (The core's types do not implement
 /// comparison: nothing in the kernel needs it.)
 pub fn same_tasks(left: &[Task], right: &[Task]) -> bool {
@@ -148,6 +181,9 @@ pub fn compare(tasks: &[Task], event: impl Fn() -> Event, now: u64) -> Result<()
     if !agree_on_step(tasks, event, now) {
         return Err("step");
     }
+    if !agree_on_consistent(tasks, now) {
+        return Err("consistent");
+    }
     Ok(())
 }
 
@@ -171,8 +207,18 @@ fn agree_on_step(tasks: &[Task], event: impl Fn() -> Event, now: u64) -> bool {
     on_two_copies(tasks, |core_tasks, model_tasks| {
         let decided = kernel::step(core_tasks, event(), now);
         let expected = step(model_tasks, event(), now);
-        decided.run == expected.run && decided.wake_at == expected.wake_at
+        // The core must also accept the state that it has just left.
+        decided.run == expected.run
+            && decided.wake_at == expected.wake_at
+            && kernel::consistent(core_tasks, decided.run, now)
     })
+}
+
+/// For every task that could be the one that runs, and for none.
+fn agree_on_consistent(tasks: &[Task], last: u64) -> bool {
+    let agree =
+        |current| kernel::consistent(tasks, current, last) == consistent(tasks, current, last);
+    agree(None) && (0..=tasks.len()).all(|tid| agree(Some(tid)))
 }
 
 /// Gives `run` two copies of `tasks`, one for the core and one for the
@@ -268,6 +314,29 @@ mod proofs {
         for len in 0..=table.len() {
             assert!(agree_on_step(&table[..len], event, now));
         }
+    }
+
+    // MODEL-CHECKS: REQ-KRN-003
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn consistent_agrees_with_model() {
+        let (table, current, last) = (any_table(), kani::any(), kani::any());
+        for len in 0..=table.len() {
+            let tasks = &table[..len];
+            assert!(kernel::consistent(tasks, current, last) == consistent(tasks, current, last));
+        }
+    }
+
+    // MODEL-CHECKS: REQ-KRN-003
+    #[kani::proof]
+    fn a_state_is_kept_as_the_model_says_and_nothing_else_is_taken_for_one() {
+        let state = match kani::any::<u8>() {
+            0 => TaskState::Runnable,
+            1 => TaskState::Faulted,
+            _ => TaskState::Sleeping(kani::any()),
+        };
+        assert!(agree_on_stored(state));
+        assert!(agree_on_restored(kani::any(), kani::any()));
     }
 
     // MODEL-CHECKS: REQ-SYS-001

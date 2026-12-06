@@ -14,7 +14,9 @@ others, and the checks are themselves tested with planted faults. Phase 2
 (isolation) is under way: a system is generated from a description of its
 tasks, the check that the result keeps tasks apart is proven and runs
 again at boot, and memory protection enforces it on all three
-architectures: a task that reaches outside its own memory is stopped.
+architectures: a task that reaches outside its own memory is stopped. At
+every entry the kernel checks that its own state is one the proofs say is
+possible, and halts if a hardware fault has changed it.
 
 ## TL;DR
 

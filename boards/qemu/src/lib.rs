@@ -199,6 +199,7 @@ impl Board for Qemu {
             Halt::NothingToRun => writeln!(Console, "done after {} kernel entries", self.entries),
             Halt::KernelFault => writeln!(Console, "kernel fault"),
             Halt::BadConfig => writeln!(Console, "bad configuration"),
+            Halt::StateCorrupt => writeln!(Console, "kernel state corrupt"),
         };
         exit(reason == Halt::NothingToRun)
     }

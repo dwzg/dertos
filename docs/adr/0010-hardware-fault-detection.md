@@ -1,7 +1,8 @@
 # ADR 0010: Detecting faults of the hardware
 
-Date: 2026-12-06. Status: accepted. The first mechanism arrives in Phase 2,
-the others in Phase 5.
+Date: 2026-12-06. Status: accepted. The first mechanism, the check of the
+kernel's state at every entry, is in place (REQ-KRN-003); the others arrive
+in Phase 5.
 
 ## TL;DR
 
@@ -52,6 +53,22 @@ or the clock on purpose.
 - Kernel state is stored so that it can be checked: any bit pattern must be
   safe to examine. A value that Rust could not represent is recognised as
   raw data before it is used as a task state.
+- What the check of Phase 2 covers (REQ-KRN-003). The state of each task
+  is kept as a code and a time; the three codes differ in four bits, so up
+  to three changed bits in a code are always noticed. The task that runs
+  must be the one that the scheduler selects from the table, so any change
+  to it is noticed, and so is a change of state that alters the choice. No
+  task may sleep until a time before the last entry. The proofs show that
+  every entry leaves such a state and that the check accepts exactly such
+  states, so it raises no false alarm.
+- What it does not cover: a wake-up time that changes to another time that
+  is not in the past, a code that changes in four or more bits into
+  another code without altering the scheduler's choice, and the saved
+  registers of a task. These need a second copy to compare with, which is
+  Phase 5.
+- The check is tested by changing the kernel's state in tests on the
+  development machine, bit by bit. Changing the emulated memory of a
+  running system comes with the fault injection of Phase 5.
 - The check costs a few instructions on every kernel entry, on purpose.
 - A single processor core cannot fully check itself. Faults inside the
   core are covered only in part, by the watchdog and by flow monitoring;

@@ -1,5 +1,6 @@
 import DeRTOS.Proofs.Config
 import DeRTOS.Proofs.Kernel
+import DeRTOS.Proofs.Lists
 import DeRTOS.Proofs.Sched
 import DeRTOS.Proofs.Timer
 

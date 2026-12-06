@@ -115,6 +115,20 @@ that is not runnable, or a task outside the table, changes no task."""
 verification = ["proof", "test"]
 
 [[requirement]]
+id = "REQ-KRN-003"
+title = "The kernel halts if its state is not one that it can have left"
+text = """
+Every kernel entry leaves a state in which the task that runs is the one \
+that the scheduler selects, and no task sleeps until a time before that \
+entry. The state of each task is kept as a code and a time; the codes \
+differ from each other in four bits. At the next entry, before the state is \
+used, the kernel checks all of this: if what is kept is the form of no \
+state, or the state is not one that an entry can have left, the system \
+halts. Such a state cannot come from the kernel's own code; it comes from a \
+fault of the hardware or an attack on it."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
 id = "REQ-SYS-001"
 title = "System calls are decoded exactly; unknown calls are faults"
 text = """

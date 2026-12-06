@@ -6,6 +6,11 @@
 //! out the decision: program the timer and hand back the registers of the
 //! task to resume. It makes no decisions of its own.
 //!
+//! Before it uses its own state, it checks that the state is one that the
+//! core can have left (ADR 0010). The state is therefore kept as plain
+//! numbers, so that whatever a hardware fault has made of it can be
+//! examined.
+//!
 //! The architecture crates turn hardware traps into [`Trap`] values and
 //! save and restore registers; a board supplies the clock through
 //! [`Board`].
@@ -17,7 +22,8 @@ use core::ops::Range;
 pub use dertos_core::config;
 
 use dertos_core::config::{Owner, Region, TaskConfig, stack_holds, validate};
-use dertos_core::kernel::{Event, step, syscall};
+use dertos_core::kernel::{Event, consistent, step, syscall};
+use dertos_core::task::{Stored, restore, store};
 pub use dertos_core::task::{Task, TaskState};
 
 /// Why the processor entered the kernel.
@@ -48,7 +54,13 @@ pub enum Halt {
     /// The configuration does not keep tasks apart, or gives a task a stack
     /// it cannot start on. No task has run.
     BadConfig,
+    /// The kernel's state is not one that the kernel can have left: its
+    /// memory has changed by a fault of the hardware, or by an attack on it.
+    StateCorrupt,
 }
+
+/// What `current` holds while no task runs. No task has this index.
+const IDLE: usize = usize::MAX;
 
 /// What a board provides to the kernel.
 pub trait Board {
@@ -68,16 +80,20 @@ pub trait Board {
     fn halt(&mut self, reason: Halt) -> !;
 }
 
-/// The kernel: the configuration, the task table, the saved registers of
-/// each task (a `C`, which the architecture defines), and the board it runs
-/// on.
+/// The kernel: the configuration, the state of each task, the saved
+/// registers of each task (a `C`, which the architecture defines), and the
+/// board it runs on.
 pub struct Kernel<'a, B: Board, C: Copy, const N: usize> {
     board: B,
     config: &'a [TaskConfig; N],
     regions: &'a [Region],
-    tasks: [Task; N],
+    /// The state of each task, in the form that can be examined.
+    states: [Stored; N],
     contexts: [C; N],
-    current: Option<usize>,
+    /// The task that runs, or [`IDLE`].
+    current: usize,
+    /// When the kernel was last entered.
+    last: u64,
 }
 
 impl<'a, B: Board, C: Copy, const N: usize> Kernel<'a, B, C, N> {
@@ -110,13 +126,36 @@ impl<'a, B: Board, C: Copy, const N: usize> Kernel<'a, B, C, N> {
             board,
             config,
             regions,
-            tasks: config.map(|task| Task {
-                priority: task.priority,
-                state: TaskState::Runnable,
-            }),
+            // Every task is due at time zero and none runs: a state that
+            // the check at the first entry accepts, and that the first
+            // entry turns into every task being runnable.
+            states: [store(TaskState::Sleeping(0)); N],
             contexts,
-            current: None,
+            current: IDLE,
+            last: 0,
         }
+    }
+
+    /// The task table that the kernel left at its last entry, and the task
+    /// that has run since. Halts if what is stored is not what the kernel
+    /// can have left.
+    // IMPLEMENTS: REQ-KRN-003
+    fn resume(&mut self) -> ([Task; N], Option<usize>) {
+        let mut tasks = self.config.map(|task| Task {
+            priority: task.priority,
+            state: TaskState::Faulted,
+        });
+        for (task, stored) in tasks.iter_mut().zip(&self.states) {
+            match restore(*stored) {
+                Some(state) => task.state = state,
+                None => self.board.halt(Halt::StateCorrupt),
+            }
+        }
+        let current = (self.current != IDLE).then_some(self.current);
+        if !consistent(&tasks, current, self.last) {
+            self.board.halt(Halt::StateCorrupt);
+        }
+        (tasks, current)
     }
 
     /// Handles one trap.
@@ -134,6 +173,7 @@ impl<'a, B: Board, C: Copy, const N: usize> Kernel<'a, B, C, N> {
     // IMPLEMENTS: REQ-PORT-001
     // IMPLEMENTS: REQ-CTX-001
     // IMPLEMENTS: REQ-CTX-002
+    // IMPLEMENTS: REQ-KRN-003
     pub fn enter(
         &mut self,
         trap: Trap,
@@ -142,10 +182,11 @@ impl<'a, B: Board, C: Copy, const N: usize> Kernel<'a, B, C, N> {
         syscall_of: impl FnOnce(&C) -> (u32, u64),
     ) -> Option<usize> {
         let now = self.board.now();
-        if let Some(saved) = self.current.and_then(|tid| self.contexts.get_mut(tid)) {
+        let (mut tasks, current) = self.resume();
+        if let Some(saved) = current.and_then(|tid| self.contexts.get_mut(tid)) {
             *saved = *context;
         }
-        let event = match (self.current, trap) {
+        let event = match (current, trap) {
             (Some(tid), _)
                 if !stack_holds(self.config, self.regions, tid, stack.start, stack.end) =>
             {
@@ -160,16 +201,18 @@ impl<'a, B: Board, C: Copy, const N: usize> Kernel<'a, B, C, N> {
             (_, Trap::Timer) | (None, Trap::Syscall) => Event::Timer,
         };
 
-        let decision = step(&mut self.tasks, event, now);
+        let decision = step(&mut tasks, event, now);
+        self.states = tasks.map(|task| store(task.state));
+        self.last = now;
+        self.current = decision.run.unwrap_or(IDLE);
 
         if decision.run.is_none() && decision.wake_at.is_none() {
             self.board.halt(Halt::NothingToRun);
         }
         self.board.set_alarm(decision.wake_at);
-        if decision.run != self.current {
+        if decision.run != current {
             self.board.switched(now, decision.run);
         }
-        self.current = decision.run;
         let next = decision.run.and_then(|tid| self.contexts.get(tid))?;
         *context = *next;
         decision.run
@@ -187,6 +230,8 @@ mod tests {
     use super::*;
     use dertos_core::config::Access;
     use dertos_core::kernel::SYS_SLEEP_UNTIL;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::string::String;
     use std::vec::Vec;
 
     /// A board with a hand-set clock that records what the kernel asks of it.
@@ -472,5 +517,89 @@ mod tests {
         assert_eq!(bases(0), [0x200]);
         assert_eq!(bases(1), [0x100, 0x300]);
         assert_eq!(bases(2), []);
+    }
+
+    /// Task 0 sleeps until 50 and task 1 runs, or sleeps until 60 if `idle`:
+    /// the state that the kernel left at time 10. Then `damage` is done to
+    /// it, and the timer fires at time 20. Returns whether the kernel halted
+    /// because of what it found; if not, it must carry on as if nothing had
+    /// been done.
+    fn notices(idle: bool, damage: impl FnOnce(&mut TestKernel)) -> bool {
+        let mut board = TestBoard::default();
+        let mut kernel = boot(&mut board);
+        enter(&mut kernel, Trap::Timer, at(0));
+        kernel.board.now = 10;
+        sleep(&mut kernel, 0x1F0, 50);
+        if idle {
+            sleep(&mut kernel, 0x2F0, 60);
+        }
+        damage(&mut kernel);
+        kernel.board.now = 20;
+        let entry = AssertUnwindSafe(|| enter(&mut kernel, Trap::Timer, at(0x2F0)));
+        match catch_unwind(entry) {
+            Ok(resumes) => {
+                assert_eq!(resumes, (!idle).then_some(0x2F0));
+                false
+            }
+            Err(halt) => {
+                assert_eq!(
+                    halt.downcast_ref::<String>().map(String::as_str),
+                    Some("halt: StateCorrupt")
+                );
+                true
+            }
+        }
+    }
+
+    // TESTS: REQ-KRN-003
+    #[test]
+    fn a_state_that_the_kernel_left_is_accepted() {
+        assert!(!notices(false, |_| ()));
+        assert!(!notices(true, |_| ()));
+    }
+
+    // TESTS: REQ-KRN-003
+    #[test]
+    fn a_changed_bit_in_the_kind_of_a_state_halts_the_system() {
+        for tid in 0..TASKS.len() {
+            for bit in 0..u8::BITS {
+                assert!(notices(false, |kernel| kernel.states[tid].kind ^= 1 << bit));
+                assert!(notices(true, |kernel| kernel.states[tid].kind ^= 1 << bit));
+            }
+        }
+    }
+
+    // TESTS: REQ-KRN-003
+    #[test]
+    fn a_changed_bit_in_the_running_task_halts_the_system() {
+        for bit in 0..usize::BITS {
+            assert!(notices(false, |kernel| kernel.current ^= 1 << bit));
+            assert!(notices(true, |kernel| kernel.current ^= 1 << bit));
+        }
+    }
+
+    // TESTS: REQ-KRN-003
+    #[test]
+    fn a_state_that_the_scheduler_would_not_have_left_halts_the_system() {
+        // The task that runs has faulted, or sleeps; the more urgent task
+        // that sleeps is runnable; a task runs while none is runnable.
+        assert!(notices(false, |kernel| kernel.states[1] = store(TaskState::Faulted)));
+        assert!(notices(false, |kernel| kernel.states[1] =
+            store(TaskState::Sleeping(70))));
+        assert!(notices(false, |kernel| kernel.states[0] =
+            store(TaskState::Runnable)));
+        assert!(notices(true, |kernel| kernel.current = 1));
+        assert!(notices(true, |kernel| kernel.states[1] = store(TaskState::Runnable)));
+    }
+
+    // TESTS: REQ-KRN-003
+    #[test]
+    fn a_time_that_the_kernel_would_not_have_left_halts_the_system() {
+        // A task sleeps until a time that had passed at the last entry.
+        assert!(notices(false, |kernel| kernel.states[0].time = 9));
+        assert!(notices(false, |kernel| kernel.last = 51));
+        assert!(!notices(false, |kernel| kernel.last = 50));
+        // A task that does not sleep has a time.
+        assert!(notices(false, |kernel| kernel.states[1].time = 1));
     }
 }

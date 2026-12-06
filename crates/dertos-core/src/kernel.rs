@@ -81,6 +81,51 @@ pub fn step(tasks: &mut [Task], event: Event, now: u64) -> Decision {
     }
 }
 
+/// Whether no task sleeps until a time before `last`.
+fn settled(tasks: &[Task], last: u64) -> bool {
+    let mut ok = true;
+    let mut i: usize = 0;
+    while i < tasks.len() {
+        let state = tasks[i].state;
+        match state {
+            TaskState::Runnable => {}
+            TaskState::Sleeping(wake_at) => {
+                if wake_at < last {
+                    ok = false;
+                }
+            }
+            TaskState::Faulted => {}
+        }
+        i += 1;
+    }
+    ok
+}
+
+/// Whether the kernel can have left its state like this: `current` is the
+/// task that the scheduler selects from `tasks`, and no task sleeps until a
+/// time before `last`, the time of the last entry.
+///
+/// [`step`] leaves the state so, every time. The shell checks it at the next
+/// entry: a state that is not so has been changed by something else, such
+/// as a fault of the hardware.
+///
+/// Proven in `proofs/DeRTOS/Proofs/Kernel.lean`.
+// IMPLEMENTS: REQ-KRN-003
+// IMPLEMENTS: REQ-KRN-001
+pub fn consistent(tasks: &[Task], current: Option<usize>, last: u64) -> bool {
+    let settled = settled(tasks, last);
+    match pick_next(tasks) {
+        Some(next) => match current {
+            Some(tid) => settled && tid == next,
+            None => false,
+        },
+        None => match current {
+            Some(_) => false,
+            None => settled,
+        },
+    }
+}
+
 /// Changes the state of task `tid` at its own request.
 ///
 /// Only a runnable task can make a request, so a request in the name of a
@@ -221,5 +266,49 @@ mod tests {
         let just_outside = tasks.len();
         let decision = step(&mut tasks, Event::Fault { tid: just_outside }, 0);
         assert_eq!(decision.run, Some(0));
+    }
+
+    // TESTS: REQ-KRN-003
+    #[test]
+    fn a_step_leaves_a_consistent_state() {
+        let mut tasks = table();
+        assert!(!consistent(&tasks, None, 0));
+        let first = step(&mut tasks, Event::Timer, 5);
+        assert!(consistent(&tasks, first.run, 5));
+        let second = step(&mut tasks, syscall(0, SYS_SLEEP_UNTIL, 9), 6);
+        assert!(consistent(&tasks, second.run, 6));
+        let third = step(&mut tasks, Event::Fault { tid: 1 }, 7);
+        assert!(consistent(&tasks, third.run, 7));
+        assert!(third.run.is_none());
+    }
+
+    // TESTS: REQ-KRN-003
+    #[test]
+    fn a_state_that_no_step_leaves_is_not_consistent() {
+        let sleeping = |wake_at| Task {
+            priority: 0,
+            state: TaskState::Sleeping(wake_at),
+        };
+        let runnable = Task {
+            priority: 1,
+            state: TaskState::Runnable,
+        };
+        // Task 1 runs while task 0 sleeps until 9, last seen at time 6.
+        let tasks = [sleeping(9), runnable];
+        assert!(consistent(&tasks, Some(1), 6));
+        assert!(consistent(&tasks, Some(1), 9));
+        // Another task runs, or none, or one that does not exist.
+        assert!(!consistent(&tasks, Some(0), 6));
+        assert!(!consistent(&tasks, None, 6));
+        assert!(!consistent(&tasks, Some(2), 6));
+        // A task sleeps until a time that had passed at the last entry.
+        assert!(!consistent(&tasks, Some(1), 10));
+        assert!(!consistent(&[sleeping(5), runnable], Some(1), 6));
+        // Nothing runs although a task could.
+        assert!(consistent(&[sleeping(9), sleeping(7)], None, 6));
+        assert!(!consistent(&[sleeping(9), sleeping(5)], None, 6));
+        assert!(!consistent(&[sleeping(9), sleeping(7)], Some(0), 6));
+        assert!(consistent(&[], None, 6));
+        assert!(!consistent(&[], Some(0), 6));
     }
 }
