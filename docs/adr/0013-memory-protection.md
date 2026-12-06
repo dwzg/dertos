@@ -44,8 +44,9 @@ protection units.
    writable and executable (REQ-MPU-002).
 5. **Code is one shared region.** All tasks and the kernel are linked into
    one image, so the generator gives every task a region over the whole
-   flash that it can read and execute, and not write. Separate code for
-   each task needs separate linking and is left for later.
+   flash that it can read and execute, and not write. *Replaced by
+   ADR 0014: each task is linked on its own and can reach only its own
+   code.*
 6. **Everything else is off.** The reset code switches off every region of
    the protection unit, so user mode can reach no memory until the kernel
    loads the first task's regions, whatever the registers held before.
@@ -66,26 +67,23 @@ protection units.
 - On Cortex-M a stack overflow or a stray stack pointer is caught by the
   processor when it saves registers; on RISC-V, where the processor saves
   nothing, by the kernel's own check. Both exist on both.
-- Every task can read all of the flash: the code and constants of the
-  kernel and of every other task. Nothing secret may be placed there. It
-  cannot write the flash, and kernel code that it runs itself runs
-  unprivileged, with the task's own memory only. Decided for the start of
-  Phase 3: each task is a crate of its own, linked separately into a flash
-  region of its own. For Phase 6, with key storage: a region for secrets
-  that no task's code region covers.
+- At first every task could read all of the flash: the code and constants
+  of the kernel and of every other task. Since ADR 0014 each task is a
+  program of its own, linked into a flash region of its own, and reaches
+  no other flash. For Phase 6, with key storage: a region for secrets that
+  no task's code region covers.
 - Memory protection stays the mechanism that isolation rests on. It holds
   whatever the code of a task is: a compiler fault, unsafe code, or memory
-  that a hardware fault has changed. Decided as a second barrier, from the
-  start of Phase 3: task crates forbid `unsafe`, a check of `cargo xtask`
-  fails the build if one does not, and exceptions (register access for a
-  device, the system call stub, test tasks) are listed by name with a
-  reason. The safety argument does not lean on this rule: it is a property
-  of the source that the kernel cannot verify.
+  that a hardware fault has changed. As a second barrier, tasks contain no
+  unsafe code, and a check enforces it (ADR 0014). The safety argument
+  does not lean on this rule: it is a property of the source that the
+  kernel cannot verify.
 - A task has no access to any peripheral. Drivers get device regions with
   Phase 3.
 - Loading costs a handful of register writes per kernel entry. With no
   periodic tick, entries are rare.
-- A task has at most four regions. More need a second configuration
+- A task has at most four regions, and uses up to three: stack, code and
+  data. More than four need a second configuration
   register on RISC-V and more slots on Cortex-M; the limit is one constant
   per architecture.
 - Regions of one task may overlap in a valid configuration. ARMv8-M faults

@@ -18,8 +18,8 @@ Different checks for different parts: mathematics for the thinking part, trying 
 | Test | Everything that builds on the development machine | `cargo test`, including random inputs and event sequences against the reference model | `cargo xtask test` |
 | Test on target | The whole kernel with its shell; the compiled core against its reference model | The scenarios in `boards/qemu` (`schedule`, `faults`, `isolation`, `selftest`), on QEMU machines for the three architectures; one expected output for all | `cargo xtask qemu` |
 | Traceability | Requirements to code and evidence, hazards and threats to requirements | `cargo xtask trace` | same |
-| Project checks | Dependencies, API documentation, image size, repeatable builds, tool versions, test coverage, what the core uses of the standard library | cargo-deny, rustdoc, cargo-llvm-cov and `xtask` itself | `cargo xtask deny`, `rustdoc`, `size`, `reproducible`, `tools`, `coverage`, `core-surface` |
-| Seeded faults | The checks themselves | Lean with a planted `sorry` and a planted axiom; the scenarios with planted faults in assembly, timer and memory protection code; cargo-mutants on the Rust code | `cargo xtask deep` |
+| Project checks | Dependencies, API documentation, image size, repeatable builds, tool versions, test coverage, what the core uses of the standard library, that tasks contain no unsafe code | cargo-deny, rustdoc, cargo-llvm-cov and `xtask` itself | `cargo xtask deny`, `rustdoc`, `size`, `reproducible`, `tools`, `coverage`, `core-surface` |
+| Seeded faults | The checks themselves | Lean with a planted `sorry` and a planted axiom; the scenarios with planted faults in assembly, timer and memory protection code and in the start-up code of tasks; cargo-mutants on the Rust code | `cargo xtask deep` |
 
 `cargo xtask ci` runs all of them except the last, which takes several
 minutes more. Hosted CI runs both on every change (`ci/Containerfile`

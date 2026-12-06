@@ -1,6 +1,6 @@
 [package]
 name = "dertos-user"
-description = "DeRTOS task-side library: system calls for code that runs in a task"
+description = "DeRTOS task-side library: what a task starts through and talks to the kernel with"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

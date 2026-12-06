@@ -14,6 +14,9 @@ the overview and `docs/adr/` for the decisions behind it.
   in the subset Aeneas supports. A change to it is not done until the Lean
   code is regenerated and the proofs pass.
 - **No `sorry`, no new axioms.** The Lean build fails on either.
+- **Tasks contain no unsafe code.** A task and every library it links
+  forbid it; `cargo xtask tasks` checks. An exception is a line in
+  `xtask/src/tasks.rs` with its reason (ADR 0014).
 - **Every requirement is traced.** New behaviour needs a requirement in
   `docs/requirements/` and `IMPLEMENTS:` / `PROVES:` / `MODEL-CHECKS:` /
   `TESTS:` tags.

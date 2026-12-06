@@ -61,15 +61,14 @@ impl Context {
     /// Returns `None` if the stack is too small for a frame, or does not end
     /// at a multiple of eight bytes, as the Arm procedure call standard
     /// requires.
-    pub fn new(stack: &mut [u32], entry: extern "C" fn() -> !) -> Option<Self> {
+    pub fn new(stack: &mut [u32], entry: u32) -> Option<Self> {
         if !stack.as_ptr_range().end.addr().is_multiple_of(8) {
             return None;
         }
         let frame = stack.last_chunk_mut::<FRAME_WORDS>()?;
         *frame = [0; FRAME_WORDS];
         frame[LR] = FAULT_ON_RETURN;
-        // Addresses fit in 32 bits here.
-        frame[PC] = program_counter(entry as usize as u32);
+        frame[PC] = program_counter(entry);
         frame[XPSR] = XPSR_THUMB;
         Some(Self {
             stack_pointer: frame.as_ptr().expose_provenance(),
@@ -269,9 +268,8 @@ kernel_failure:
 mod tests {
     use super::*;
 
-    extern "C" fn entry() -> ! {
-        unreachable!("the tests never start a task")
-    }
+    /// Where the task of the tests starts: Thumb code, so bit 0 is set.
+    const ENTRY: u32 = 0x0800_0401;
 
     #[repr(align(8))]
     struct Stack([u32; 32]);
@@ -280,10 +278,9 @@ mod tests {
     // TESTS: REQ-CTX-001
     #[test]
     fn a_task_starts_from_a_frame_at_the_top_of_its_stack() {
-        let entry: extern "C" fn() -> ! = entry;
         let mut stack = Stack([0xAAAA_AAAA; 32]);
         let frame = stack.0.as_ptr() as usize + (32 - FRAME_WORDS) * 4;
-        let context = Context::new(&mut stack.0, entry).unwrap();
+        let context = Context::new(&mut stack.0, ENTRY).unwrap();
 
         assert_eq!(context.stack_pointer, frame);
         assert_eq!(context.stack_pointer % 8, 0);
@@ -293,20 +290,19 @@ mod tests {
         assert_eq!(stack.0[23], 0xAAAA_AAAA);
         assert_eq!(stack.0[24 + XPSR], 0x0100_0000);
         assert_eq!(stack.0[24 + LR], FAULT_ON_RETURN);
-        assert_eq!(stack.0[24 + PC], program_counter(entry as usize as u32));
+        assert_eq!(stack.0[24 + PC], 0x0800_0400);
     }
 
     // TESTS: REQ-SHL-001
     #[test]
     fn a_stack_that_cannot_hold_a_frame_is_refused() {
-        let entry: extern "C" fn() -> ! = entry;
         let mut stack = Stack([0; 32]);
         // One word too small, and just large enough.
         let small = 32 - FRAME_WORDS + 1;
-        assert_eq!(Context::new(&mut stack.0[small..], entry), None);
-        assert!(Context::new(&mut stack.0[small - 1..], entry).is_some());
+        assert_eq!(Context::new(&mut stack.0[small..], ENTRY), None);
+        assert!(Context::new(&mut stack.0[small - 1..], ENTRY).is_some());
         // Not ending where a stack may end.
-        assert_eq!(Context::new(&mut stack.0[..31], entry), None);
+        assert_eq!(Context::new(&mut stack.0[..31], ENTRY), None);
     }
 
     // TESTS: REQ-SHL-001

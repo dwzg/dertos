@@ -16,7 +16,7 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::Command;
 
-use crate::{BOARD_CRATE, BOARDS, GENERATOR, MIRI_TESTED, Result, root, run};
+use crate::{BOARDS, DEVICE_CRATES, GENERATOR, MIRI_TESTED, Result, root, run};
 
 const COPIES_DIR: &str = "target/deep";
 
@@ -58,6 +58,7 @@ const MPU_REGISTERS: &str = "crates/dertos-arch-cortex-m/src/mpu/registers.rs";
 const MPU_V7: &str = "crates/dertos-arch-cortex-m/src/mpu/v7.rs";
 const MPU_V8: &str = "crates/dertos-arch-cortex-m/src/mpu/v8.rs";
 const PMP: &str = "crates/dertos-arch-riscv32/src/pmp.rs";
+const USER: &str = "crates/dertos-user/src/lib.rs";
 const CORTEX_M_TRAP: &str = "crates/dertos-arch-cortex-m/src/trap.rs";
 const CORTEX_M_CLOCK: &str = "crates/dertos-arch-cortex-m/src/systick/clock.rs";
 const RISCV_TRAP: &str = "crates/dertos-arch-riscv32/src/trap.rs";
@@ -146,6 +147,33 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
             seeded: "Access::ReadWrite => RASR_READ_WRITE,",
         },
         "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "ARMv7-M: a region is twice as large as asked",
+            file: MPU_V7,
+            original: "let size_field = size.trailing_zeros().checked_sub(1)?;",
+            seeded: "let size_field = size.trailing_zeros();",
+        },
+        "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "Cortex-M: the variables of a task are not given their first values",
+            file: USER,
+            original: "    ldr r3, [r2], #4\n    str r3, [r0], #4\n    b 3b\n4:  b dertos_task_main",
+            seeded: "    ldr r3, [r2], #4\n    adds r0, r0, #4\n    b 3b\n4:  b dertos_task_main",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "RISC-V: the variables of a task are not given their first values",
+            file: USER,
+            original: "    sw t3, 0(t0)\n    addi t0, t0, 4\n    addi t2, t2, 4\n    j 3b\n4:  tail",
+            seeded: "    addi t0, t0, 4\n    addi t2, t2, 4\n    j 3b\n4:  tail",
+        },
+        "riscv32-virt",
     ),
     (
         Fault {
@@ -319,7 +347,12 @@ fn seeded_shell_faults() -> Result {
         let target = target.ok_or_else(|| format!("unknown board {board}"))?;
         let original = seed(&workspace, fault)?;
         // A fault that does not build is caught for the wrong reason.
-        let build = ["build", "--release", "-p", BOARD_CRATE, "--target", target];
+        let build = [
+            &["build", "--release"],
+            DEVICE_CRATES,
+            &["--target", target],
+        ]
+        .concat();
         let result =
             outcome(&workspace, "cargo", &build).and_then(|built| Ok((built, scenarios(board)?)));
         fs::write(workspace.join(fault.file), original)?;

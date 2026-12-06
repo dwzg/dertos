@@ -6,12 +6,14 @@ is built for low energy consumption, functional safety and cyber security,
 using only open-source tools.
 
 **Status: Phase 2 (isolation) is complete; Phase 3 (communication between
-tasks) is next.** DeRTOS boots on three emulated boards and schedules
+tasks) has begun.** DeRTOS boots on three emulated boards and schedules
 unprivileged tasks by priority and time, without a periodic tick. A system
 is generated from a description of its tasks; the check that the result
 keeps tasks apart is proven and runs again at boot, and memory protection
 enforces it on all three architectures: a task that reaches outside its
-own memory is stopped. At every entry the kernel checks that its own state
+own memory is stopped. Each task is a program of its own, with its own
+piece of flash: it cannot read the kernel's code or another task's, and
+it is written without unsafe code. At every entry the kernel checks that its own state
 is one the proofs say is possible, and halts if a hardware fault has
 changed it. The same scenarios produce the same trace on all three
 architectures. Requirements, code, proofs and tests are tied together by
@@ -57,9 +59,9 @@ Targets: Arm Cortex-M33 (lead), Arm Cortex-M4 and RISC-V RV32IMAC.
 | `crates/dertos-model` | Independent reference model of the core, and checks of the core against it |
 | `crates/dertos-arch-cortex-m` | Shell for Cortex-M33 and Cortex-M4 |
 | `crates/dertos-arch-riscv32` | Shell for RISC-V RV32 |
-| `crates/dertos-user` | What code in a task uses to call the kernel |
+| `crates/dertos-user` | What a task starts through and calls the kernel with |
 | `crates/dertos-semihosting` | Console and exit on an emulator, for tests |
-| `boards/qemu` | Test scenarios on the three QEMU machines |
+| `boards/qemu` | Test scenarios on the three QEMU machines: the kernel images, and in `tasks/` each task as a program of its own |
 | `proofs/` | Lean 4 specifications and proofs |
 | `xtask/` | Project automation: every check is a `cargo xtask` command |
 | `ci/` | The container in which hosted CI runs the checks |

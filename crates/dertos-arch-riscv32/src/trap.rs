@@ -50,7 +50,7 @@ impl Context {
     ///
     /// Returns `None` if the stack does not end at a multiple of sixteen
     /// bytes, as the RISC-V procedure call standard requires.
-    pub fn new(stack: &mut [u32], entry: extern "C" fn() -> !) -> Option<Self> {
+    pub fn new(stack: &mut [u32], entry: u32) -> Option<Self> {
         let top = stack.as_ptr_range().end.addr();
         if !top.is_multiple_of(16) {
             return None;
@@ -61,7 +61,7 @@ impl Context {
         registers[SP] = top as u32;
         Some(Self {
             registers,
-            pc: entry as usize as u32,
+            pc: entry,
         })
     }
 
@@ -272,9 +272,8 @@ kernel_failure:
 mod tests {
     use super::*;
 
-    extern "C" fn entry() -> ! {
-        unreachable!("the tests never start a task")
-    }
+    /// Where the task of the tests starts.
+    const ENTRY: u32 = 0x8000_0400;
 
     #[repr(align(16))]
     struct Stack([u32; 64]);
@@ -285,12 +284,11 @@ mod tests {
     fn a_task_starts_at_the_top_of_its_stack_which_is_left_alone() {
         let mut stack = Stack([0xAAAA_AAAA; 64]);
         let top = stack.0.as_ptr_range().end.addr() as u32;
-        let entry: extern "C" fn() -> ! = entry;
-        let context = Context::new(&mut stack.0, entry).unwrap();
+        let context = Context::new(&mut stack.0, ENTRY).unwrap();
 
         assert_eq!(context.registers[SP], top);
         assert_eq!(context.registers[RA], FAULT_ON_RETURN);
-        assert_eq!(context.pc, entry as usize as u32);
+        assert_eq!(context.pc, ENTRY);
         assert_eq!(context.stack(), u64::from(top)..u64::from(top));
         assert_eq!(stack.0, [0xAAAA_AAAA; 64]);
     }
@@ -298,11 +296,10 @@ mod tests {
     // TESTS: REQ-SHL-001
     #[test]
     fn a_stack_that_ends_where_no_stack_may_end_is_refused() {
-        let entry: extern "C" fn() -> ! = entry;
         let mut stack = Stack([0; 64]);
-        assert_eq!(Context::new(&mut stack.0[..63], entry), None);
-        assert_eq!(Context::new(&mut stack.0[..62], entry), None);
-        assert!(Context::new(&mut stack.0[..60], entry).is_some());
+        assert_eq!(Context::new(&mut stack.0[..63], ENTRY), None);
+        assert_eq!(Context::new(&mut stack.0[..62], ENTRY), None);
+        assert!(Context::new(&mut stack.0[..60], ENTRY).is_some());
     }
 
     // TESTS: REQ-SHL-001

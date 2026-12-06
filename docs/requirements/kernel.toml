@@ -242,12 +242,36 @@ id = "REQ-CFG-005"
 title = "The generator lays a described system out in the machine's memory"
 text = """
 From the description of a system and the flash and RAM of the machine, the \
-generator produces tables that the validator accepts: for each task a \
-private, writable stack region of the described size, which is a power of \
-two, aligned to its size and inside the RAM; for each task a shared region \
-over the flash that it can read and execute but not write; and one kernel \
-region, which is the RAM below the stacks. It refuses a description that \
-cannot become such tables, and gives the reason."""
+generator produces tables that the validator accepts. Each task gets a \
+private, writable region for its stack; a private region for its code, \
+which it can read and execute but not write; and, if it has variables, a \
+private, writable region for them. Each has the described size, which is a \
+power of two, and is aligned to its size; stack and variables lie inside \
+the RAM and code inside the flash. The kernel gets two regions: the RAM and \
+the flash that the tasks leave. For the kernel and for each task the \
+generator also gives the memory to link it into, which is exactly its code \
+and its variables. It refuses a description that cannot become such tables, \
+and gives the reason."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-TSK-001"
+title = "A task starts at the first address of its own code"
+text = """
+The kernel starts each task at the first address of the region that the \
+task may execute, on the task's own stack. A task that has no such region \
+is never started: the system halts at boot. The flash outside that region, \
+which holds the kernel and the other tasks, is memory that the task cannot \
+reach."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-TSK-002"
+title = "The variables of a task are set up before its function runs"
+text = """
+Before the function of a task runs, the start-up code of the task gives \
+every variable that has a first value that value, and sets every other \
+variable to zero."""
 verification = ["test"]
 
 [[requirement]]

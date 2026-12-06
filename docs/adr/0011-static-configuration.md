@@ -44,19 +44,19 @@ in a generated file.
    the ARMv8-M MPU, the ARMv7-M MPU and RISC-V PMP. Those checks belong to
    each architecture's encoder, which refuses a region it cannot express
    exactly (REQ-MPU-001, REQ-MPU-003, REQ-MPU-004; ADR 0013).
-6. **A generator writes the tables.** `system.toml` lists the tasks: the
-   name of the entry function, priority, criticality and stack size. The
-   board's build script gives this description and the machine's memory to
-   `dertos-config`, which places each stack at the top of the RAM, gives
-   the kernel everything below, and lets every task read and execute the
-   flash. The same layout tells the linker how
-   much RAM the kernel has, so nothing is linked into a task's memory.
-   What depends on the machine stays with the board; one description
-   serves all three.
+6. **A generator writes the tables.** `system.toml` lists the tasks:
+   name, priority, criticality, and the sizes of the stack, of the code
+   and of the variables. The board's build script gives this description
+   and the machine's memory to `dertos-config`, which takes each task's
+   stack and variables from the top of the RAM and its code from the top
+   of the flash, and gives the kernel what is left of both. The same
+   layout tells the linker where the kernel and each task go (ADR 0014),
+   so nothing is linked into memory of another owner. What depends on the
+   machine stays with the board; one description serves all three.
 7. **Every generated region is a power of two in size and aligned to its
    size.** The ARMv7-M MPU can express nothing else, and the other two can
    express that exactly, so a system is laid out the same way everywhere.
-   A stack size that is not a power of two is refused, not rounded.
+   A size that is not a power of two is refused, not rounded.
 8. **The kernel validates at boot.** `Kernel::boot` runs the validator on
    the tables it was built with and halts before any task runs if they are
    refused (REQ-CFG-004). Tables that were altered after the build, by a
@@ -69,11 +69,11 @@ in a generated file.
 - A reviewer of a generated configuration reads two tables and needs no
   knowledge of the generator.
 - The generator is trusted for less than it does: that the regions lie in
-  RAM that exists and that the linker script matches the kernel's region
+  memory that exists and that what it tells the linker matches the regions
   (`docs/verification/trusted-base.md`). Separation is the validator's
   verdict.
-- Tasks share the code in flash, as one region that each of them can read
-  and execute (ADR 0013), and have no other memory but their stacks.
+- A task has its stack, its code and its variables, each a private region
+  (ADR 0014), and no other memory.
 - Shared memory costs two table entries, and the pair must agree on its
   addresses by construction of whoever writes it. A pair that does not
   agree is still safe: the validator judges every overlap, whatever was

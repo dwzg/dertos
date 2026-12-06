@@ -1,23 +1,27 @@
 //! Turns the description of a system (`system.toml`) into the tables the
-//! kernel is built with.
+//! kernel is built with, and into the memory that the kernel and each task
+//! are linked into.
 //!
 //! A board's build script gives [`System::new`] the description and the
 //! memory of the machine. The description lists the tasks:
 //!
 //! ```toml
 //! [[task]]
-//! name = "measure"    # the task's entry function
+//! name = "measure"    # the task's name: that of its program
 //! priority = 0        # 0 is the most urgent
 //! criticality = 1     # a larger number is more critical
-//! stack = 1024        # bytes; a power of two
+//! stack = 1024        # bytes of RAM for its stack; a power of two
+//! code = 4096         # bytes of flash for its code and constants; a power of two
+//! data = 256          # bytes of RAM for its variables; a power of two, or left out
 //! ```
 //!
-//! Every task gets a stack at the top of the RAM, and the kernel gets the
-//! rest. Every task may also read and execute the flash, which holds the
-//! code of all of them and of the kernel. A region is a power of two in
-//! size and aligned to its size, which every supported memory protection
-//! unit can express exactly. The result is printed as Rust source
-//! ([`System`] implements `Display`) for the image to include.
+//! Every task is a program of its own. It gets its stack and its data at
+//! the top of the RAM and its code at the top of the flash; the kernel gets
+//! what is left of both. A region is a power of two in size and aligned to
+//! its size, which every supported memory protection unit can express
+//! exactly. The tables are printed as Rust source ([`System`] implements
+//! `Display`) for the kernel's image to include, and each [`Link`] as the
+//! memory part of a linker script.
 //!
 //! The generator runs on the development machine and is not proven. What it
 //! produces is checked by the proven validator (`dertos_core::config`), here
@@ -26,7 +30,7 @@
 
 #![allow(
     clippy::arithmetic_side_effects,
-    reason = "Runs while building. The sums are of addresses inside the RAM, which is checked to lie in the address space; overflow checks are on all the same"
+    reason = "Runs while building. The sums are of addresses inside the memory, which is checked to lie in the address space; overflow checks are on all the same"
 )]
 
 use std::fmt::{self, Display, Formatter};
@@ -38,6 +42,10 @@ use serde::Deserialize;
 /// that a trap saves on it, on every architecture, with as much to spare.
 pub const MIN_STACK: u32 = 256;
 
+/// The smallest region a task may have for its code or its data, in bytes:
+/// the smallest that every supported memory protection unit can express.
+pub const MIN_REGION: u32 = 32;
+
 /// A range of memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Memory {
@@ -45,6 +53,35 @@ pub struct Memory {
     pub base: u32,
     /// The number of bytes.
     pub size: u32,
+}
+
+/// The memory that one program is linked into. Printed, it is the `MEMORY`
+/// command of a linker script.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Link {
+    /// For code and constants.
+    pub flash: Memory,
+    /// For variables; for the kernel, also its stack. Empty for a task
+    /// without variables.
+    pub ram: Memory,
+}
+
+impl Display for Link {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        let Self { flash, ram } = self;
+        writeln!(f, "MEMORY\n{{")?;
+        writeln!(
+            f,
+            "  FLASH (rx) : ORIGIN = {:#010x}, LENGTH = {:#x}",
+            flash.base, flash.size
+        )?;
+        writeln!(
+            f,
+            "  RAM (rw) : ORIGIN = {:#010x}, LENGTH = {:#x}",
+            ram.base, ram.size
+        )?;
+        writeln!(f, "}}")
+    }
 }
 
 #[derive(Deserialize)]
@@ -61,24 +98,30 @@ struct TaskDescription {
     priority: u8,
     criticality: u8,
     stack: u32,
+    code: u32,
+    #[serde(default)]
+    data: u32,
 }
 
 /// A system laid out in memory.
 pub struct System {
     /// The task table.
     pub tasks: Vec<TaskConfig>,
-    /// The region table: the kernel's memory, the stack of each task, and
-    /// the code of each task.
+    /// The region table: the kernel's RAM and the kernel's flash; then the
+    /// stack of each task; then the code of each task; then the data of
+    /// each task that has any.
     pub regions: Vec<Region>,
-    /// The name of each task's entry function.
-    pub entries: Vec<String>,
-    /// The kernel's memory, for the linker.
-    pub kernel: Memory,
+    /// The name of each task.
+    pub names: Vec<String>,
+    /// What each task is linked into.
+    pub links: Vec<Link>,
+    /// What the kernel is linked into: the flash and the RAM that the tasks
+    /// leave.
+    pub kernel: Link,
 }
 
 impl System {
-    /// Reads a description and lays the system out in `ram`, with its code
-    /// in `flash`.
+    /// Reads a description and lays the system out in `flash` and `ram`.
     ///
     /// Returns the reason if the description cannot become a system.
     // IMPLEMENTS: REQ-CFG-005
@@ -94,44 +137,70 @@ impl System {
                 ));
             }
         }
-
-        let end = u64::from(ram.base) + u64::from(ram.size);
-        if ram.size == 0 || end > 1 << 32 {
-            return Err("the RAM is empty or lies outside the address space".into());
-        }
-        if !flash.size.is_power_of_two() || !flash.base.is_multiple_of(flash.size) {
-            return Err(
-                "the flash is not a power of two in size, at a multiple of its size".into(),
-            );
+        for (name, memory) in [("RAM", ram), ("flash", flash)] {
+            let end = u64::from(memory.base) + u64::from(memory.size);
+            if memory.size == 0 || end > 1 << 32 {
+                return Err(format!(
+                    "the {name} is empty or lies outside the address space"
+                ));
+            }
         }
 
-        // Stacks go downwards from the top of the RAM, each aligned to its
-        // size; the kernel gets what is left below them.
-        let mut kernel = ram;
-        let mut regions = vec![];
-        for (tid, task) in described.iter().enumerate() {
-            let size = u64::from(task.stack);
-            let top = u64::from(kernel.base) + u64::from(kernel.size);
-            let below = top
-                .checked_sub(size)
-                .and_then(|base| (base / size * size).checked_sub(u64::from(kernel.base)))
-                .and_then(|below| u32::try_from(below).ok());
-            let Some(below) = below.filter(|below| *below > 0) else {
-                return Err(format!("the stack of task `{}` does not fit", task.name));
-            };
-            regions.push(region(Owner::Task(tid), kernel.base + below, task.stack));
-            kernel.size = below;
+        // Each part of each task is taken from the top of the RAM or of the
+        // flash; the kernel keeps what is left of both.
+        let mut kernel = Link { flash, ram };
+        let mut place = |pool: fn(&mut Link) -> &mut Memory, size, part: &str, name: &str| {
+            carve(pool(&mut kernel), size)
+                .ok_or_else(|| format!("the {part} of task `{name}` does not fit"))
+        };
+        let (mut stacks, mut code, mut data) = (vec![], vec![], vec![]);
+        for task in described {
+            stacks.push(place(
+                |kernel| &mut kernel.ram,
+                task.stack,
+                "stack",
+                &task.name,
+            )?);
         }
-        regions.insert(0, region(Owner::Kernel, kernel.base, kernel.size));
-        // The code of all tasks is linked into one image, so each of them
-        // may read and execute all of the flash, and none may write it.
-        regions.extend((0..described.len()).map(|tid| Region {
-            access: Access::ReadExecute,
-            shared: true,
-            ..region(Owner::Task(tid), flash.base, flash.size)
-        }));
+        for task in described {
+            code.push(place(
+                |kernel| &mut kernel.flash,
+                task.code,
+                "code",
+                &task.name,
+            )?);
+        }
+        for task in described {
+            data.push(match task.data {
+                0 => None,
+                size => Some(place(|kernel| &mut kernel.ram, size, "data", &task.name)?),
+            });
+        }
 
-        let tasks: Vec<_> = (described.iter().zip(1..))
+        let region = |owner, memory: Memory, access| Region {
+            owner,
+            base: memory.base,
+            size: memory.size,
+            access,
+            shared: false,
+        };
+        let of_tasks = |parts: &[Option<Memory>], access| {
+            let owned = parts.iter().enumerate();
+            let regions =
+                owned.filter_map(|(tid, part)| Some(region(Owner::Task(tid), (*part)?, access)));
+            regions.collect::<Vec<_>>()
+        };
+        let all = |parts: &[Memory]| parts.iter().copied().map(Some).collect::<Vec<_>>();
+        let mut regions = vec![
+            region(Owner::Kernel, kernel.ram, Access::ReadWrite),
+            region(Owner::Kernel, kernel.flash, Access::ReadExecute),
+        ];
+        let first_stack = regions.len();
+        regions.extend(of_tasks(&all(&stacks), Access::ReadWrite));
+        regions.extend(of_tasks(&all(&code), Access::ReadExecute));
+        regions.extend(of_tasks(&data, Access::ReadWrite));
+
+        let tasks: Vec<_> = (described.iter().zip(first_stack..))
             .map(|(task, stack)| TaskConfig {
                 priority: task.priority,
                 criticality: task.criticality,
@@ -142,13 +211,45 @@ impl System {
             validate(&tasks, &regions),
             "dertos-config made tables that the validator refuses"
         );
+        let none = Memory { base: 0, size: 0 };
+        let links = code.iter().zip(&data);
         Ok(Self {
             tasks,
             regions,
-            entries: described.iter().map(|task| task.name.clone()).collect(),
+            names: described.iter().map(|task| task.name.clone()).collect(),
+            links: links
+                .map(|(flash, ram)| Link {
+                    flash: *flash,
+                    ram: ram.unwrap_or(none),
+                })
+                .collect(),
             kernel,
         })
     }
+}
+
+/// The names of the tasks in a description, in the order of the task table.
+pub fn names(description: &str) -> Result<Vec<String>, String> {
+    let description: Description = toml::from_str(description).map_err(|e| e.to_string())?;
+    let tasks = description.tasks.into_iter();
+    Ok(tasks.map(|task| task.name).collect())
+}
+
+/// Takes `size` bytes from the top of `pool`, at a multiple of `size`.
+/// Returns where they lie, or `None` if that would leave nothing of the
+/// pool.
+fn carve(pool: &mut Memory, size: u32) -> Option<Memory> {
+    let step = u64::from(size);
+    let top = u64::from(pool.base) + u64::from(pool.size);
+    let base = top.checked_sub(step)? / step * step;
+    let left = base
+        .checked_sub(u64::from(pool.base))
+        .filter(|left| *left > 0)?;
+    pool.size = u32::try_from(left).ok()?;
+    Some(Memory {
+        base: u32::try_from(base).ok()?,
+        size,
+    })
 }
 
 /// What can be said about a task on its own.
@@ -159,13 +260,22 @@ fn check(task: &TaskDescription) -> Result<(), String> {
         .next()
         .is_some_and(|c| c == '_' || c.is_ascii_alphabetic());
     if !starts_well || !letters.all(|c| c == '_' || c.is_ascii_alphanumeric()) {
-        return Err(format!("`{name}` is not the name of a function"));
+        return Err(format!("`{name}` is not the name of a task"));
     }
-    if !task.stack.is_power_of_two() || task.stack < MIN_STACK {
-        return Err(format!(
-            "the stack of task `{name}` has {} bytes; it must be a power of two, at least {MIN_STACK}",
-            task.stack
-        ));
+    let sized = |size: u32, least| size.is_power_of_two() && size >= least;
+    let refuse = |part, size, least| {
+        Err(format!(
+            "the {part} of task `{name}` has {size} bytes; it must be a power of two, at least {least}"
+        ))
+    };
+    if !sized(task.stack, MIN_STACK) {
+        return refuse("stack", task.stack, MIN_STACK);
+    }
+    if !sized(task.code, MIN_REGION) {
+        return refuse("code", task.code, MIN_REGION);
+    }
+    if task.data != 0 && !sized(task.data, MIN_REGION) {
+        return refuse("data", task.data, MIN_REGION);
     }
     Ok(())
 }
@@ -175,19 +285,7 @@ fn yields(a: &TaskDescription, b: &TaskDescription) -> bool {
     a.criticality >= b.criticality || a.priority >= b.priority
 }
 
-/// Private, writable memory.
-fn region(owner: Owner, base: u32, size: u32) -> Region {
-    Region {
-        owner,
-        base,
-        size,
-        access: Access::ReadWrite,
-        shared: false,
-    }
-}
-
-/// The tables as Rust source, for the image to include where the entry
-/// functions of the tasks are in scope.
+/// The tables as Rust source, for the kernel's image to include.
 impl Display for System {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         writeln!(f, "// Generated by dertos-config. Do not edit.")?;
@@ -229,14 +327,7 @@ impl Display for System {
                 "    Region {{ owner: {owner}, base: {base:#010x}, size: {size:#x}, access: Access::{access}, shared: {shared} }},"
             )?;
         }
-        writeln!(f, "];")?;
-
-        let entries = self.entries.join(", ");
-        let count = self.entries.len();
-        writeln!(
-            f,
-            "\nconst ENTRIES: [extern \"C\" fn() -> !; {count}] = [{entries}];"
-        )
+        writeln!(f, "];")
     }
 }
 
@@ -258,9 +349,10 @@ mod tests {
         System::new(description, FLASH, ram)
     }
 
+    /// A task with 1024 bytes of code and no data.
     fn task(name: &str, priority: u8, criticality: u8, stack: u32) -> String {
         format!(
-            "[[task]]\nname = \"{name}\"\npriority = {priority}\ncriticality = {criticality}\nstack = {stack}\n"
+            "[[task]]\nname = \"{name}\"\npriority = {priority}\ncriticality = {criticality}\nstack = {stack}\ncode = 1024\n"
         )
     }
 
@@ -270,93 +362,86 @@ mod tests {
             .expect("the description is refused")
     }
 
-    /// Where each region lies and whose it is.
-    fn layout(system: &System) -> Vec<(Option<usize>, u32, u32)> {
-        let owner = |region: &Region| match region.owner {
-            Owner::Kernel => None,
-            Owner::Task(tid) => Some(tid),
+    /// Where each region lies, whose it is and what it allows.
+    fn layout(system: &System) -> Vec<(Option<usize>, u32, u32, &'static str)> {
+        let describe = |region: &Region| {
+            let owner = match region.owner {
+                Owner::Kernel => None,
+                Owner::Task(tid) => Some(tid),
+            };
+            let access = match region.access {
+                Access::ReadOnly => "read",
+                Access::ReadWrite => "write",
+                Access::ReadExecute => "execute",
+            };
+            assert!(!region.shared);
+            (owner, region.base, region.size, access)
         };
-        let regions = system.regions.iter();
-        regions
-            .map(|region| (owner(region), region.base, region.size))
-            .collect()
+        system.regions.iter().map(describe).collect()
+    }
+
+    const fn memory(base: u32, size: u32) -> Memory {
+        Memory { base, size }
     }
 
     // TESTS: REQ-CFG-005
     #[test]
-    fn stacks_lie_at_the_top_of_the_ram_and_the_kernel_gets_the_rest() {
-        let description = task("measure", 0, 1, 1024) + &task("report", 1, 0, 256);
+    fn tasks_lie_at_the_top_of_ram_and_flash_and_the_kernel_gets_the_rest() {
+        let description = task("measure", 0, 1, 1024) + &task("report", 1, 0, 256) + "data = 512\n";
         let system = laid_out(&description, RAM).unwrap();
 
         let expected = [
-            (None, 0x2000_0000, 0xFB00),
-            (Some(0), 0x2000_FC00, 0x400),
-            (Some(1), 0x2000_FB00, 0x100),
-            (Some(0), FLASH.base, FLASH.size),
-            (Some(1), FLASH.base, FLASH.size),
+            (None, 0x2000_0000, 0xF800, "write"),
+            (None, 0x0800_0000, 0x1_F800, "execute"),
+            (Some(0), 0x2000_FC00, 0x400, "write"),
+            (Some(1), 0x2000_FB00, 0x100, "write"),
+            (Some(0), 0x0801_FC00, 0x400, "execute"),
+            (Some(1), 0x0801_F800, 0x400, "execute"),
+            (Some(1), 0x2000_F800, 0x200, "write"),
         ];
         assert_eq!(layout(&system), expected);
-        assert_eq!(
-            system.kernel,
-            Memory {
-                base: 0x2000_0000,
-                size: 0xFB00
-            }
-        );
-        assert_eq!(system.entries, ["measure", "report"]);
+
+        let kernel = Link {
+            flash: memory(0x0800_0000, 0x1_F800),
+            ram: memory(0x2000_0000, 0xF800),
+        };
+        assert_eq!(system.kernel, kernel);
+        let measure = Link {
+            flash: memory(0x0801_FC00, 0x400),
+            ram: memory(0, 0),
+        };
+        let report = Link {
+            flash: memory(0x0801_F800, 0x400),
+            ram: memory(0x2000_F800, 0x200),
+        };
+        assert_eq!(system.links, [measure, report]);
+        assert_eq!(system.names, ["measure", "report"]);
+        assert_eq!(names(&description).unwrap(), ["measure", "report"]);
+
         let tasks = system.tasks.iter();
         let tasks: Vec<_> = tasks
             .map(|t| (t.priority, t.criticality, t.stack))
             .collect();
-        assert_eq!(tasks, [(0, 1, 1), (1, 0, 2)]);
+        assert_eq!(tasks, [(0, 1, 2), (1, 0, 3)]);
         assert!(validate(&system.tasks, &system.regions));
     }
 
     // TESTS: REQ-CFG-005
     #[test]
-    fn stacks_are_private_and_writable_and_the_code_is_shared_and_not() {
-        let description = task("measure", 0, 1, 1024) + &task("report", 1, 0, 256);
-        let system = laid_out(&description, RAM).unwrap();
-        let kinds = system.regions.iter().map(|region| {
-            let kind = match region.access {
-                Access::ReadOnly => "read",
-                Access::ReadWrite => "write",
-                Access::ReadExecute => "execute",
-            };
-            (kind, region.shared)
-        });
-        let (stack, code) = (("write", false), ("execute", true));
-        assert_eq!(kinds.collect::<Vec<_>>(), [stack, stack, stack, code, code]);
-    }
-
-    // TESTS: REQ-CFG-005
-    #[test]
-    fn the_flash_is_a_region_that_every_protection_unit_can_express() {
-        let refused = "the flash is not a power of two in size, at a multiple of its size";
-        for (base, size) in [(0x0800_0000, 0x3_0000), (0x0801_0000, 0x2_0000), (0, 0)] {
-            let system = System::new("", Memory { base, size }, RAM);
-            assert_eq!(system.err().as_deref(), Some(refused));
-        }
-        let aligned = Memory {
-            base: 0,
-            size: 0x2_0000,
-        };
-        assert!(System::new("", aligned, RAM).is_ok());
-    }
-
-    // TESTS: REQ-CFG-005
-    #[test]
-    fn a_stack_is_aligned_to_its_size() {
-        // The larger stack cannot start right below the smaller one.
+    fn a_part_is_aligned_to_its_size() {
+        // The larger stack cannot start right below the smaller one, nor
+        // the larger code right below the smaller.
         let description = task("small", 0, 0, 256) + &task("large", 0, 0, 4096);
+        let description = description.replacen("code = 1024", "code = 64", 1);
         let system = laid_out(&description, RAM).unwrap();
 
         let expected = [
-            (None, 0x2000_0000, 0xE000),
-            (Some(0), 0x2000_FF00, 0x100),
-            (Some(1), 0x2000_E000, 0x1000),
-            (Some(0), FLASH.base, FLASH.size),
-            (Some(1), FLASH.base, FLASH.size),
+            (None, 0x2000_0000, 0xE000, "write"),
+            (None, 0x0800_0000, 0x1_F800, "execute"),
+            (Some(0), 0x2000_FF00, 0x100, "write"),
+            (Some(1), 0x2000_E000, 0x1000, "write"),
+            (Some(0), 0x0801_FFC0, 0x40, "execute"),
+            (Some(1), 0x0801_F800, 0x400, "execute"),
         ];
         assert_eq!(layout(&system), expected);
         assert!(validate(&system.tasks, &system.regions));
@@ -366,25 +451,27 @@ mod tests {
     #[test]
     fn a_system_without_tasks_is_all_kernel() {
         let system = laid_out("", RAM).unwrap();
-        assert_eq!(layout(&system), [(None, RAM.base, RAM.size)]);
-        assert_eq!(system.kernel, RAM);
-        assert!(system.tasks.is_empty() && system.entries.is_empty());
+        let expected = [
+            (None, RAM.base, RAM.size, "write"),
+            (None, FLASH.base, FLASH.size, "execute"),
+        ];
+        assert_eq!(layout(&system), expected);
+        let all = Link {
+            flash: FLASH,
+            ram: RAM,
+        };
+        assert_eq!(system.kernel, all);
+        assert!(system.tasks.is_empty() && system.names.is_empty() && system.links.is_empty());
     }
 
     // TESTS: REQ-CFG-005
     #[test]
-    fn the_ram_may_end_where_the_address_space_ends() {
-        let ram = Memory {
-            base: 0xFFFF_0000,
-            size: 0x1_0000,
-        };
-        let system = laid_out(&task("only", 0, 0, 256), ram).unwrap();
-        let expected = [
-            (None, 0xFFFF_0000, 0xFF00),
-            (Some(0), 0xFFFF_FF00, 0x100),
-            (Some(0), FLASH.base, FLASH.size),
-        ];
-        assert_eq!(layout(&system), expected);
+    fn memory_may_end_where_the_address_space_ends() {
+        let top = memory(0xFFFF_0000, 0x1_0000);
+        let system = System::new(&task("only", 0, 0, 256), FLASH, top).unwrap();
+        assert_eq!(layout(&system)[2], (Some(0), 0xFFFF_FF00, 0x100, "write"));
+        let system = System::new(&task("only", 0, 0, 256), top, RAM).unwrap();
+        assert_eq!(layout(&system)[3], (Some(0), 0xFFFF_FC00, 0x400, "execute"));
     }
 
     // TESTS: REQ-CFG-005
@@ -404,20 +491,44 @@ mod tests {
 
     // TESTS: REQ-CFG-005
     #[test]
-    fn a_stack_is_a_power_of_two_and_not_too_small() {
+    fn every_part_is_a_power_of_two_and_not_too_small() {
         for stack in [0, 128, 300, 1000] {
             let reason = reason(&task("measure", 0, 0, stack), RAM);
-            assert!(
-                reason.starts_with("the stack of task `measure` has"),
-                "{reason}"
+            let expected = format!(
+                "the stack of task `measure` has {stack} bytes; it must be a power of two, at least 256"
             );
+            assert_eq!(reason, expected);
         }
         assert!(laid_out(&task("measure", 0, 0, MIN_STACK), RAM).is_ok());
+
+        let with = |part: &str, size: u32| {
+            let description = task("measure", 0, 0, 256).replace("code = 1024\n", "");
+            let code = if part == "code" {
+                String::new()
+            } else {
+                "code = 32\n".into()
+            };
+            laid_out(&format!("{description}{code}{part} = {size}\n"), RAM)
+        };
+        for part in ["code", "data"] {
+            for size in [16, 48, 1000] {
+                let expected = format!(
+                    "the {part} of task `measure` has {size} bytes; it must be a power of two, at least 32"
+                );
+                assert_eq!(with(part, size).err(), Some(expected));
+            }
+            assert!(with(part, MIN_REGION).is_ok());
+        }
+        // No code is refused; no data is a task without variables.
+        assert!(with("code", 0).is_err());
+        let none = with("data", 0).unwrap();
+        assert_eq!(none.links[0].ram.size, 0);
+        assert_eq!(none.regions.len(), 4);
     }
 
     // TESTS: REQ-CFG-005
     #[test]
-    fn stacks_that_leave_the_kernel_nothing_are_refused() {
+    fn parts_that_leave_the_kernel_nothing_are_refused() {
         let all = task("greedy", 0, 0, RAM.size);
         assert_eq!(reason(&all, RAM), "the stack of task `greedy` does not fit");
         let more = task("greedy", 0, 0, 2 * RAM.size);
@@ -432,35 +543,41 @@ mod tests {
         );
         let half = task("first", 0, 0, RAM.size / 2);
         assert!(laid_out(&half, RAM).is_ok());
+
+        let code =
+            |size: u32| task("greedy", 0, 0, 256).replace("code = 1024", &format!("code = {size}"));
+        assert_eq!(
+            reason(&code(FLASH.size), RAM),
+            "the code of task `greedy` does not fit"
+        );
+        assert!(laid_out(&code(FLASH.size / 2), RAM).is_ok());
+        let data = task("greedy", 0, 0, RAM.size / 2) + &format!("data = {}\n", RAM.size / 2);
+        assert_eq!(reason(&data, RAM), "the data of task `greedy` does not fit");
     }
 
     // TESTS: REQ-CFG-005
     #[test]
     fn memory_that_does_not_exist_is_refused() {
-        let empty = Memory {
-            base: 0x2000_0000,
-            size: 0,
-        };
-        assert_eq!(
-            reason("", empty),
-            "the RAM is empty or lies outside the address space"
-        );
-        let beyond = Memory {
-            base: 0xFFFF_0000,
-            size: 0x2_0000,
-        };
-        assert_eq!(
-            reason("", beyond),
-            "the RAM is empty or lies outside the address space"
-        );
+        let empty = memory(0x2000_0000, 0);
+        let beyond = memory(0xFFFF_0000, 0x2_0000);
+        for memory in [empty, beyond] {
+            assert_eq!(
+                reason("", memory),
+                "the RAM is empty or lies outside the address space"
+            );
+            assert_eq!(
+                System::new("", memory, RAM).err().as_deref(),
+                Some("the flash is empty or lies outside the address space")
+            );
+        }
     }
 
     // TESTS: REQ-CFG-005
     #[test]
-    fn a_name_is_the_name_of_a_function() {
+    fn a_name_is_a_word() {
         for name in ["", "1st", "a-b", "a b", "a::b", "f(), g"] {
             let reason = reason(&task(name, 0, 0, 256), RAM);
-            assert_eq!(reason, format!("`{name}` is not the name of a function"));
+            assert_eq!(reason, format!("`{name}` is not the name of a task"));
         }
         assert!(laid_out(&task("_idle_2", 0, 0, 256), RAM).is_ok());
     }
@@ -471,8 +588,10 @@ mod tests {
         let unknown_key = task("measure", 0, 0, 256) + "budget = 5\n";
         assert!(reason(&unknown_key, RAM).contains("unknown field `budget`"));
         assert!(reason("[kernel]\n", RAM).contains("unknown field `kernel`"));
-        let missing = "[[task]]\nname = \"measure\"\npriority = 0\nstack = 256\n";
+        let missing = "[[task]]\nname = \"measure\"\npriority = 0\nstack = 256\ncode = 64\n";
         assert!(reason(missing, RAM).contains("missing field `criticality`"));
+        let missing = task("measure", 0, 0, 256).replace("code = 1024\n", "");
+        assert!(reason(&missing, RAM).contains("missing field `code`"));
         assert!(reason(&task("measure", 0, 0, 256).replace("= 0", "= 256"), RAM).contains("u8"));
         assert!(!reason("[[task", RAM).is_empty());
     }
@@ -482,28 +601,39 @@ mod tests {
     fn the_tables_are_printed_as_rust_source() {
         let description = task("measure", 0, 1, 1024) + &task("report", 1, 0, 256);
         let mut system = laid_out(&description, RAM).unwrap();
-        // The generator makes no read-only region so far; one is printed
-        // all the same.
-        system.regions[1].access = Access::ReadOnly;
+        // The generator makes no read-only and no shared region so far; one
+        // is printed all the same.
+        system.regions[2].access = Access::ReadOnly;
+        system.regions[2].shared = true;
 
         let expected = r#"// Generated by dertos-config. Do not edit.
 use dertos_kernel::config::{Access, Owner, Region, TaskConfig};
 
 const TASKS: [TaskConfig; 2] = [
-    TaskConfig { priority: 0, criticality: 1, stack: 1 },
-    TaskConfig { priority: 1, criticality: 0, stack: 2 },
+    TaskConfig { priority: 0, criticality: 1, stack: 2 },
+    TaskConfig { priority: 1, criticality: 0, stack: 3 },
 ];
 
-const REGIONS: [Region; 5] = [
+const REGIONS: [Region; 6] = [
     Region { owner: Owner::Kernel, base: 0x20000000, size: 0xfb00, access: Access::ReadWrite, shared: false },
-    Region { owner: Owner::Task(0), base: 0x2000fc00, size: 0x400, access: Access::ReadOnly, shared: false },
+    Region { owner: Owner::Kernel, base: 0x08000000, size: 0x1f800, access: Access::ReadExecute, shared: false },
+    Region { owner: Owner::Task(0), base: 0x2000fc00, size: 0x400, access: Access::ReadOnly, shared: true },
     Region { owner: Owner::Task(1), base: 0x2000fb00, size: 0x100, access: Access::ReadWrite, shared: false },
-    Region { owner: Owner::Task(0), base: 0x08000000, size: 0x20000, access: Access::ReadExecute, shared: true },
-    Region { owner: Owner::Task(1), base: 0x08000000, size: 0x20000, access: Access::ReadExecute, shared: true },
+    Region { owner: Owner::Task(0), base: 0x0801fc00, size: 0x400, access: Access::ReadExecute, shared: false },
+    Region { owner: Owner::Task(1), base: 0x0801f800, size: 0x400, access: Access::ReadExecute, shared: false },
 ];
-
-const ENTRIES: [extern "C" fn() -> !; 2] = [measure, report];
 "#;
         assert_eq!(system.to_string(), expected);
+    }
+
+    // TESTS: REQ-CFG-005
+    #[test]
+    fn what_a_program_is_linked_into_is_printed_for_the_linker() {
+        let link = Link {
+            flash: memory(0x0801_F800, 0x400),
+            ram: memory(0, 0),
+        };
+        let expected = "MEMORY\n{\n  FLASH (rx) : ORIGIN = 0x0801f800, LENGTH = 0x400\n  RAM (rw) : ORIGIN = 0x00000000, LENGTH = 0x0\n}\n";
+        assert_eq!(link.to_string(), expected);
     }
 }

@@ -27,9 +27,14 @@ These are the house rules for writing DeRTOS: keep everything small, tidy and un
 
 - `#![no_std]`. No heap allocation in anything that runs on the device.
 - No `unsafe` outside the crates that touch the machine: the architecture
-  crates, `dertos-user` and `dertos-semihosting` (one trap instruction each)
-  and the boards. Each `unsafe` block carries a `// SAFETY:` comment stating
-  why it is sound.
+  crates, `dertos-user` (a trap instruction and the start-up code of a
+  task), `dertos-semihosting` (a trap instruction) and the boards. Each
+  `unsafe` block carries a `// SAFETY:` comment stating why it is sound.
+- A task, and every library that a task links, starts with
+  `#![forbid(unsafe_code)]` and does not contain the word outside
+  comments. `cargo xtask tasks` checks both. What cannot do without is
+  added to the list in `xtask/src/tasks.rs`, by file and with the reason
+  (ADR 0014).
 - Checked or explicitly wrapping arithmetic outside the core
   (`clippy::arithmetic_side_effects` is on).
 - No panicking calls (`unwrap`, `expect`, `panic!`) in code that runs on the

@@ -6,13 +6,15 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use crate::{BOARD_CRATE, BOARDS, EXTRACTED_DIR, Result, SCENARIOS, VERIFIED_CRATE};
-use crate::{build_board, capture, image, root, run, run_with, tools_dir};
+use crate::{BOARDS, DEVICE_CRATES, EXTRACTED_DIR, Result, SCENARIOS, VERIFIED_CRATE};
+use crate::{build_board, capture, images, root, run, run_with, tools_dir};
 
-/// The most flash (code and constant data) the image of a scenario may
-/// take, in bytes. The limit catches a step change, such as zeroed memory
-/// ending up in the image. A scenario with tasks takes about 6 KiB; the
-/// self-test carries the reference model as well, which grows with the core.
+/// The most flash (code and constant data) the kernel image of a scenario
+/// may take, in bytes. The limit catches a step change, such as zeroed
+/// memory ending up in the image. A kernel with tasks takes about 7 KiB;
+/// the self-test carries the reference model as well, which grows with the
+/// core. A task has no budget here: it is linked into the flash that its
+/// system describes, and does not link if it is larger.
 fn flash_budget(scenario: &str) -> u64 {
     if scenario == "selftest" {
         16 * 1024
@@ -89,7 +91,7 @@ pub fn core_surface() -> Result {
     Ok(())
 }
 
-/// Every image fits the flash budget.
+/// Every kernel image fits the flash budget.
 pub fn size() -> Result {
     let host = capture(&root(), "rustc", &["-vV"])?;
     let host = host
@@ -103,7 +105,9 @@ pub fn size() -> Result {
     for board in BOARDS {
         build_board(board)?;
         for scenario in SCENARIOS {
-            let image = image(board, scenario).display().to_string();
+            let images = images(board, scenario)?;
+            let image = images.first().ok_or("a scenario has a kernel")?;
+            let image = image.display().to_string();
             // The second line of the output is: text data bss dec hex filename.
             let sizes = capture(&root(), &llvm_size, &[&image])?;
             let mut numbers = sizes.lines().nth(1).unwrap_or_default().split_whitespace();
@@ -160,13 +164,11 @@ pub fn reproducible() -> Result {
     for board in BOARDS {
         build_board(board)?;
         let args = [
-            "build",
-            "--release",
-            "-p",
-            BOARD_CRATE,
-            "--target",
-            board.target,
-        ];
+            &["build", "--release"],
+            DEVICE_CRATES,
+            &["--target", board.target],
+        ]
+        .concat();
         run_with(
             &root(),
             "cargo",
@@ -174,10 +176,12 @@ pub fn reproducible() -> Result {
             &[("CARGO_TARGET_DIR", &second.display().to_string())],
         )?;
         for scenario in SCENARIOS {
-            let first = image(board, scenario);
-            let again = second.join(first.strip_prefix(root().join("target"))?);
-            if fs::read(&first)? != fs::read(&again)? {
-                return Err(format!("{} {scenario} differs between two builds", board.name).into());
+            for first in images(board, scenario)? {
+                let again = second.join(first.strip_prefix(root().join("target"))?);
+                if fs::read(&first)? != fs::read(&again)? {
+                    let name = first.file_name().unwrap_or_default().display();
+                    return Err(format!("{} {name} differs between two builds", board.name).into());
+                }
             }
         }
     }

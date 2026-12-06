@@ -1,31 +1,36 @@
-# The tasks of the `faults` scenario (src/bin/faults.rs).
+# The tasks of the `faults` scenario (tasks/src/bin/faults-*.rs).
 
 [[task]]
 name = "tampers"
 priority = 0
 criticality = 0
 stack = 1024
+code = 4096
 
 [[task]]
 name = "undefined"
 priority = 1
 criticality = 0
 stack = 1024
+code = 4096
 
 [[task]]
 name = "returns"
 priority = 2
 criticality = 0
 stack = 1024
+code = 4096
 
 [[task]]
 name = "strays"
 priority = 3
 criticality = 0
 stack = 1024
+code = 4096
 
 [[task]]
 name = "survivor"
 priority = 4
 criticality = 0
 stack = 1024
+code = 4096

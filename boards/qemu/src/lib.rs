@@ -1,11 +1,14 @@
-//! The QEMU boards: what the scenarios in `src/bin` have in common.
+//! The QEMU boards: what the kernel images of the scenarios in `src/bin`
+//! have in common.
 //!
 //! A scenario is a set of tasks, described in the file of its name in
-//! `systems/`. The build script lays each system out in the memory of the
-//! machine; this crate builds the kernel around the resulting tables, and
-//! prints a line for every change of the running task and one when the
-//! system ends. `cargo xtask qemu` compares that output with the file of the
-//! scenario's name in `expected/`, which is the same for every machine.
+//! `systems/`. Each task is a program of its own, in `tasks/`. The build
+//! scripts lay each system out in the memory of the machine; this crate
+//! builds the kernel around the resulting tables, and prints a line for
+//! every change of the running task and one when the system ends.
+//! `cargo xtask qemu` loads the kernel image and the tasks, and compares
+//! that output with the file of the scenario's name in `expected/`, which
+//! is the same for every machine.
 
 #![no_std]
 #![allow(
@@ -32,7 +35,7 @@ use dertos_arch_riscv32::{
     trap,
 };
 use dertos_kernel::config::{Region, TaskConfig};
-use dertos_kernel::{Board, Halt, Kernel};
+use dertos_kernel::{Board, Halt, Kernel, entry_of};
 use dertos_semihosting::{Console, exit};
 pub use trap::Context;
 
@@ -44,13 +47,37 @@ const CLOCK: Clock = Clock::new();
 const CLOCK: Clock = unsafe { Clock::new(0x0200_0000) };
 
 /// Clock ticks per millisecond; the clock rate differs between machines.
-pub const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
+const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
     Ok(hz) => hz / 1000,
     Err(_) => panic!("CLOCK_HZ is a number"),
 };
 
-/// The entry function of a task.
-pub type Entry = extern "C" fn() -> !;
+/// Declares the kernel image of the scenario `$name`: the tables of its
+/// system, the kernel for them, and the two functions that the reset code
+/// and the trap handler call.
+#[macro_export]
+macro_rules! scenario {
+    ($name:literal) => {
+        // `TASKS` and `REGIONS`.
+        include!(concat!(env!("OUT_DIR"), "/", $name, "/system.rs"));
+
+        static SYSTEM: $crate::System<{ TASKS.len() }> = $crate::System::new();
+
+        #[unsafe(no_mangle)]
+        extern "C" fn dertos_init() {
+            // SAFETY: the reset code calls this once, before the first
+            // trap, and the tables are the ones generated for this image.
+            unsafe { SYSTEM.init(&TASKS, &REGIONS) }
+        }
+
+        #[unsafe(no_mangle)]
+        unsafe extern "C" fn dertos_trap(code: u32, context: *mut $crate::Context) -> u32 {
+            // SAFETY: only the trap handler calls this, with what `trap`
+            // requires.
+            unsafe { SYSTEM.trap(code, context) }
+        }
+    };
+}
 
 /// A kernel with `N` tasks, and what the memory protection unit holds
 /// while each of them runs.
@@ -78,21 +105,17 @@ impl<const N: usize> System<N> {
         }
     }
 
-    /// Starts the kernel of the system that the tables describe. Task `i`
-    /// starts at `entries[i]`.
+    /// Starts the kernel of the system that the tables describe. Each task
+    /// starts where its code starts.
     ///
     /// # Safety
     ///
     /// Must be called once, by the reset code, before the first trap, and
     /// with the tables that the build script generated for this image: the
-    /// regions of the tasks are then memory, and the linker keeps everything
-    /// else out of it.
-    pub unsafe fn init(
-        &self,
-        tasks: &'static [TaskConfig; N],
-        regions: &'static [Region],
-        entries: [Entry; N],
-    ) {
+    /// regions of the tasks are then memory, and the linker keeps the
+    /// kernel out of it.
+    // IMPLEMENTS: REQ-TSK-001
+    pub unsafe fn init(&self, tasks: &'static [TaskConfig; N], regions: &'static [Region]) {
         // SAFETY: the caller guarantees that nothing else refers to the
         // kernel or to the protection table yet.
         let (kernel, protection) =
@@ -113,7 +136,7 @@ impl<const N: usize> System<N> {
             // No reference to the memory exists, because the task has not
             // run yet.
             let stack = unsafe { slice::from_raw_parts_mut(base, bytes / 4) };
-            Context::new(stack, *entries.get(tid)?)
+            Context::new(stack, entry_of(regions, tid)?)
         };
         let board = Qemu {
             clock: CLOCK,
@@ -202,14 +225,6 @@ impl Board for Qemu {
             Halt::StateCorrupt => writeln!(Console, "kernel state corrupt"),
         };
         exit(reason == Halt::NothingToRun)
-    }
-}
-
-/// Stops the calling task for good, by making a system call that does not
-/// exist.
-pub fn stop() -> ! {
-    loop {
-        dertos_user::syscall(u32::MAX, 0);
     }
 }
 

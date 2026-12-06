@@ -11,6 +11,7 @@
 mod assurance;
 mod deep;
 mod documents;
+mod tasks;
 mod trace;
 
 use std::error::Error;
@@ -60,6 +61,11 @@ const CHECKS: &[Check] = &[
         "coverage",
         "check how much of the code the host tests execute",
         assurance::coverage,
+    ),
+    (
+        "tasks",
+        "check that the tasks contain no unsafe code",
+        tasks::check,
     ),
     ("miri", "run host unit tests under Miri", miri),
     ("kani", "model-check the architecture shell", kani),
@@ -112,9 +118,14 @@ const BOARDS: &[Board] = &[
     },
 ];
 
-/// The crate that runs on the boards. Each scenario is one of its binaries,
-/// and must print the file of its name in `EXPECTED_DIR` on every board.
+/// The crates that run on the boards. Each scenario is a kernel image, a
+/// binary of the first, and a program `<scenario>-<task>` for each task of
+/// its system in `SYSTEMS_DIR`, a binary of the second. Together they must
+/// print the file of the scenario's name in `EXPECTED_DIR` on every board.
 const BOARD_CRATE: &str = "dertos-board-qemu";
+const TASKS_CRATE: &str = "dertos-qemu-tasks";
+const DEVICE_CRATES: &[&str] = &["-p", BOARD_CRATE, "-p", TASKS_CRATE];
+const SYSTEMS_DIR: &str = "boards/qemu/systems";
 const SCENARIOS: &[&str] = &["schedule", "faults", "isolation", "selftest"];
 const EXPECTED_DIR: &str = "boards/qemu/expected";
 
@@ -217,7 +228,9 @@ fn lint() -> Result {
     run(&root(), "cargo", &host)?;
     for board in BOARDS {
         let args = [
-            &["clippy", "-p", BOARD_CRATE, "--target", board.target],
+            &["clippy"],
+            DEVICE_CRATES,
+            &["--target", board.target],
             &deny[..],
         ]
         .concat();
@@ -232,13 +245,11 @@ fn build() -> Result {
 
 fn build_board(board: &Board) -> Result {
     let args = [
-        "build",
-        "--release",
-        "-p",
-        BOARD_CRATE,
-        "--target",
-        board.target,
-    ];
+        &["build", "--release"],
+        DEVICE_CRATES,
+        &["--target", board.target],
+    ]
+    .concat();
     run(&root(), "cargo", &args)
 }
 
@@ -285,10 +296,16 @@ fn qemu(name: &str) -> Result {
     }
 }
 
-/// Where the build puts the image of `scenario` for `board`.
-fn image(board: &Board, scenario: &str) -> PathBuf {
-    let target = root().join("target").join(board.target);
-    target.join("release").join(scenario)
+/// Where the build puts the programs of `scenario` for `board`: the kernel
+/// image first, then the program of each task.
+fn images(board: &Board, scenario: &str) -> Result<Vec<PathBuf>> {
+    let release = root().join("target").join(board.target).join("release");
+    let description = root().join(SYSTEMS_DIR).join(scenario);
+    let description = fs::read_to_string(description.with_extension("toml"))?;
+    let tasks = dertos_config::names(&description)?;
+    let tasks = tasks.iter().map(|task| format!("{scenario}-{task}"));
+    let programs = [scenario.to_owned()].into_iter().chain(tasks);
+    Ok(programs.map(|program| release.join(program)).collect())
 }
 
 /// Runs every scenario on `board`.
@@ -304,7 +321,14 @@ fn run_board(board: &Board) -> Result {
 /// failure through the emulator's exit status.
 fn run_scenario(board: &Board, scenario: &str) -> Result {
     let name = format!("{} {scenario}", board.name);
-    let image = image(board, scenario);
+    let images = images(board, scenario)?;
+    let (kernel, tasks) = images.split_first().ok_or("a scenario has a kernel")?;
+    // The emulator puts each task where it is linked, next to the kernel.
+    let mut loaded = Vec::new();
+    for task in tasks {
+        loaded.push("-device".to_owned());
+        loaded.push(format!("loader,file={}", path_str(task)?));
+    }
     let output = root().join(format!("target/qemu/{}-{scenario}.txt", board.name));
     fs::create_dir_all(output.parent().expect("output path has a parent"))?;
     let file = File::create(&output)?;
@@ -329,7 +353,8 @@ fn run_scenario(board: &Board, scenario: &str) -> Result {
         .args(emulation)
         .args(semihosting)
         .arg("-kernel")
-        .arg(&image)
+        .arg(kernel)
+        .args(loaded)
         .stdout(file.try_clone()?)
         .stderr(file)
         .spawn()

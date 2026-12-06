@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+dertos-config = { path = "../crates/dertos-config" }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 

@@ -21,7 +21,7 @@
 use core::ops::Range;
 pub use dertos_core::config;
 
-use dertos_core::config::{Owner, Region, TaskConfig, stack_holds, validate};
+use dertos_core::config::{Access, Owner, Region, TaskConfig, stack_holds, validate};
 use dertos_core::kernel::{Event, consistent, step, syscall};
 use dertos_core::task::{Stored, restore, store};
 pub use dertos_core::task::{Task, TaskState};
@@ -42,6 +42,15 @@ pub enum Trap {
 pub fn regions_of(regions: &[Region], tid: usize) -> impl Iterator<Item = &Region> {
     let owned = move |region: &&Region| matches!(region.owner, Owner::Task(owner) if owner == tid);
     regions.iter().filter(owned)
+}
+
+/// Where task `tid` starts: the first address of its code, which is the
+/// region that it may execute. `None` if it has no such region.
+// IMPLEMENTS: REQ-TSK-001
+pub fn entry_of(regions: &[Region], tid: usize) -> Option<u32> {
+    let mut code =
+        regions_of(regions, tid).filter(|region| matches!(region.access, Access::ReadExecute));
+    code.next().map(|region| region.base)
 }
 
 /// Why the system cannot continue.
@@ -517,6 +526,31 @@ mod tests {
         assert_eq!(bases(0), [0x200]);
         assert_eq!(bases(1), [0x100, 0x300]);
         assert_eq!(bases(2), []);
+    }
+
+    // TESTS: REQ-TSK-001
+    #[test]
+    fn a_task_starts_where_its_code_starts() {
+        let code = |tid, base| Region {
+            access: Access::ReadExecute,
+            ..stack(tid, base)
+        };
+        let constants = Region {
+            access: Access::ReadOnly,
+            ..stack(1, 0x800)
+        };
+        let regions = [
+            stack(0, 0x100),
+            code(1, 0x900),
+            constants,
+            code(0, 0x400),
+            stack(1, 0x200),
+        ];
+        assert_eq!(entry_of(&regions, 0), Some(0x400));
+        assert_eq!(entry_of(&regions, 1), Some(0x900));
+        // A task with nothing to execute, and one that does not exist.
+        assert_eq!(entry_of(&REGIONS, 0), None);
+        assert_eq!(entry_of(&regions, 2), None);
     }
 
     /// Task 0 sleeps until 50 and task 1 runs, or sleeps until 60 if `idle`:
