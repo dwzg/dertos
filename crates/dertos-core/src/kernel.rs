@@ -477,7 +477,7 @@ mod tests {
 
     /// Task 0 may set two notifications for task 1, and task 2 a third.
     /// Task 1 may set one for task 0.
-    const SIGNALS: [Signal; 3] = [
+    const SIGNALS: [Signal; 4] = [
         Signal {
             from: 1,
             to: 0,
@@ -492,6 +492,12 @@ mod tests {
             from: 2,
             to: 1,
             bits: 0b100,
+        },
+        // To the first task that does not exist.
+        Signal {
+            from: 0,
+            to: 3,
+            bits: 0b01,
         },
     ];
 
@@ -950,8 +956,16 @@ mod tests {
     #[test]
     fn a_task_that_notifies_as_no_signal_lets_it_is_stopped() {
         // Another task than a signal names, a notification that the signal
-        // does not include, none at all, and a task that does not exist.
-        for (to, bits) in [(2, 0b01), (1, 0b100), (1, 0b111), (1, 0), (9, 0b01)] {
+        // does not include, none at all, and a task that does not exist:
+        // with a signal that names it, and without.
+        for (to, bits) in [
+            (2, 0b01),
+            (1, 0b100),
+            (1, 0b111),
+            (1, 0),
+            (3, 0b01),
+            (9, 0b01),
+        ] {
             let mut tasks = clients();
             let refused = notify(&mut tasks, 0, to, bits);
             assert_eq!((refused.run, refused.deliver), (Some(2), Handover::Nothing));
