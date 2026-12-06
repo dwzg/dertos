@@ -32,7 +32,7 @@
 use core::arch::asm;
 use core::panic::PanicInfo;
 
-use dertos_core::kernel::{SYS_RECEIVE, SYS_REPLY, SYS_SEND, SYS_SLEEP_UNTIL};
+use dertos_core::kernel::{SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_SEND, SYS_SLEEP_UNTIL};
 
 /// What a task sends to another, and what it gets as an answer: four words,
 /// which travel in registers. What they mean is for the two tasks to agree.
@@ -41,6 +41,25 @@ pub type Message = [u32; 4];
 /// What the kernel leaves in the first word of a call when it has handed a
 /// message to the caller (`dertos_kernel::OK`).
 const OK: u32 = 0;
+
+/// What it leaves there when it has handed notifications to the caller
+/// (`dertos_kernel::NOTIFIED`).
+const NOTIFIED: u32 = 1;
+
+/// What a task gets when it asks for a message.
+pub enum Received {
+    /// A message, and the task that sent it. That task waits until it is
+    /// answered with [`reply`].
+    Message {
+        /// The task that sent the message.
+        from: usize,
+        /// The message.
+        message: Message,
+    },
+    /// The notifications that tasks have set for this one since it last
+    /// got some: one bit each, and at least one.
+    Notifications(u32),
+}
 
 /// Declares the function that the task runs: one that takes nothing and
 /// never returns.
@@ -78,12 +97,25 @@ pub fn send(to: usize, message: Message) -> Option<Message> {
     (status == OK).then_some(answer)
 }
 
-/// Waits for a message. Returns the task that sent it, and the message.
-/// That task waits until it is answered with [`reply`].
+/// Waits for a message or for notifications, and returns what has come.
+/// Notifications come first, and all at once.
 // IMPLEMENTS: REQ-IPC-005
-pub fn receive() -> (usize, Message) {
-    let (_, from, message) = syscall(SYS_RECEIVE, 0, [0; 4]);
-    (from, message)
+// IMPLEMENTS: REQ-NTF-004
+pub fn receive() -> Received {
+    let (status, from, message) = syscall(SYS_RECEIVE, 0, [0; 4]);
+    if status == NOTIFIED {
+        Received::Notifications(message[0])
+    } else {
+        Received::Message { from, message }
+    }
+}
+
+/// Sets the notifications `bits` for task `to`, and does not wait: the
+/// task gets them when it next asks for a message, or at once if it waits
+/// for one. A task that notifies as its system does not let it is stopped.
+// IMPLEMENTS: REQ-NTF-004
+pub fn notify(to: usize, bits: u32) {
+    syscall(SYS_NOTIFY, to, [bits, 0, 0, 0]);
 }
 
 /// Answers the message of task `to`, which continues with `message`. A task

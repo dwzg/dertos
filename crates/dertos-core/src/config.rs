@@ -71,6 +71,19 @@ pub struct Channel {
     pub to: usize,
 }
 
+/// One entry of the static signal table: a task that may notify another,
+/// and the notifications that it may set for it. Notifying never makes the
+/// sender wait, so any task may be allowed to notify any other.
+#[derive(Clone, Copy)]
+pub struct Signal {
+    /// The index of the task that notifies.
+    pub from: usize,
+    /// The index of the task that is notified.
+    pub to: usize,
+    /// The notifications that `from` may set for `to`: one bit each.
+    pub bits: u32,
+}
+
 /// One past the last address there is.
 const ADDRESS_SPACE: u64 = 0x1_0000_0000;
 

@@ -17,7 +17,8 @@ it is written without unsafe code. Tasks send each other small messages
 and wait for the answer. Who may send to whom is part of the description:
 only to a more urgent task, which is proven to rule out tasks that wait
 for each other, and a task whose partner has been stopped continues with
-an error. At every entry the kernel checks that its own state
+an error. In any direction that the description allows, a task can
+notify another without waiting. At every entry the kernel checks that its own state
 is one the proofs say is possible, and halts if a hardware fault has
 changed it. The same scenarios produce the same trace on all three
 architectures. Requirements, code, proofs and tests are tied together by

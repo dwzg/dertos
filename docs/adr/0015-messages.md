@@ -86,7 +86,7 @@ critical one.
 
 - A task cannot send to a less urgent task, in particular not a critical
   task to a less critical one. That direction uses notifications, which
-  never make the sender wait (the next step of Phase 3).
+  never make the sender wait (ADR 0016).
 - Two tasks of the same priority cannot send to each other. One of them
   is the server and gets the more urgent priority.
 - A client is delayed by its server and by the server's other clients.

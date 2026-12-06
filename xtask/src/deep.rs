@@ -269,10 +269,28 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "A task takes every message to be from the first task",
             file: USER,
-            original: "    (from, message)\n",
-            seeded: "    (from.saturating_sub(from), message)\n",
+            original: "Received::Message { from, message }",
+            seeded: "Received::Message { from: from.saturating_sub(from), message }",
         },
         "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "Notifications are taken for a message",
+            file: USER,
+            original: "if status == NOTIFIED {",
+            seeded: "if status == NOTIFIED && from != 0 {",
+        },
+        "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "A task sets one notification more than it was asked to",
+            file: USER,
+            original: "[bits, 0, 0, 0]",
+            seeded: "[bits | 1, 0, 0, 0]",
+        },
+        "mps2-an505",
     ),
     (
         Fault {

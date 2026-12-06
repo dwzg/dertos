@@ -26,9 +26,9 @@
 pub mod config;
 pub mod exhaustive;
 
-use dertos_core::config::Channel;
+use dertos_core::config::{Channel, Signal};
 use dertos_core::kernel::{
-    self, Decision, Event, SYS_RECEIVE, SYS_REPLY, SYS_SEND, SYS_SLEEP_UNTIL,
+    self, Decision, Event, Handover, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_SEND, SYS_SLEEP_UNTIL,
 };
 use dertos_core::task::{self, Stored, Task, TaskState};
 use dertos_core::{sched, timer};
@@ -66,13 +66,15 @@ pub fn wake_expired(tasks: &mut [Task], now: u64) {
 }
 
 /// What system call `number` means when task `tid` makes it and names the
-/// task `partner` and the time `time`.
-pub fn syscall(tid: usize, number: u32, partner: usize, time: u64) -> Event {
+/// task `partner`, the notifications `bits` and the time `time`.
+pub fn syscall(tid: usize, number: u32, partner: usize, bits: u32, time: u64) -> Event {
+    let to = partner;
     match number {
         SYS_SLEEP_UNTIL => Event::Sleep { tid, wake_at: time },
-        SYS_SEND => Event::Send { tid, to: partner },
+        SYS_SEND => Event::Send { tid, to },
         SYS_RECEIVE => Event::Receive { tid },
-        SYS_REPLY => Event::Reply { tid, to: partner },
+        SYS_REPLY => Event::Reply { tid, to },
+        SYS_NOTIFY => Event::Notify { tid, to, bits },
         _ => Event::Fault { tid },
     }
 }
@@ -99,6 +101,20 @@ pub fn waits_permitted(tasks: &[Task], channels: &[Channel]) -> bool {
     tasks.iter().enumerate().all(has_channel)
 }
 
+/// Whether no task waits for a message although it has a notification that
+/// it has not taken.
+pub fn attentive(tasks: &[Task]) -> bool {
+    let waits = |task: &&Task| matches!(task.state, TaskState::Receiving);
+    tasks.iter().filter(waits).all(|task| task.pending == 0)
+}
+
+/// Whether one signal lets task `from` set every one of `bits` for task
+/// `to`.
+fn allowed(signals: &[Signal], from: usize, to: usize, bits: u32) -> bool {
+    let lets = |signal: &Signal| (signal.from, signal.to) == (from, to) && bits & !signal.bits == 0;
+    signals.iter().any(lets)
+}
+
 /// The task that an event comes from, unless it comes from the timer.
 fn source(event: &Event) -> Option<usize> {
     match *event {
@@ -107,6 +123,7 @@ fn source(event: &Event) -> Option<usize> {
         | Event::Send { tid, .. }
         | Event::Receive { tid }
         | Event::Reply { tid, .. }
+        | Event::Notify { tid, .. }
         | Event::Fault { tid } => Some(tid),
     }
 }
@@ -130,24 +147,24 @@ fn stop(tasks: &mut [Task], tid: usize) {
 }
 
 /// What `event` does to the tasks, given that the task `tid` that it comes
-/// from is runnable. Returns the message that is handed over: from the
-/// first task to the second.
+/// from is runnable. Returns what is handed to a task.
 fn apply(
     tasks: &mut [Task],
     channels: &[Channel],
+    signals: &[Signal],
     tid: usize,
     event: Event,
-) -> Option<(usize, usize)> {
+) -> Handover {
     let state = |tasks: &[Task], tid: usize| tasks.get(tid).map(|task| task.state);
     match event {
-        Event::Timer => None,
+        Event::Timer => Handover::Nothing,
         Event::Sleep { wake_at, .. } => {
             set(tasks, tid, TaskState::Sleeping(wake_at));
-            None
+            Handover::Nothing
         }
         Event::Fault { .. } => {
             stop(tasks, tid);
-            None
+            Handover::Nothing
         }
         Event::Send { to, .. } => {
             let receiver = state(tasks, to).filter(|_| permitted(channels, tid, to));
@@ -156,21 +173,31 @@ fn apply(
                 Some(TaskState::Receiving) => {
                     set(tasks, to, TaskState::Runnable);
                     set(tasks, tid, TaskState::Awaiting(to));
-                    Some((tid, to))
+                    Handover::Message { from: tid, to }
                 }
                 // A message to a task that has faulted fails at once.
-                Some(TaskState::Faulted) => None,
+                Some(TaskState::Faulted) => Handover::Nothing,
                 Some(_) => {
                     set(tasks, tid, TaskState::Sending(to));
-                    None
+                    Handover::Nothing
                 }
                 None => {
                     stop(tasks, tid);
-                    None
+                    Handover::Nothing
                 }
             }
         }
         Event::Receive { .. } => {
+            // Notifications come before messages, and all at once.
+            let pending = tasks
+                .get_mut(tid)
+                .map_or(0, |task| core::mem::take(&mut task.pending));
+            if pending != 0 {
+                return Handover::Notification {
+                    to: tid,
+                    bits: pending,
+                };
+            }
             let sender = tasks
                 .iter()
                 .enumerate()
@@ -180,30 +207,57 @@ fn apply(
             match sender {
                 Some(from) => {
                     set(tasks, from, TaskState::Awaiting(tid));
-                    Some((from, tid))
+                    Handover::Message { from, to: tid }
                 }
                 None => {
                     set(tasks, tid, TaskState::Receiving);
-                    None
+                    Handover::Nothing
                 }
             }
         }
         Event::Reply { to, .. } => {
             if matches!(state(tasks, to), Some(TaskState::Awaiting(of)) if of == tid) {
                 set(tasks, to, TaskState::Runnable);
-                Some((tid, to))
+                Handover::Message { from: tid, to }
             } else {
                 stop(tasks, tid);
-                None
+                Handover::Nothing
+            }
+        }
+        Event::Notify { to, bits, .. } => {
+            let may = bits != 0 && allowed(signals, tid, to, bits);
+            match tasks.get_mut(to).filter(|_| may) {
+                None => {
+                    stop(tasks, tid);
+                    Handover::Nothing
+                }
+                Some(receiver) => match receiver.state {
+                    // A task that waits for a message gets them at once.
+                    TaskState::Receiving => {
+                        receiver.state = TaskState::Runnable;
+                        Handover::Notification { to, bits }
+                    }
+                    TaskState::Faulted => Handover::Nothing,
+                    _ => {
+                        receiver.pending |= bits;
+                        Handover::Nothing
+                    }
+                },
             }
         }
     }
 }
 
 /// One kernel entry: applies `event`, wakes the tasks that are due at `now`,
-/// and decides what runs, when to wake up next, and which message is handed
-/// over.
-pub fn step(tasks: &mut [Task], channels: &[Channel], event: Event, now: u64) -> Decision {
+/// and decides what runs, when to wake up next, and what is handed to a
+/// task.
+pub fn step(
+    tasks: &mut [Task],
+    channels: &[Channel],
+    signals: &[Signal],
+    event: Event,
+    now: u64,
+) -> Decision {
     // Only a runnable task can cause an event; any other is ignored.
     let runs = |tid: usize| {
         tasks
@@ -211,8 +265,8 @@ pub fn step(tasks: &mut [Task], channels: &[Channel], event: Event, now: u64) ->
             .is_some_and(|task| matches!(task.state, TaskState::Runnable))
     };
     let deliver = match source(&event) {
-        Some(tid) if runs(tid) => apply(tasks, channels, tid, event),
-        _ => None,
+        Some(tid) if runs(tid) => apply(tasks, channels, signals, tid, event),
+        _ => Handover::Nothing,
     };
     wake_expired(tasks, now);
     Decision {
@@ -224,12 +278,14 @@ pub fn step(tasks: &mut [Task], channels: &[Channel], event: Event, now: u64) ->
 
 /// Whether a kernel entry at time `last` can have left this state: `current`
 /// is the task that the scheduler selects, no task sleeps until a time
-/// before `last`, and every task that waits for a task has a channel to it.
+/// before `last`, every task that waits for a task has a channel to it, and
+/// none waits for a message although it has a notification.
 pub fn consistent(tasks: &[Task], channels: &[Channel], current: Option<usize>, last: u64) -> bool {
     let settled = |wake_at| wake_at >= last;
     current == pick_next(tasks)
         && tasks.iter().filter_map(wake_time).all(settled)
         && waits_permitted(tasks, channels)
+        && attentive(tasks)
 }
 
 /// The three numbers as which the kernel keeps a state between two entries.
@@ -277,12 +333,26 @@ pub fn same_tasks(left: &[Task], right: &[Task]) -> bool {
 }
 
 fn same_task(left: &Task, right: &Task) -> bool {
-    left.priority == right.priority && stored(left.state) == stored(right.state)
+    left.priority == right.priority
+        && stored(left.state) == stored(right.state)
+        && left.pending == right.pending
+}
+
+/// Whether the same is handed to the same task.
+pub fn same_handover(left: &Handover, right: &Handover) -> bool {
+    // What is handed over, the tasks that it names, and the notifications.
+    let parts = |handover: &Handover| match *handover {
+        Handover::Nothing => (0, 0, 0, 0),
+        Handover::Message { from, to } => (1, from, to, 0),
+        Handover::Notification { to, bits } => (2, 0, to, bits),
+    };
+    parts(left) == parts(right)
 }
 
 /// Whether two events are equal.
 pub fn same_event(left: &Event, right: &Event) -> bool {
-    // The kind of event, and the task and the time that it names.
+    // The kind of event, and the task and the time or the notifications
+    // that it names.
     let parts = |event: &Event| match *event {
         Event::Timer => (0, 0, 0),
         Event::Sleep { wake_at, .. } => (1, 0, wake_at),
@@ -290,8 +360,18 @@ pub fn same_event(left: &Event, right: &Event) -> bool {
         Event::Receive { .. } => (3, 0, 0),
         Event::Reply { to, .. } => (4, to, 0),
         Event::Fault { .. } => (5, 0, 0),
+        Event::Notify { to, bits, .. } => (6, to, u64::from(bits)),
     };
     source(left) == source(right) && parts(left) == parts(right)
+}
+
+/// Who may send to whom, and who may notify whom.
+#[derive(Clone, Copy)]
+pub struct Tables<'a> {
+    /// The channels.
+    pub channels: &'a [Channel],
+    /// The signals.
+    pub signals: &'a [Signal],
 }
 
 /// Runs the core and the model on the same input and names the first
@@ -300,7 +380,7 @@ pub fn same_event(left: &Event, right: &Event) -> bool {
 /// `event` is called twice, because the core's events cannot be copied.
 pub fn compare(
     tasks: &[Task],
-    channels: &[Channel],
+    tables: Tables,
     event: impl Fn() -> Event,
     now: u64,
 ) -> Result<(), &'static str> {
@@ -313,10 +393,10 @@ pub fn compare(
     if !agree_on_wake_expired(tasks, now) {
         return Err("wake_expired");
     }
-    if !agree_on_step(tasks, channels, event, now) {
+    if !agree_on_step(tasks, tables, event, now) {
         return Err("step");
     }
-    if !agree_on_consistent(tasks, channels, now) {
+    if !agree_on_consistent(tasks, tables.channels, now) {
         return Err("consistent");
     }
     Ok(())
@@ -338,22 +418,20 @@ fn agree_on_wake_expired(tasks: &[Task], now: u64) -> bool {
     })
 }
 
-fn agree_on_step(
-    tasks: &[Task],
-    channels: &[Channel],
-    event: impl Fn() -> Event,
-    now: u64,
-) -> bool {
+fn agree_on_step(tasks: &[Task], tables: Tables, event: impl Fn() -> Event, now: u64) -> bool {
+    let Tables { channels, signals } = tables;
     on_two_copies(tasks, |core_tasks, model_tasks| {
-        let decided = kernel::step(core_tasks, channels, event(), now);
-        let expected = step(model_tasks, channels, event(), now);
+        let decided = kernel::step(core_tasks, channels, signals, event(), now);
+        let expected = step(model_tasks, channels, signals, event(), now);
         // The core must also accept the state that it has just left, if it
-        // started from one in which nobody waited without a channel.
+        // started from one in which nobody waited without a channel, or
+        // for a message with a notification.
         let left_consistent = kernel::consistent(core_tasks, channels, decided.run, now);
+        let found_consistent = waits_permitted(tasks, channels) && attentive(tasks);
         decided.run == expected.run
             && decided.wake_at == expected.wake_at
-            && decided.deliver == expected.deliver
-            && (left_consistent || !waits_permitted(tasks, channels))
+            && same_handover(&decided.deliver, &expected.deliver)
+            && (left_consistent || !found_consistent)
     })
 }
 
@@ -386,6 +464,7 @@ fn on_two_copies(tasks: &[Task], run: impl FnOnce(&mut [Task], &mut [Task]) -> b
 const IDLE: Task = Task {
     priority: 0,
     state: TaskState::Faulted,
+    pending: 0,
 };
 
 /// Model-checked comparison (run with `cargo kani`): for every table of up
@@ -414,7 +493,18 @@ mod proofs {
         core::array::from_fn(|_| Task {
             priority: kani::any(),
             state: any_state(),
+            pending: kani::any(),
         })
+    }
+
+    /// Up to two signals between any tasks.
+    fn any_signals() -> ([Signal; 2], usize) {
+        let signals = core::array::from_fn(|_| Signal {
+            from: kani::any(),
+            to: kani::any(),
+            bits: kani::any(),
+        });
+        (signals, kani::any_where(|count| *count <= 2))
     }
 
     /// Up to two channels between any tasks.
@@ -462,26 +552,35 @@ mod proofs {
     // MODEL-CHECKS: REQ-IPC-001
     // MODEL-CHECKS: REQ-IPC-002
     // MODEL-CHECKS: REQ-IPC-003
+    // MODEL-CHECKS: REQ-NTF-001
+    // MODEL-CHECKS: REQ-NTF-002
     #[kani::proof]
     #[kani::unwind(5)]
     fn step_agrees_with_model() {
         let (table, now) = (any_table(), kani::any());
         let (channels, count) = any_channels();
-        let (kind, tid, to, wake_at): (u8, usize, usize, u64) = kani::any();
+        let (signals, signal_count) = any_signals();
+        let tables = Tables {
+            channels: &channels[..count],
+            signals: &signals[..signal_count],
+        };
+        let (kind, tid, to, bits, wake_at): (u8, usize, usize, u32, u64) = kani::any();
         let event = || match kind {
             0 => Event::Timer,
             1 => Event::Fault { tid },
             2 => Event::Send { tid, to },
             3 => Event::Receive { tid },
             4 => Event::Reply { tid, to },
+            5 => Event::Notify { tid, to, bits },
             _ => Event::Sleep { tid, wake_at },
         };
         for len in 0..=table.len() {
-            assert!(agree_on_step(&table[..len], &channels[..count], event, now));
+            assert!(agree_on_step(&table[..len], tables, event, now));
         }
     }
 
     // MODEL-CHECKS: REQ-KRN-003
+    // MODEL-CHECKS: REQ-NTF-003
     #[kani::proof]
     #[kani::unwind(5)]
     fn consistent_agrees_with_model() {
@@ -507,8 +606,11 @@ mod proofs {
     // MODEL-CHECKS: REQ-SYS-001
     #[kani::proof]
     fn syscall_agrees_with_model() {
-        let (tid, number, partner, time) = kani::any();
-        let decoded = kernel::syscall(tid, number, partner, time);
-        assert!(same_event(&decoded, &syscall(tid, number, partner, time)));
+        let (tid, number, partner, bits, time) = kani::any();
+        let decoded = kernel::syscall(tid, number, partner, bits, time);
+        assert!(same_event(
+            &decoded,
+            &syscall(tid, number, partner, bits, time)
+        ));
     }
 }

@@ -12,10 +12,12 @@
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use dertos_core::config::{Access, Channel, Owner, Region, TaskConfig};
-use dertos_core::kernel::{self, Event, SYS_RECEIVE, SYS_REPLY, SYS_SEND, SYS_SLEEP_UNTIL};
+use dertos_core::config::{Access, Channel, Owner, Region, Signal, TaskConfig};
+use dertos_core::kernel::{
+    self, Event, Handover, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_SEND, SYS_SLEEP_UNTIL,
+};
 use dertos_core::task::{Task, TaskState};
-use dertos_kernel::{Board, Halt, Kernel, OK, Registers, Trap};
+use dertos_kernel::{Board, Halt, Kernel, NOTIFIED, OK, Registers, Trap};
 use dertos_model as model;
 use proptest::prelude::*;
 
@@ -25,7 +27,7 @@ const TASKS: usize = 6;
 /// copied freely (nothing in the kernel needs it), so the tests generate
 /// recipes and build the real values from them.
 #[derive(Clone, Copy, Debug)]
-struct TaskRecipe(u8, StateRecipe);
+struct TaskRecipe(u8, StateRecipe, u32);
 
 #[derive(Clone, Copy, Debug)]
 enum StateRecipe {
@@ -50,6 +52,7 @@ impl TaskRecipe {
         Task {
             priority: self.0,
             state,
+            pending: self.2,
         }
     }
 }
@@ -64,7 +67,9 @@ fn any_task() -> impl Strategy<Value = TaskRecipe> {
         (0..TASKS + 1).prop_map(StateRecipe::Sending),
         (0..TASKS + 1).prop_map(StateRecipe::Awaiting),
     ];
-    (0..4u8, state).prop_map(|(priority, state)| TaskRecipe(priority, state))
+    let pending = prop_oneof![Just(0u32), 0..8u32, any::<u32>()];
+    (0..4u8, state, pending)
+        .prop_map(|(priority, state, pending)| TaskRecipe(priority, state, pending))
 }
 
 /// A recipe for an event.
@@ -76,6 +81,7 @@ enum Recipe {
     Send(usize, usize),
     Receive(usize),
     Reply(usize, usize),
+    Notify(usize, usize, u32),
 }
 
 impl Recipe {
@@ -87,6 +93,7 @@ impl Recipe {
             Recipe::Send(tid, to) => Event::Send { tid, to },
             Recipe::Receive(tid) => Event::Receive { tid },
             Recipe::Reply(tid, to) => Event::Reply { tid, to },
+            Recipe::Notify(tid, to, bits) => Event::Notify { tid, to, bits },
         }
     }
 }
@@ -102,6 +109,17 @@ fn channels(pairs: &[(usize, usize)]) -> Vec<Channel> {
     pairs.iter().map(channel).collect()
 }
 
+/// Who may notify whom, and with what: tasks that exist, and now and then
+/// one that does not.
+fn any_grants() -> impl Strategy<Value = Vec<(usize, usize, u32)>> {
+    prop::collection::vec((0..TASKS + 1, 0..TASKS + 1, 0..8u32), 0..12)
+}
+
+fn signals(grants: &[(usize, usize, u32)]) -> Vec<Signal> {
+    let signal = |&(from, to, bits)| Signal { from, to, bits };
+    grants.iter().map(signal).collect()
+}
+
 fn any_recipe() -> impl Strategy<Value = Recipe> {
     let tid = prop_oneof![0..TASKS + 2, any::<usize>()];
     let wake_at = prop_oneof![0..200u64, any::<u64>()];
@@ -112,7 +130,8 @@ fn any_recipe() -> impl Strategy<Value = Recipe> {
         (tid.clone(), wake_at).prop_map(|(tid, wake_at)| Recipe::Sleep(tid, wake_at)),
         (tid.clone(), to.clone()).prop_map(|(tid, to)| Recipe::Send(tid, to)),
         tid.clone().prop_map(Recipe::Receive),
-        (tid, to).prop_map(|(tid, to)| Recipe::Reply(tid, to)),
+        (tid.clone(), to.clone()).prop_map(|(tid, to)| Recipe::Reply(tid, to)),
+        (tid, to, 0..8u32).prop_map(|(tid, to, bits)| Recipe::Notify(tid, to, bits)),
     ]
 }
 
@@ -125,23 +144,26 @@ proptest! {
     // TESTS: REQ-IPC-001
     // TESTS: REQ-IPC-002
     // TESTS: REQ-IPC-003
+    // TESTS: REQ-NTF-001
+    // TESTS: REQ-NTF-002
     #[test]
     fn core_follows_the_model_through_a_sequence_of_events(
         tasks in prop::collection::vec(any_task(), 0..=TASKS),
         pairs in any_pairs(),
+        grants in any_grants(),
         steps in prop::collection::vec((any_recipe(), 0..20u64), 0..40),
     ) {
         let mut core_tasks: Vec<Task> = tasks.iter().map(|recipe| recipe.task()).collect();
         let mut model_tasks = core_tasks.clone();
-        let channels = channels(&pairs);
+        let (channels, signals) = (channels(&pairs), signals(&grants));
         let mut now = 0u64;
         for (recipe, pause) in steps {
             now += pause;
-            let decided = kernel::step(&mut core_tasks, &channels, recipe.event(), now);
-            let expected = model::step(&mut model_tasks, &channels, recipe.event(), now);
+            let decided = kernel::step(&mut core_tasks, &channels, &signals, recipe.event(), now);
+            let expected = model::step(&mut model_tasks, &channels, &signals, recipe.event(), now);
             prop_assert_eq!(decided.run, expected.run);
             prop_assert_eq!(decided.wake_at, expected.wake_at);
-            prop_assert_eq!(decided.deliver, expected.deliver);
+            prop_assert!(model::same_handover(&decided.deliver, &expected.deliver));
             prop_assert!(model::same_tasks(&core_tasks, &model_tasks));
         }
     }
@@ -150,12 +172,14 @@ proptest! {
     #[test]
     fn syscall_decoding_follows_the_model(
         tid: usize,
-        number in 0..6u32,
+        number in 0..7u32,
         partner: usize,
+        bits: u32,
         time: u64,
     ) {
-        let decoded = kernel::syscall(tid, number, partner, time);
-        prop_assert!(model::same_event(&decoded, &model::syscall(tid, number, partner, time)));
+        let decoded = kernel::syscall(tid, number, partner, bits, time);
+        let expected = model::syscall(tid, number, partner, bits, time);
+        prop_assert!(model::same_event(&decoded, &expected));
     }
 }
 
@@ -217,12 +241,14 @@ fn any_action() -> impl Strategy<Value = Action> {
         3 => Just(SYS_SEND),
         3 => Just(SYS_RECEIVE),
         3 => Just(SYS_REPLY),
+        3 => Just(SYS_NOTIFY),
         1 => any::<u32>(),
     ];
     let partner = prop_oneof![8 => 0..TASKS as u32 + 1, 1 => any::<u32>()];
-    // The first word is also the low half of a time, the second its high.
+    // The first word is also the low half of a time, the second its high;
+    // and the first is the notifications to set.
     let message = (
-        0..200u32,
+        prop_oneof![0..8u32, 0..200u32],
         prop_oneof![9 => Just(0u32), 1 => any::<u32>()],
         any::<[u32; 2]>(),
     );
@@ -242,13 +268,19 @@ proptest! {
     // TESTS: REQ-CTX-001
     // TESTS: REQ-CTX-002
     // TESTS: REQ-IPC-005
+    // TESTS: REQ-NTF-004
     #[test]
     fn kernel_glue_carries_out_what_the_model_decides(
         priorities in prop::array::uniform::<_, TASKS>(0..3u8),
         pairs in prop::collection::vec((0..TASKS, 0..TASKS), 0..16),
+        grants in prop::collection::vec((0..TASKS, 0..TASKS, 0..8u32), 0..16),
         actions in prop::collection::vec((any_action(), 0..20u64), 1..80),
     ) {
-        let tasks = priorities.map(|priority| Task { priority, state: TaskState::Runnable });
+        let tasks = priorities.map(|priority| Task {
+            priority,
+            state: TaskState::Runnable,
+            pending: 0,
+        });
         // The registers of a task are one number here. It is unique and
         // changes every time the task is interrupted, so a mixed-up or
         // stale one is noticed.
@@ -260,7 +292,7 @@ proptest! {
             .into_iter()
             .filter(|(from, to)| priorities[*to] < priorities[*from])
             .collect();
-        let channels = channels(&permitted);
+        let (channels, signals) = (channels(&permitted), signals(&grants));
         let mut model_tasks = tasks;
         let mut current: Option<usize> = None;
 
@@ -278,7 +310,7 @@ proptest! {
             access: Access::ReadWrite,
             shared: false,
         });
-        let mut kernel = Kernel::boot(&board, &config, &regions, &channels, |tid, _| {
+        let mut kernel = Kernel::boot(&board, &config, &regions, &channels, &signals, |tid, _| {
             Some(Saved { id: registers[tid], words: words[tid] })
         });
         // A position in the stack of a task, and one in no stack.
@@ -299,7 +331,7 @@ proptest! {
                 (Action::Syscall(call), Some(tid)) => {
                     let [number, partner, low, high, ..] = call;
                     let time = u64::from(high) << 32 | u64::from(low);
-                    let event = model::syscall(tid, number, partner as usize, time);
+                    let event = model::syscall(tid, number, partner as usize, low, time);
                     (Trap::Syscall, call, in_stack(tid), event)
                 }
                 (Action::Fault, Some(tid)) => {
@@ -319,12 +351,19 @@ proptest! {
             if let Some(tid) = current {
                 words[tid] = call;
             }
-            let expected = model::step(&mut model_tasks, &channels, event, now);
-            // A message that is handed over replaces the words of the task
-            // that gets it; nothing else changes any.
-            if let Some((from, to)) = expected.deliver {
-                let [_, _, message @ ..] = words[from];
-                words[to] = [OK, from as u32, message[0], message[1], message[2], message[3]];
+            let expected = model::step(&mut model_tasks, &channels, &signals, event, now);
+            // What is handed to a task replaces its words; nothing else
+            // changes any.
+            match expected.deliver {
+                Handover::Nothing => {}
+                Handover::Message { from, to } => {
+                    let [_, _, message @ ..] = words[from];
+                    let [first, second, third, fourth] = message;
+                    words[to] = [OK, from as u32, first, second, third, fourth];
+                }
+                Handover::Notification { to, bits } => {
+                    words[to] = [NOTIFIED, 0, bits, 0, 0, 0];
+                }
             }
 
             let entered = catch_unwind(AssertUnwindSafe(|| {

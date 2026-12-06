@@ -34,7 +34,7 @@ use dertos_arch_riscv32::{
     pmp::{Protection, protect},
     trap,
 };
-use dertos_kernel::config::{Channel, Region, TaskConfig};
+use dertos_kernel::config::{Channel, Region, Signal, TaskConfig};
 use dertos_kernel::{Board, Halt, Kernel, entry_of};
 use dertos_semihosting::{Console, exit};
 pub use trap::Context;
@@ -58,7 +58,7 @@ const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
 #[macro_export]
 macro_rules! scenario {
     ($name:literal) => {
-        // `TASKS`, `REGIONS` and `CHANNELS`.
+        // `TASKS`, `REGIONS`, `CHANNELS` and `SIGNALS`.
         include!(concat!(env!("OUT_DIR"), "/", $name, "/system.rs"));
 
         static SYSTEM: $crate::System<{ TASKS.len() }> = $crate::System::new();
@@ -67,7 +67,7 @@ macro_rules! scenario {
         extern "C" fn dertos_init() {
             // SAFETY: the reset code calls this once, before the first
             // trap, and the tables are the ones generated for this image.
-            unsafe { SYSTEM.init(&TASKS, &REGIONS, &CHANNELS) }
+            unsafe { SYSTEM.init(&TASKS, &REGIONS, &CHANNELS, &SIGNALS) }
         }
 
         #[unsafe(no_mangle)]
@@ -120,6 +120,7 @@ impl<const N: usize> System<N> {
         tasks: &'static [TaskConfig; N],
         regions: &'static [Region],
         channels: &'static [Channel],
+        signals: &'static [Signal],
     ) {
         // SAFETY: the caller guarantees that nothing else refers to the
         // kernel or to the protection table yet.
@@ -147,7 +148,9 @@ impl<const N: usize> System<N> {
             clock: CLOCK,
             entries: 0,
         };
-        kernel.write(Kernel::boot(board, tasks, regions, channels, start));
+        kernel.write(Kernel::boot(
+            board, tasks, regions, channels, signals, start,
+        ));
     }
 
     /// Handles a trap. `context` holds the registers of what was

@@ -5,7 +5,7 @@
 #![forbid(unsafe_code)]
 
 use dertos_qemu_tasks::{QUIT, answer, sleep_until_ms};
-use dertos_user::{receive, reply, stop};
+use dertos_user::{Received, receive, reply, stop};
 
 dertos_user::task!(main);
 
@@ -18,7 +18,10 @@ fn main() -> ! {
     sleep_until_ms(10);
     let mut taken = 0u32;
     loop {
-        let (from, message) = receive();
+        // No task may notify this one.
+        let Received::Message { from, message } = receive() else {
+            stop()
+        };
         if message == QUIT {
             stop()
         }

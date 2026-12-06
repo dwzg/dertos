@@ -27,6 +27,8 @@ pub struct Task {
     pub priority: u8,
     /// Current state.
     pub state: TaskState,
+    /// The notifications that the task has not taken yet: one bit each.
+    pub pending: u32,
 }
 
 /// The state of a task as the kernel keeps it between two entries: three

@@ -50,7 +50,14 @@ const fn memory(base: u32, size: u32) -> Memory {
 
 /// The scenarios: each has a system in `systems`, a kernel image of its
 /// name, and a program `<scenario>-<task>` for each of its tasks.
-pub const SCENARIOS: &[&str] = &["schedule", "faults", "isolation", "ipc", "selftest"];
+pub const SCENARIOS: &[&str] = &[
+    "schedule",
+    "faults",
+    "isolation",
+    "ipc",
+    "notify",
+    "selftest",
+];
 
 /// The machine that the target being built for runs on.
 pub fn machine() -> &'static Machine {

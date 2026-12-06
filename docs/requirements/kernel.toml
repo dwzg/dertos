@@ -107,14 +107,15 @@ title = "Every kernel entry applies the event, wakes due sleepers and decides"
 text = """
 When the kernel handles an event at time `now`, the task named by a sleep \
 request becomes a sleeper with the requested wake-up time, the task named by \
-a fault becomes faulted, a timer event changes no task, and a message that \
+a fault becomes faulted, a timer event changes no task, a message that \
 is sent, asked for or answered changes the tasks as REQ-IPC-001 to \
-REQ-IPC-003 say. Then every sleeper due at `now` is woken. The decision \
-returned names the task selected by the scheduler and the next wake-up time, \
-both for the resulting task table, and the message that is handed over, if \
-one is. Only a runnable task can cause an event: an event that names a task \
-that is not runnable, or a task outside the table, changes no task and \
-hands no message over."""
+REQ-IPC-003 say, and notifications that are set or taken change them as \
+REQ-NTF-001 and REQ-NTF-002 say. Then every sleeper due at `now` is woken. \
+The decision returned names the task selected by the scheduler and the next \
+wake-up time, both for the resulting task table, and what is handed to a \
+task, if anything: a message or notifications. Only a runnable task can \
+cause an event: an event that names a task that is not runnable, or a task \
+outside the table, changes no task and hands nothing over."""
 verification = ["proof", "test"]
 
 [[requirement]]
@@ -123,10 +124,12 @@ title = "The kernel halts if its state is not one that it can have left"
 text = """
 The kernel starts in a state, and every kernel entry that finds such a \
 state leaves one, in which the task that runs is the one that the scheduler \
-selects, no task sleeps until a time before that entry, and every task that \
-waits for another task has a channel to it. The state \
+selects, no task sleeps until a time before that entry, every task that \
+waits for another task has a channel to it, and no task waits for a message \
+while a notification is kept for it. The state \
 of each task is kept as a code, a time and the number of a task; the codes \
-differ from each other in four bits. At the next entry, before the state is \
+differ from each other in four bits. The notifications kept for a task are \
+32 bits. At the next entry, before the state is \
 used, the kernel checks all of this: if what is kept is the form of no \
 state, or the state is not one that an entry can have left, the system \
 halts. Such a state cannot come from the kernel's own code; it comes from a \
@@ -141,8 +144,10 @@ A system call with the sleep-until number becomes a sleep request for the \
 calling task with the given wake-up time. One with the number for sending \
 or for answering becomes that request of the calling task, to the task that \
 the call names; one with the number for receiving becomes that request of \
-the calling task. Any other system call number becomes a fault of the \
-calling task."""
+the calling task; one with the number for notifying becomes that request of \
+the calling task, to the task that the call names and with the notifications \
+that it gives. Any other system call number becomes a fault of the calling \
+task."""
 verification = ["proof", "test"]
 
 [[requirement]]
@@ -153,7 +158,8 @@ When a runnable task sends a message to a task to which the configuration \
 gives it a channel, and that task waits for a message, the message is handed \
 to it: it becomes runnable, and the sender waits for its answer. If that \
 task neither waits for a message nor has faulted, the sender waits until its \
-message is taken. When a runnable task asks for a message, it is handed the \
+message is taken. When a runnable task asks for a message and no \
+notification is kept for it (REQ-NTF-002), it is handed the \
 message of the most urgent task that waits to send to it, the one with the \
 lowest index among equally urgent ones, and that sender then waits for the \
 answer; if no task waits to send to it, it waits for a message. Apart from \
@@ -210,6 +216,54 @@ so it does not find zero there."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-NTF-001"
+title = "A notification is set only as a signal allows, and nobody waits for it"
+text = """
+When a runnable task sets notifications for a task, at least one, and the \
+configuration has a signal from it to that task that includes every one of \
+them: if that task waits for a message, the notifications are handed to it \
+and it becomes runnable; if it has faulted, they are dropped; otherwise they \
+are kept for it, with those that are kept for it already. In each case the \
+task that notifies stays runnable and no other task changes. A task that \
+sets no notification, or notifications that no single signal from it to that \
+task includes, or notifies a task that does not exist, becomes faulted, and \
+nothing is kept or handed over."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-NTF-002"
+title = "Notifications are taken before a message, and all at once"
+text = """
+When a runnable task asks for a message and notifications are kept for it, \
+all of them are handed to it and none of them is kept any longer. The task \
+stays runnable, no other task changes, and no message is handed over at that \
+entry."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-NTF-003"
+title = "No task waits for a message while a notification is kept for it"
+text = """
+A kernel entry that finds no task waiting for a message while a notification \
+is kept for it leaves it so, and the kernel checks this at the next entry \
+(REQ-KRN-003). A notification therefore never stays with a task that waits \
+for one."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-NTF-004"
+title = "Notifications are 32 bits, kept by the kernel and handed over in a register"
+text = """
+A task has 32 notifications, one bit each, which the kernel keeps in its own \
+memory. The system call that sets notifications passes them in the first of \
+the four words of a message. When the core decides that notifications are \
+handed to a task, the shell leaves them in that word of the saved registers \
+of the task, one in place of the number of the call, and zero in the other \
+four of the six words. It changes no other register of any task, and reads \
+and writes no memory of a task."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-SHL-001"
 title = "The shell executes the decisions of the core exactly"
 text = """
@@ -220,7 +274,8 @@ registers it had when it last stopped. When the core selects no task the \
 processor idles until the next trap. A system call passes six words in \
 registers that the kernel has saved in its own memory: its number, the task \
 that it names, and four more, of which the first two are the wake-up time of \
-a sleep request, low half first."""
+a sleep request, low half first, and the first is the notifications of a \
+request to notify."""
 verification = ["test"]
 
 [[requirement]]
@@ -334,7 +389,11 @@ private, writable region for them. Each has the described size, which is a \
 power of two, and is aligned to its size; stack and variables lie inside \
 the RAM and code inside the flash. The kernel gets two regions: the RAM and \
 the flash that the tasks leave. For every task that a task is described to \
-send messages to, there is a channel from the one to the other. For the kernel and for each task the \
+send messages to, there is a channel from the one to the other, and for \
+every task that it is described to notify, a signal from the one to the \
+other with the described notifications. The generator refuses a description \
+in which a task notifies a task that is not described, names the same task \
+twice, or names no notification. For the kernel and for each task the \
 generator also gives the memory to link it into, which is exactly its code \
 and its variables. It refuses a description that cannot become such tables, \
 and gives the reason."""

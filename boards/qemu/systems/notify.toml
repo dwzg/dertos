@@ -1,0 +1,42 @@
+# The tasks of the `notify` scenario (tasks/src/bin/notify-*.rs). Two tasks
+# may notify the collector, each with notifications of its own; one may
+# also send to it. The other two try what they may not.
+
+[[task]]
+name = "collector"
+priority = 0
+criticality = 0
+stack = 1024
+code = 4096
+
+[[task]]
+name = "sensor"
+priority = 1
+criticality = 0
+stack = 1024
+code = 4096
+sends = ["collector"]
+notifies = [{ task = "collector", bits = 0b0011 }]
+
+[[task]]
+name = "button"
+priority = 2
+criticality = 0
+stack = 1024
+code = 4096
+notifies = [{ task = "collector", bits = 0b0100 }]
+
+[[task]]
+name = "greedy"
+priority = 3
+criticality = 0
+stack = 1024
+code = 4096
+notifies = [{ task = "collector", bits = 0b1000 }]
+
+[[task]]
+name = "stranger"
+priority = 4
+criticality = 0
+stack = 1024
+code = 4096

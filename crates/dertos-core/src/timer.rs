@@ -58,7 +58,11 @@ mod tests {
     use super::*;
 
     const fn task(priority: u8, state: TaskState) -> Task {
-        Task { priority, state }
+        Task {
+            priority,
+            state,
+            pending: 0,
+        }
     }
 
     // TESTS: REQ-TIME-001

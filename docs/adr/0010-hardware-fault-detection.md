@@ -61,13 +61,15 @@ or the clock on purpose.
   table, so any change to it is noticed, and so is a change of state that
   alters the choice. No task may sleep until a time before the last entry,
   and since Phase 3 every task that waits for another must have a channel
-  to it (ADR 0015). The proofs show that every entry leaves such a state
+  to it (ADR 0015), and no task may wait for a message while a
+  notification is kept for it (ADR 0016). The proofs show that every entry leaves such a state
   and that the check accepts exactly such states, so it raises no false
   alarm.
 - What it does not cover: a wake-up time that changes to another time that
   is not in the past, a code that changes in four or more bits into
-  another code without altering the scheduler's choice, and the saved
-  registers of a task. These need a second copy to compare with, which is
+  another code without altering the scheduler's choice, a notification
+  that appears or vanishes for a task that does not wait for a message,
+  and the saved registers of a task. These need a second copy to compare with, which is
   Phase 5.
 - The check is tested by changing the kernel's state in tests on the
   development machine, bit by bit. Changing the emulated memory of a

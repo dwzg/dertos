@@ -16,6 +16,11 @@ pub mod ipc {
     include!(concat!(env!("OUT_DIR"), "/ipc.rs"));
 }
 
+/// The tasks of the scenario `notify`, as its system numbers them.
+pub mod notify {
+    include!(concat!(env!("OUT_DIR"), "/notify.rs"));
+}
+
 /// Clock ticks per millisecond; the clock rate differs between machines.
 const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
     Ok(hz) => hz / 1000,

@@ -46,7 +46,7 @@ in a generated file.
    exactly (REQ-MPU-001, REQ-MPU-003, REQ-MPU-004; ADR 0013).
 6. **A generator writes the tables.** `system.toml` lists the tasks:
    name, priority, criticality, the sizes of the stack, of the code and of
-   the variables, and the tasks it sends messages to (ADR 0015). The board's build script gives this description
+   the variables, the tasks it sends messages to (ADR 0015) and the tasks it notifies (ADR 0016). The board's build script gives this description
    and the machine's memory to `dertos-config`, which takes each task's
    stack and variables from the top of the RAM and its code from the top
    of the flash, and gives the kernel what is left of both. The same
@@ -85,3 +85,6 @@ in a generated file.
   with ADR 0015. It carries the rule of ADR 0009 about dependencies. The
   rule about faults is not in the tables yet; it needs the fault policy
   of Phase 3.
+- Who may notify whom, and with what, is a fourth flat table, `signals`,
+  added with ADR 0016. The validator does not judge it: a notification
+  makes nobody wait, so no rule about urgency or criticality applies.

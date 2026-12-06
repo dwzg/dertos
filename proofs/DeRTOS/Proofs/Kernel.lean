@@ -18,16 +18,13 @@ namespace DeRTOS.Proofs
 
 open DeRTOS.Spec
 
-/-- A message to hand over, as plain numbers. -/
-abbrev message (r : Option (Usize × Usize)) : Option (Nat × Nat) :=
-  r.map (fun p => (p.1.val, p.2.val))
-
 -- PROVES: REQ-KRN-001
 -- PROVES: REQ-SYS-001
 /-- `syscall` never fails and decodes exactly as specified. -/
 @[step]
-theorem syscall_spec (tid : Usize) (number : U32) (partner : Usize) (time : U64) :
-    kernel.syscall tid number partner time ⦃ e => e = decode tid number partner time ⦄ := by
+theorem syscall_spec (tid : Usize) (number : U32) (partner : Usize) (bits : U32) (time : U64) :
+    kernel.syscall tid number partner bits time
+      ⦃ e => e = decode tid number partner bits time ⦄ := by
   unfold kernel.syscall decode
   have h0 : number = kernel.SYS_SLEEP_UNTIL ↔ number.val = 0 := by
     simp only [global_simps]; scalar_tac
@@ -37,7 +34,9 @@ theorem syscall_spec (tid : Usize) (number : U32) (partner : Usize) (time : U64)
     simp only [global_simps]; scalar_tac
   have h3 : number = kernel.SYS_REPLY ↔ number.val = 3 := by
     simp only [global_simps]; scalar_tac
-  simp only [h0, h1, h2, h3]
+  have h4 : number = kernel.SYS_NOTIFY ↔ number.val = 4 := by
+    simp only [global_simps]; scalar_tac
+  simp only [h0, h1, h2, h3, h4]
   split_ifs <;> simp
 
 /-! ## The parts of a kernel entry -/
@@ -47,6 +46,19 @@ theorem set_state_eq {l : List Task} {i : Nat} {t : Task} (hi : i < l.length) (h
     (state : TaskState) : l.set i { t with state := state } = l.modify i (setState state) := by
   apply List.ext_getElem?
   grind [setState]
+
+/-- Setting notifications for a task of the table. -/
+theorem set_notified_eq {l : List Task} {i : Nat} {t u : Task} (hi : i < l.length)
+    (ht : t = l[i]) (hu : u = l[i]) (bits : U32) :
+    l.set i { t with pending := u.pending ||| bits } = l.modify i (notified bits) := by
+  apply List.ext_getElem?
+  grind [notified]
+
+/-- Taking the notifications of a task of the table. -/
+theorem set_heard_eq {l : List Task} {i : Nat} {t : Task} (hi : i < l.length) (ht : t = l[i]) :
+    l.set i { t with pending := 0#u32 } = l.modify i heard := by
+  apply List.ext_getElem?
+  grind [heard]
 
 @[step]
 theorem runnable_spec (tasks : Slice Task) (tid : Usize) :
@@ -114,6 +126,82 @@ theorem permitted_spec (channels : Slice Channel) (sender receiver : Usize) :
   unfold kernel.permitted
   apply permitted_loop_spec
   simp [Permitted]
+
+/-- One more signal to look at. -/
+theorem allowed_take_succ {l : List Signal} {i : Nat} (hlt : i < l.length) (a b : Nat)
+    (bits : U32) :
+    Allowed (l.take (i + 1)) a b bits ↔
+      Allowed (l.take i) a b bits ∨
+        (l[i].from.val = a ∧ l[i].to.val = b ∧ bits &&& l[i].bits = bits) := by
+  simp only [Allowed, List.take_succ_eq_append_getElem hlt, List.mem_append,
+    List.mem_singleton]
+  constructor
+  · rintro ⟨c, hc | rfl, h⟩
+    · exact .inl ⟨c, hc, h⟩
+    · exact .inr h
+  · rintro (⟨c, hc, h⟩ | h)
+    · exact ⟨c, .inl hc, h⟩
+    · exact ⟨_, .inr rfl, h⟩
+
+/-- The loop of `allowed`. Invariant: `found` says whether one of the first
+`i` signals lets the one task set these notifications for the other. -/
+theorem allowed_loop_spec (signals : Slice Signal) (sender receiver : Usize) (bits : U32)
+    (found : Bool) (i : Usize)
+    (h : found = true ↔ Allowed (signals.val.take i.val) sender.val receiver.val bits) :
+    kernel.allowed_loop signals sender receiver bits found i
+      ⦃ r => r = true ↔ Allowed signals.val sender.val receiver.val bits ⦄ := by
+  unfold kernel.allowed_loop
+  apply loop.spec_decr_nat (fun p => signals.length - p.2.val)
+    (fun p => p.1 = true ↔ Allowed (signals.val.take p.2.val) sender.val receiver.val bits)
+    _ _ _ ?_ h
+  rintro ⟨found, i⟩ h
+  simp only [kernel.allowed_loop.body]
+  simp only at h
+  split
+  case isFalse =>
+    have : signals.val.take i.val = signals.val := List.take_of_length_le (by scalar_tac)
+    simp_all
+  case isTrue =>
+    have hlt : i.val < signals.val.length := by scalar_tac
+    step as ⟨c, hc⟩
+    have hsucc := allowed_take_succ hlt sender.val receiver.val bits
+    rw [← hc] at hsucc
+    split
+    · rename_i hfrom
+      split
+      · rename_i hto
+        step as ⟨x, hx⟩
+        have hxe : x = bits &&& c.bits := by scalar_tac
+        have hthis : (c.from.val = sender.val ∧ c.to.val = receiver.val ∧
+            bits &&& c.bits = bits) ↔ x = bits := by
+          rw [hxe, hfrom, hto]
+          simp
+        clear hx hxe
+        split
+        · rename_i hxb
+          step as ⟨i2, hi2⟩
+          refine ⟨?_, by scalar_tac⟩
+          rw [hi2, hsucc, hthis]
+          exact ⟨fun _ => .inr hxb, fun _ => trivial⟩
+        · rename_i hxb
+          step as ⟨i2, hi2⟩
+          refine ⟨?_, by scalar_tac⟩
+          rw [hi2, hsucc, hthis]
+          exact ⟨fun hf => .inl (h.mp hf), fun ha => ha.elim h.mpr (fun e => absurd e hxb)⟩
+      · step as ⟨i2, hi2⟩
+        refine ⟨?_, by scalar_tac⟩
+        simp_all
+    · step as ⟨i2, hi2⟩
+      refine ⟨?_, by scalar_tac⟩
+      simp_all
+
+@[step]
+theorem allowed_spec (signals : Slice Signal) (sender receiver : Usize) (bits : U32) :
+    kernel.allowed signals sender receiver bits
+      ⦃ r => r = true ↔ Allowed signals.val sender.val receiver.val bits ⦄ := by
+  unfold kernel.allowed
+  apply allowed_loop_spec
+  simp [Allowed]
 
 @[step]
 theorem partner_spec (state : TaskState) :
@@ -219,7 +307,7 @@ specified to do. -/
 theorem send_spec (tasks : Slice Task) (channels : Slice Channel) (tid partner : Usize)
     (h : tid.val < tasks.val.length) :
     kernel.send tasks channels tid partner ⦃ deliver tasks' =>
-      (tasks'.val, message deliver) = send tasks.val channels.val tid partner ⦄ := by
+      (tasks'.val, deliver) = send tasks.val channels.val tid partner ⦄ := by
   unfold kernel.send send
   simp only []
   split
@@ -239,89 +327,143 @@ theorem send_spec (tasks : Slice Task) (channels : Slice Channel) (tid partner :
         step as ⟨t2, back2, ht2, hback2⟩
         subst hback2
         simp only [Slice.set_val_eq, set_state_eq hlt ht1] at ht2 ⊢
-        simp [set_state_eq (by simpa using h) ht2, message]
+        simp [set_state_eq (by simpa using h) ht2]
       all_goals
         step as ⟨t1, back, ht1, hback⟩
-        simp [hback, set_state_eq h ht1, message]
+        simp [hback, set_state_eq h ht1]
     · step as ⟨r, hr⟩
       have hp : ¬ Permitted channels.val tid.val partner.val := by simp_all
       have hsome : ∃ receiver, tasks.val[partner.val]? = some receiver :=
         ⟨_, List.getElem?_eq_getElem hlt⟩
       obtain ⟨receiver, hget⟩ := hsome
-      simp [hget, hp, hr, message]
+      simp [hget, hp, hr]
   · step as ⟨r, hr⟩
     have : tasks.val[partner.val]? = none := by simp; scalar_tac
-    simp [this, hr, message]
+    simp [this, hr]
 
 /-- `receive` never fails for a receiver in the table, and does what
 receiving is specified to do. -/
 @[step]
 theorem receive_spec (tasks : Slice Task) (tid : Usize) (h : tid.val < tasks.val.length) :
     kernel.receive tasks tid ⦃ deliver tasks' =>
-      Received tasks.val tid (tasks'.val, message deliver) ⦄ := by
+      Received tasks.val tid (tasks'.val, deliver) ⦄ := by
   unfold kernel.receive
-  step as ⟨o, ho⟩
-  have ho' : MostUrgent (fun t => t.state = .Sending tid) tasks.val (answer o) := ho
-  cases o with
-  | none =>
-    simp only []
-    step as ⟨t, back, ht, hback⟩
-    exact ⟨none, ho', by simp [hback, set_state_eq h ht, message]⟩
-  | some sender =>
-    simp only []
-    obtain ⟨u, hu, -⟩ := ho'
-    have hlt : sender.val < tasks.val.length := (List.getElem?_eq_some_iff.mp hu).1
-    step as ⟨t, back, ht, hback⟩
-    exact ⟨some sender.val, ho, by simp [hback, set_state_eq hlt ht, message]⟩
+  step as ⟨t, ht⟩
+  have hget : tasks.val[tid.val]? = some t := by rw [List.getElem?_eq_getElem h, ht]
+  split
+  · have hne : t.pending ≠ 0#u32 := by simp_all
+    step as ⟨t1, back, ht1, hback⟩
+    exact ⟨t, hget, by simp [hne, hback, set_heard_eq h ht1]⟩
+  · have hz : t.pending = 0#u32 := by simp_all; scalar_tac
+    step as ⟨o, ho⟩
+    have ho' : MostUrgent (fun t => t.state = .Sending tid) tasks.val (answer o) := ho
+    cases o with
+    | none =>
+      simp only []
+      step as ⟨t1, back, ht1, hback⟩
+      refine ⟨t, hget, ?_⟩
+      simp only [hz, ite_true]
+      exact ⟨none, ho', by simp [hback, set_state_eq h ht1]⟩
+    | some sender =>
+      simp only []
+      obtain ⟨u, hu, -⟩ := ho'
+      have hlt : sender.val < tasks.val.length := (List.getElem?_eq_some_iff.mp hu).1
+      step as ⟨t1, back, ht1, hback⟩
+      refine ⟨t, hget, ?_⟩
+      simp only [hz, ite_true]
+      exact ⟨some sender, ho, by simp [hback, set_state_eq hlt ht1]⟩
 
 /-- `reply` never fails for an answerer in the table, and does what
 answering is specified to do. -/
 @[step]
 theorem reply_spec (tasks : Slice Task) (tid partner : Usize) (h : tid.val < tasks.val.length) :
     kernel.reply tasks tid partner ⦃ deliver tasks' =>
-      (tasks'.val, message deliver) = reply tasks.val tid partner ⦄ := by
+      (tasks'.val, deliver) = reply tasks.val tid partner ⦄ := by
   unfold kernel.reply reply
   step as ⟨b, hb⟩
   split
   · obtain ⟨client, hget, hs⟩ := hb.mp ‹_›
     have hlt : partner.val < tasks.val.length := (List.getElem?_eq_some_iff.mp hget).1
     step as ⟨t, back, ht, hback⟩
-    simp [hget, hs, hback, set_state_eq hlt ht, message]
+    simp [hget, hs, hback, set_state_eq hlt ht]
   · step as ⟨r, hr⟩
     have hno : ¬ ∃ t, tasks.val[partner.val]? = some t ∧ t.state = .Awaiting tid := by simp_all
     cases hget : tasks.val[partner.val]? with
-    | none => simp [hr, message]
+    | none => simp [hr]
     | some client =>
       have : client.state ≠ .Awaiting tid := fun hs => hno ⟨client, hget, hs⟩
-      simp [this, hr, message]
+      simp [this, hr]
+
+/-- `notify` never fails for a task in the table, and does what notifying
+is specified to do. -/
+@[step]
+theorem notify_spec (tasks : Slice Task) (signals : Slice Signal) (tid partner : Usize)
+    (bits : U32) (h : tid.val < tasks.val.length) :
+    kernel.notify tasks signals tid partner bits ⦃ deliver tasks' =>
+      (tasks'.val, deliver) = notify tasks.val signals.val tid partner bits ⦄ := by
+  unfold kernel.notify notify
+  simp only []
+  split
+  · have hlt : partner.val < tasks.val.length := by scalar_tac
+    have hsome : ∃ receiver, tasks.val[partner.val]? = some receiver :=
+      ⟨_, List.getElem?_eq_getElem hlt⟩
+    obtain ⟨receiver0, hget0⟩ := hsome
+    split
+    · have hbits : bits ≠ 0#u32 := by simp_all
+      step as ⟨b, hb⟩
+      split
+      · step as ⟨receiver, hreceiver⟩
+        have hget : tasks.val[partner.val]? = some receiver := by
+          rw [List.getElem?_eq_getElem hlt, hreceiver]
+        have hp : Allowed signals.val tid.val partner.val bits := hb.mp ‹_›
+        simp only [hget, hbits, hp, ne_eq, not_false_eq_true, and_self, ite_true]
+        cases hs : receiver.state <;> simp only []
+        case Faulted => simp
+        case Receiving =>
+          step as ⟨t1, back, ht1, hback⟩
+          simp [hback, set_state_eq hlt ht1]
+        all_goals
+          simp only [lift]
+          step as ⟨t1, back, ht1, hback⟩
+          simp [hback, set_notified_eq hlt ht1 hreceiver]
+      · step as ⟨r, hr⟩
+        have hp : ¬ Allowed signals.val tid.val partner.val bits := by simp_all
+        simp [hget0, hp, hr]
+    · step as ⟨r, hr⟩
+      have hbits : bits = 0#u32 := by simp_all; scalar_tac
+      simp [hget0, hbits, hr]
+  · step as ⟨r, hr⟩
+    have : tasks.val[partner.val]? = none := by simp; scalar_tac
+    simp [this, hr]
 
 /-- `apply` never fails and does to the table what the event is specified
 to do. -/
 @[step]
-theorem apply_spec (tasks : Slice Task) (channels : Slice Channel) (event : kernel.Event) :
-    kernel.apply tasks channels event ⦃ deliver tasks' =>
-      Applied tasks.val channels.val (tasks'.val, message deliver) event ⦄ := by
+theorem apply_spec (tasks : Slice Task) (channels : Slice Channel) (signals : Slice Signal)
+    (event : kernel.Event) :
+    kernel.apply tasks channels signals event ⦃ deliver tasks' =>
+      Applied tasks.val channels.val signals.val (tasks'.val, deliver) event ⦄ := by
   unfold kernel.apply
   cases event <;> simp only []
-  case Timer => simp [Applied, Caused, source, message]
+  case Timer => simp [Applied, Caused, source]
   case Sleep tid wakeAt =>
     step as ⟨b, hb⟩
     split
     · have hrun := hb.mp ‹b = true›
       have hlt := Runs.lt hrun
       step as ⟨t, back, ht, hback⟩
-      simp [Applied, Caused, source, hrun, hback, set_state_eq hlt ht, message]
+      simp [Applied, Caused, source, hrun, hback, set_state_eq hlt ht]
     · have hrun : ¬ Runs tasks.val tid.val := fun h => ‹¬ b = true› (hb.mpr h)
-      simp [Applied, source, hrun, message]
+      simp [Applied, source, hrun]
   case Fault tid =>
     step as ⟨b, hb⟩
     split
     · have hrun := hb.mp ‹b = true›
       have hlt := Runs.lt hrun
       step as ⟨r, hr⟩
-      simp [Applied, Caused, source, hrun, hr, message]
+      simp [Applied, Caused, source, hrun, hr]
     · have hrun : ¬ Runs tasks.val tid.val := fun h => ‹¬ b = true› (hb.mpr h)
-      simp [Applied, source, hrun, message]
+      simp [Applied, source, hrun]
   case Send tid partner =>
     step as ⟨b, hb⟩
     split
@@ -330,7 +472,7 @@ theorem apply_spec (tasks : Slice Task) (channels : Slice Channel) (event : kern
       step as ⟨deliver, tasks', h⟩
       simp [Applied, Caused, source, hrun, h]
     · have hrun : ¬ Runs tasks.val tid.val := fun h => ‹¬ b = true› (hb.mpr h)
-      simp [Applied, source, hrun, message]
+      simp [Applied, source, hrun]
   case Receive tid =>
     step as ⟨b, hb⟩
     split
@@ -339,7 +481,7 @@ theorem apply_spec (tasks : Slice Task) (channels : Slice Channel) (event : kern
       step as ⟨deliver, tasks', h⟩
       simpa [Applied, Caused, source, hrun] using h
     · have hrun : ¬ Runs tasks.val tid.val := fun h => ‹¬ b = true› (hb.mpr h)
-      simp [Applied, source, hrun, message]
+      simp [Applied, source, hrun]
   case Reply tid partner =>
     step as ⟨b, hb⟩
     split
@@ -348,20 +490,31 @@ theorem apply_spec (tasks : Slice Task) (channels : Slice Channel) (event : kern
       step as ⟨deliver, tasks', h⟩
       simp [Applied, Caused, source, hrun, h]
     · have hrun : ¬ Runs tasks.val tid.val := fun h => ‹¬ b = true› (hb.mpr h)
-      simp [Applied, source, hrun, message]
+      simp [Applied, source, hrun]
+  case Notify tid partner bits =>
+    step as ⟨b, hb⟩
+    split
+    · have hrun := hb.mp ‹b = true›
+      have hlt := Runs.lt hrun
+      step as ⟨deliver, tasks', h⟩
+      simp [Applied, Caused, source, hrun, h]
+    · have hrun : ¬ Runs tasks.val tid.val := fun h => ‹¬ b = true› (hb.mpr h)
+      simp [Applied, source, hrun]
 
 -- PROVES: REQ-KRN-001
 -- PROVES: REQ-KRN-002
 -- PROVES: REQ-IPC-001
 -- PROVES: REQ-IPC-002
 -- PROVES: REQ-IPC-003
+-- PROVES: REQ-NTF-001
+-- PROVES: REQ-NTF-002
 /-- `step` never fails and does what one kernel entry must do. -/
 @[step]
-theorem step_spec (tasks : Slice Task) (channels : Slice Channel) (event : kernel.Event)
-    (now : U64) :
-    kernel.step tasks channels event now ⦃ d tasks' =>
-      Step tasks.val channels.val event now.val tasks'.val (answer d.run) (deadline d.wake_at)
-        (message d.deliver) ⦄ := by
+theorem step_spec (tasks : Slice Task) (channels : Slice Channel) (signals : Slice Signal)
+    (event : kernel.Event) (now : U64) :
+    kernel.step tasks channels signals event now ⦃ d tasks' =>
+      Step tasks.val channels.val signals.val event now.val tasks'.val (answer d.run)
+        (deadline d.wake_at) d.deliver ⦄ := by
   unfold kernel.step
   step as ⟨deliver, applied, happlied⟩
   step as ⟨tasks', htasks'⟩
@@ -398,10 +551,12 @@ theorem modify_faulted {tasks : List Task} {i j : Nat} {t u : Task} (f : Task �
   simp [hne, hi]
 
 /-- An event either does nothing, or the task that it comes from runs. -/
-theorem Applied.cases {tasks : List Task} {channels : List Channel} {outcome : Outcome}
-    {event : kernel.Event} (h : Applied tasks channels outcome event) :
-    outcome = (tasks, none) ∨
-      ((∀ tid, source event = some tid → Runs tasks tid) ∧ Caused tasks channels outcome event) := by
+theorem Applied.cases {tasks : List Task} {channels : List Channel} {signals : List Signal}
+    {outcome : Outcome} {event : kernel.Event}
+    (h : Applied tasks channels signals outcome event) :
+    outcome = (tasks, .Nothing) ∨
+      ((∀ tid, source event = some tid → Runs tasks tid) ∧
+        Caused tasks channels signals outcome event) := by
   by_cases hrun : ∀ tid, source event = some tid → Runs tasks tid
   · exact .inr ⟨hrun, h.1 hrun⟩
   · simp only [not_forall] at hrun
@@ -410,8 +565,8 @@ theorem Applied.cases {tasks : List Task} {channels : List Channel} {outcome : O
 
 /-- An event leaves every task that has faulted as it is. -/
 theorem Applied.faulted {tasks applied : List Task} {channels : List Channel}
-    {deliver : Option (Nat × Nat)} {event : kernel.Event}
-    (h : Applied tasks channels (applied, deliver) event) {i : Nat} {t : Task}
+    {signals : List Signal} {deliver : kernel.Handover} {event : kernel.Event}
+    (h : Applied tasks channels signals (applied, deliver) event) {i : Nat} {t : Task}
     (hi : tasks[i]? = some t) (hs : t.state = .Faulted) : applied[i]? = some t := by
   have hcases := Applied.cases h
   clear h
@@ -463,15 +618,36 @@ theorem Applied.faulted {tasks applied : List Task} {channels : List Channel}
       exact stop_faulted hi hs
   case Receive tid =>
     obtain ⟨u, hu, hune⟩ := running tid.val rfl
-    obtain ⟨sender, hsender, h⟩ := h
-    cases sender with
-    | none =>
-      obtain ⟨rfl, -⟩ := Prod.mk.inj h
+    obtain ⟨t0, -, h⟩ := h
+    split at h
+    · obtain ⟨sender, hsender, h⟩ := h
+      cases sender with
+      | none =>
+        obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact modify_faulted _ hi hs hu hune
+      | some sender =>
+        obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        obtain ⟨v, hv, hvs, -⟩ := hsender
+        exact modify_faulted _ hi hs hv (by simp [hvs])
+    · obtain ⟨rfl, -⟩ := Prod.mk.inj h
       exact modify_faulted _ hi hs hu hune
-    | some sender =>
-      obtain ⟨rfl, -⟩ := Prod.mk.inj h
-      obtain ⟨v, hv, hvs, -⟩ := hsender
-      exact modify_faulted _ hi hs hv (by simp [hvs])
+  case Notify tid partner bits =>
+    unfold notify at h
+    split at h
+    · rename_i receiver hreceiver
+      split at h
+      · split at h
+        · rename_i hstate
+          obtain ⟨rfl, -⟩ := Prod.mk.inj h
+          exact modify_faulted _ hi hs hreceiver (by simp [hstate])
+        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+          exact hi
+        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+          exact modify_faulted _ hi hs hreceiver (by simp_all)
+      · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact stop_faulted hi hs
+    · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+      exact stop_faulted hi hs
   case Reply tid partner =>
     unfold reply at h
     split at h
@@ -487,8 +663,9 @@ theorem Applied.faulted {tasks applied : List Task} {channels : List Channel}
 
 /-- What `Step` specifies implies containment of faults. -/
 theorem Step.contained {tasks tasks' : List Task} {channels : List Channel}
-    {event : kernel.Event} {now : Nat} {run wakeAt : Option Nat} {deliver : Option (Nat × Nat)}
-    (h : Step tasks channels event now tasks' run wakeAt deliver) :
+    {signals : List Signal} {event : kernel.Event} {now : Nat} {run wakeAt : Option Nat}
+    {deliver : kernel.Handover}
+    (h : Step tasks channels signals event now tasks' run wakeAt deliver) :
     Contained tasks tasks' run := by
   constructor
   · intro i t hi hf
@@ -503,10 +680,10 @@ theorem Step.contained {tasks tasks' : List Task} {channels : List Channel}
 -- PROVES: REQ-FLT-001
 /-- `step` never revives a faulted task and never selects one. -/
 theorem step_contains_faults (tasks : Slice Task) (channels : Slice Channel)
-    (event : kernel.Event) (now : U64) :
-    kernel.step tasks channels event now ⦃ d tasks' =>
+    (signals : Slice Signal) (event : kernel.Event) (now : U64) :
+    kernel.step tasks channels signals event now ⦃ d tasks' =>
       Contained tasks.val tasks'.val (answer d.run) ⦄ := by
-  apply WP.spec_mono (step_spec tasks channels event now)
+  apply WP.spec_mono (step_spec tasks channels signals event now)
   rintro ⟨d, tasks'⟩ h
   exact Step.contained h
 
@@ -647,8 +824,45 @@ theorem waits_permitted_spec (tasks : Slice Task) (channels : Slice Channel) :
   apply waits_permitted_loop_spec
   simp [WaitsPermittedUpTo]
 
+/-- The loop of `attentive`. Invariant: `ok1` says whether none of the
+first `i` tasks waits for a message although it has a notification. -/
+theorem attentive_loop_spec (tasks : Slice Task) (ok1 : Bool) (i : Usize)
+    (h : ok1 = true ↔ Attentive (tasks.val.take i.val)) :
+    kernel.attentive_loop tasks ok1 i ⦃ r => r = true ↔ Attentive tasks.val ⦄ := by
+  unfold kernel.attentive_loop
+  apply loop.spec_decr_nat (fun p => tasks.length - p.2.val)
+    (fun p => p.1 = true ↔ Attentive (tasks.val.take p.2.val)) _ _ _ ?_ h
+  rintro ⟨ok1, i⟩ h
+  simp only [kernel.attentive_loop.body]
+  simp only at h
+  split
+  case isFalse =>
+    have : tasks.val.take i.val = tasks.val := List.take_of_length_le (by scalar_tac)
+    simp_all
+  case isTrue =>
+    have hlt : i.val < tasks.val.length := by scalar_tac
+    step as ⟨t, ht⟩
+    cases hs : t.state <;> simp only []
+    case Receiving =>
+      split <;> step as ⟨i2, hi2⟩ <;> refine ⟨?_, by scalar_tac⟩ <;>
+        simp_all [Attentive, forall_take_succ hlt]
+      intros
+      scalar_tac
+    all_goals
+      step as ⟨i2, hi2⟩
+      refine ⟨?_, by scalar_tac⟩
+      simp_all [Attentive, forall_take_succ hlt]
+
+@[step]
+theorem attentive_spec (tasks : Slice Task) :
+    kernel.attentive tasks ⦃ r => r = true ↔ Attentive tasks.val ⦄ := by
+  unfold kernel.attentive
+  apply attentive_loop_spec
+  simp [Attentive]
+
 -- PROVES: REQ-KRN-001
 -- PROVES: REQ-KRN-003
+-- PROVES: REQ-NTF-003
 /-- `consistent` never fails and says whether the state is one that a kernel
 entry can have left. -/
 @[step]
@@ -663,21 +877,27 @@ theorem consistent_spec (tasks : Slice Task) (channels : Slice Channel)
     step as ⟨permitted, hpermitted⟩
     split
     · have hp := hpermitted.mp ‹permitted = true›
-      step as ⟨next, hnext⟩
-      have key : ∀ c : Option Usize,
-          Consistent tasks.val channels.val (answer c) last.val ↔ c = next := by
-        intro c
-        constructor
-        · intro hc
-          have := MostUrgent.unique hc.current hnext
-          cases c <;> cases next <;> simp_all [answer]
-          scalar_tac
-        · rintro rfl
-          exact ⟨hs, hp, hnext⟩
-      have keyNone := key none
-      have keySome := fun tid : Usize => key (some tid)
-      simp only [answer, Option.map_none, Option.map_some] at keyNone keySome
-      cases next <;> cases current <;> simp [keyNone, keySome]
+      step as ⟨attentive, hattentive⟩
+      split
+      · have ha := hattentive.mp ‹attentive = true›
+        step as ⟨next, hnext⟩
+        have key : ∀ c : Option Usize,
+            Consistent tasks.val channels.val (answer c) last.val ↔ c = next := by
+          intro c
+          constructor
+          · intro hc
+            have := MostUrgent.unique hc.current hnext
+            cases c <;> cases next <;> simp_all [answer]
+            scalar_tac
+          · rintro rfl
+            exact ⟨hs, hp, ha, hnext⟩
+        have keyNone := key none
+        have keySome := fun tid : Usize => key (some tid)
+        simp only [answer, Option.map_none, Option.map_some] at keyNone keySome
+        cases next <;> cases current <;> simp [keyNone, keySome]
+      · have : ¬ Consistent tasks.val channels.val (answer current) last.val :=
+          fun hc => ‹¬ attentive = true› (hattentive.mpr hc.attentive)
+        simp [this]
     · have : ¬ Consistent tasks.val channels.val (answer current) last.val :=
         fun hc => ‹¬ permitted = true› (hpermitted.mpr hc.permitted)
       simp [this]
@@ -733,6 +953,21 @@ theorem WaitsPermitted.modify {tasks : List Task} {channels : List Channel}
   · have : tasks[i]? = some t := by simpa [List.getElem?_modify, hji] using hi
     exact h i t p this hp
 
+/-- Changing a task in a way that leaves what it waits for keeps the
+channels respected. -/
+theorem WaitsPermitted.keep {tasks : List Task} {channels : List Channel}
+    (h : WaitsPermitted tasks channels) {j : Nat} {f : Task → Task}
+    (hf : ∀ t, waitsFor (f t) = waitsFor t) : WaitsPermitted (tasks.modify j f) channels := by
+  intro i t p hi hp
+  by_cases hji : j = i
+  · subst hji
+    have : ∃ u, tasks[j]? = some u ∧ f u = t := by
+      simpa [List.getElem?_modify] using hi
+    obtain ⟨u, hu, rfl⟩ := this
+    exact h j u p hu (by rwa [hf] at hp)
+  · have : tasks[i]? = some t := by simpa [List.getElem?_modify, hji] using hi
+    exact h i t p this hp
+
 /-- Stopping a task keeps the channels respected. -/
 theorem WaitsPermitted.stop {tasks : List Task} {channels : List Channel}
     (h : WaitsPermitted tasks channels) (tid : Nat) :
@@ -746,8 +981,8 @@ theorem WaitsPermitted.stop {tasks : List Task} {channels : List Channel}
 
 /-- An event keeps the channels respected. -/
 theorem Applied.permitted {tasks applied : List Task} {channels : List Channel}
-    {deliver : Option (Nat × Nat)} {event : kernel.Event}
-    (h : Applied tasks channels (applied, deliver) event)
+    {signals : List Signal} {deliver : kernel.Handover} {event : kernel.Event}
+    (h : Applied tasks channels signals (applied, deliver) event)
     (hw : WaitsPermitted tasks channels) : WaitsPermitted applied channels := by
   have hcases := Applied.cases h
   clear h
@@ -784,17 +1019,36 @@ theorem Applied.permitted {tasks applied : List Task} {channels : List Channel}
     · obtain ⟨rfl, -⟩ := Prod.mk.inj h
       exact WaitsPermitted.stop hw _
   case Receive tid =>
-    obtain ⟨sender, hsender, h⟩ := h
-    cases sender with
-    | none =>
-      obtain ⟨rfl, -⟩ := Prod.mk.inj h
-      exact WaitsPermitted.modify hw (by simp [partnerOf])
-    | some sender =>
-      obtain ⟨rfl, -⟩ := Prod.mk.inj h
-      obtain ⟨v, hv, hvs, -⟩ := hsender
-      refine WaitsPermitted.modify hw ?_
-      have := hw sender v tid.val hv (by simp [waitsFor, partnerOf, hvs])
-      simpa [partnerOf] using this
+    obtain ⟨t0, -, h⟩ := h
+    split at h
+    · obtain ⟨sender, hsender, h⟩ := h
+      cases sender with
+      | none =>
+        obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact WaitsPermitted.modify hw (by simp [partnerOf])
+      | some sender =>
+        obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        obtain ⟨v, hv, hvs, -⟩ := hsender
+        refine WaitsPermitted.modify hw ?_
+        have := hw sender.val v tid.val hv (by simp [waitsFor, partnerOf, hvs])
+        simpa [partnerOf] using this
+    · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+      exact WaitsPermitted.keep hw (fun t => by simp [waitsFor, heard])
+  case Notify tid partner bits =>
+    unfold notify at h
+    split at h
+    · split at h
+      · split at h
+        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+          exact WaitsPermitted.modify hw (by simp [partnerOf])
+        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+          exact hw
+        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+          exact WaitsPermitted.keep hw (fun t => by simp [waitsFor, notified])
+      · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact WaitsPermitted.stop hw _
+    · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+      exact WaitsPermitted.stop hw _
   case Reply tid partner =>
     unfold reply at h
     split at h
@@ -806,40 +1060,181 @@ theorem Applied.permitted {tasks applied : List Task} {channels : List Channel}
     · obtain ⟨rfl, -⟩ := Prod.mk.inj h
       exact WaitsPermitted.stop hw _
 
+/-- Changing every task in a way that makes none wait for a message, and
+leaves the notifications of those that do, keeps the tasks attentive. -/
+theorem Attentive.map {tasks : List Task} (h : Attentive tasks) {f : Task → Task}
+    (hf : ∀ t, (f t).state = .Receiving → t.state = .Receiving ∧ (f t).pending = t.pending) :
+    Attentive (tasks.map f) := by
+  intro t ht hs
+  obtain ⟨u, hu, rfl⟩ := List.mem_map.mp ht
+  obtain ⟨hus, hp⟩ := hf u hs
+  rw [hp]
+  exact h u hu hus
+
+/-- Changing one task keeps the tasks attentive, if afterwards it does not
+wait for a message with a notification. -/
+theorem Attentive.modify {tasks : List Task} (h : Attentive tasks) {j : Nat} {f : Task → Task}
+    (hf : ∀ u, tasks[j]? = some u → (f u).state = .Receiving → (f u).pending = 0#u32) :
+    Attentive (tasks.modify j f) := by
+  intro t ht hs
+  obtain ⟨i, hi⟩ := List.getElem?_of_mem ht
+  by_cases hji : j = i
+  · subst hji
+    have : ∃ u, tasks[j]? = some u ∧ f u = t := by
+      simpa [List.getElem?_modify] using hi
+    obtain ⟨u, hu, rfl⟩ := this
+    exact hf u hu hs
+  · have : tasks[i]? = some t := by simpa [List.getElem?_modify, hji] using hi
+    exact h t (List.mem_of_getElem? this) hs
+
+/-- Stopping a task keeps the tasks attentive. -/
+theorem Attentive.stop {tasks : List Task} (h : Attentive tasks) (tid : Nat) :
+    Attentive (stop tasks tid) := by
+  refine Attentive.map (Attentive.modify h (by intro u _ hs; simp [setState] at hs)) ?_
+  intro t hs
+  by_cases hw : waitsFor t = some tid
+  · simp [release, hw, setState] at hs
+  · simpa [release, hw] using hs
+
+/-- An event keeps the tasks attentive. -/
+theorem Applied.attentive {tasks applied : List Task} {channels : List Channel}
+    {signals : List Signal} {deliver : kernel.Handover} {event : kernel.Event}
+    (h : Applied tasks channels signals (applied, deliver) event)
+    (ha : Attentive tasks) : Attentive applied := by
+  have hcases := Applied.cases h
+  clear h
+  rcases hcases with h | ⟨-, h⟩
+  · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+    exact ha
+  cases event <;> simp only [Caused] at h
+  case Timer =>
+    obtain ⟨rfl, -⟩ := Prod.mk.inj h
+    exact ha
+  case Sleep tid wakeAt =>
+    obtain ⟨rfl, -⟩ := Prod.mk.inj h
+    exact Attentive.modify ha (by intro u _ hs; simp [setState] at hs)
+  case Fault tid =>
+    obtain ⟨rfl, -⟩ := Prod.mk.inj h
+    exact Attentive.stop ha _
+  case Send tid partner =>
+    unfold send at h
+    split at h
+    · split at h
+      · split at h
+        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+          exact Attentive.modify
+            (Attentive.modify ha (by intro u _ hs; simp [setState] at hs))
+            (by intro u _ hs; simp [setState] at hs)
+        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+          exact ha
+        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+          exact Attentive.modify ha (by intro u _ hs; simp [setState] at hs)
+      · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact Attentive.stop ha _
+    · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+      exact Attentive.stop ha _
+  case Receive tid =>
+    obtain ⟨t, ht, h⟩ := h
+    split at h
+    · rename_i hz
+      obtain ⟨sender, -, h⟩ := h
+      cases sender with
+      | none =>
+        obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        refine Attentive.modify ha ?_
+        intro u hu _
+        rw [ht] at hu
+        cases hu
+        simpa [setState] using hz
+      | some sender =>
+        obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact Attentive.modify ha (by intro u _ hs; simp [setState] at hs)
+    · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+      exact Attentive.modify ha (by intro u _ _; simp [heard])
+  case Reply tid partner =>
+    unfold reply at h
+    split at h
+    · split at h
+      · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact Attentive.modify ha (by intro u _ hs; simp [setState] at hs)
+      · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact Attentive.stop ha _
+    · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+      exact Attentive.stop ha _
+  case Notify tid partner bits =>
+    unfold notify at h
+    split at h
+    · rename_i receiver hreceiver
+      split at h
+      · split at h
+        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+          exact Attentive.modify ha (by intro u _ hs; simp [setState] at hs)
+        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+          exact ha
+        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+          refine Attentive.modify ha ?_
+          intro u hu hs
+          rw [hreceiver] at hu
+          cases hu
+          simp_all [notified]
+      · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact Attentive.stop ha _
+    · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+      exact Attentive.stop ha _
+
+/-- A task that waits for a message after a timer expiry waited for one
+before it, with the same notifications. -/
+theorem wake_receiving {now : Nat} {t : Task} (h : (wake now t).state = .Receiving) :
+    t.state = .Receiving ∧ (wake now t).pending = t.pending := by
+  unfold wake at h ⊢
+  cases hs : t.state
+  case Sleeping time =>
+    simp only [hs] at h
+    split at h <;> simp [hs] at h
+  all_goals simp_all
+
 /-- What `Step` specifies leaves a consistent state, if in the state before
-it every task that waited for a task had a channel to it. -/
+it every task that waited for a task had a channel to it, and none waited
+for a message although it had a notification. -/
 theorem Step.consistent {tasks tasks' : List Task} {channels : List Channel}
-    {event : kernel.Event} {now : Nat} {run wakeAt : Option Nat} {deliver : Option (Nat × Nat)}
-    (h : Step tasks channels event now tasks' run wakeAt deliver)
-    (hw : WaitsPermitted tasks channels) : Consistent tasks' channels run now := by
+    {signals : List Signal} {event : kernel.Event} {now : Nat} {run wakeAt : Option Nat}
+    {deliver : kernel.Handover}
+    (h : Step tasks channels signals event now tasks' run wakeAt deliver)
+    (hw : WaitsPermitted tasks channels) (ha : Attentive tasks) :
+    Consistent tasks' channels run now := by
   obtain ⟨applied, happlied, rfl⟩ := h.table
-  refine ⟨?_, ?_, h.run⟩
+  refine ⟨?_, ?_, ?_, h.run⟩
   · intro t ht w hw
     obtain ⟨u, _, rfl⟩ := List.mem_map.mp ht
     exact Nat.le_of_lt (wakeTime_wake hw)
-  · exact WaitsPermitted.map (Applied.permitted happlied hw) (fun t p hp => by rwa [waitsFor_wake] at hp)
+  · exact WaitsPermitted.map (Applied.permitted happlied hw)
+      (fun t p hp => by rwa [waitsFor_wake] at hp)
+  · exact Attentive.map (Applied.attentive happlied ha) (fun t => wake_receiving)
 
 -- PROVES: REQ-KRN-003
+-- PROVES: REQ-NTF-003
 /-- A kernel entry leaves a state that `consistent` accepts if it starts
 from one, whatever the event. So a state that `consistent` does not accept
 at the next entry was not left by the kernel. -/
 theorem step_leaves_consistent (tasks : Slice Task) (channels : Slice Channel)
-    (event : kernel.Event) (now : U64) (current : Option Nat) (last : Nat)
-    (h : Consistent tasks.val channels.val current last) :
-    kernel.step tasks channels event now ⦃ d tasks' =>
+    (signals : Slice Signal) (event : kernel.Event) (now : U64) (current : Option Nat)
+    (last : Nat) (h : Consistent tasks.val channels.val current last) :
+    kernel.step tasks channels signals event now ⦃ d tasks' =>
       Consistent tasks'.val channels.val (answer d.run) now.val ⦄ := by
-  apply WP.spec_mono (step_spec tasks channels event now)
+  apply WP.spec_mono (step_spec tasks channels signals event now)
   rintro ⟨d, tasks'⟩ hstep
-  exact Step.consistent hstep h.permitted
+  exact Step.consistent hstep h.permitted h.attentive
 
 -- PROVES: REQ-KRN-003
 /-- The state in which the kernel starts is consistent: every task sleeps
 until time zero, none runs, and no entry has happened. -/
 theorem Consistent.initial {tasks : List Task} {channels : List Channel}
     (h : ∀ t ∈ tasks, t.state = .Sleeping 0#u64) : Consistent tasks channels none 0 := by
-  refine ⟨fun _ _ _ _ => Nat.zero_le _, ?_, ?_⟩
+  refine ⟨fun _ _ _ _ => Nat.zero_le _, ?_, ?_, ?_⟩
   · intro i t p hi hp
     simp [waitsFor, partnerOf, h t (List.mem_of_getElem? hi)] at hp
+  · intro t ht hs
+    simp [h t ht] at hs
   · intro t ht hr
     simp [Runnable, h t ht] at hr
 

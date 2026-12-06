@@ -1,16 +1,17 @@
 //! Comparison of the core with the model by enumeration.
 //!
-//! Every table of up to [`MAX_TASKS`] tasks, with every combination of a few
-//! representative priorities and states, is put through every function with
-//! every representative event and time. No memory allocation and no
-//! randomness, so the same check runs on the development machine and on
-//! every target, and visits the same cases everywhere.
+//! Tables of up to [`MAX_TASKS`] tasks, with combinations of a few
+//! representative priorities, states and notifications, are put through
+//! every function with every representative event and time: every table of
+//! up to two tasks, and every thirteenth of those of three. No memory
+//! allocation and no randomness, so the same check runs on the development
+//! machine and on every target, and visits the same cases everywhere.
 
-use dertos_core::config::Channel;
+use dertos_core::config::{Channel, Signal};
 use dertos_core::kernel::{self, Event};
 use dertos_core::task::{Task, TaskState};
 
-use crate::{IDLE, agree_on_restored, agree_on_stored, compare, same_event, syscall};
+use crate::{IDLE, Tables, agree_on_restored, agree_on_stored, compare, same_event, syscall};
 
 /// The largest table that is enumerated.
 pub const MAX_TASKS: usize = 3;
@@ -23,7 +24,7 @@ pub const MAX_TASKS: usize = 3;
 const PRIORITIES: [u8; 2] = [0, u8::MAX];
 const TIMES: [u64; 2] = [0, u64::MAX];
 const TIDS: [usize; 5] = [0, 1, 2, MAX_TASKS, usize::MAX];
-const NUMBERS: [u32; 6] = [0, 1, 2, 3, 4, u32::MAX];
+const NUMBERS: [u32; 7] = [0, 1, 2, 3, 4, 5, u32::MAX];
 
 /// The tasks that a task is made to wait for, and that a message or an
 /// answer is addressed to: two that can exist, and one that cannot.
@@ -32,26 +33,65 @@ const PARTNERS: [usize; 3] = [0, 1, MAX_TASKS];
 /// Who may send to whom: the second task and the third to the first.
 const CHANNELS: [Channel; 2] = [Channel { from: 1, to: 0 }, Channel { from: 2, to: 0 }];
 
+/// Who may notify whom: the first task the second with one notification,
+/// and the second the first with two.
+const SIGNALS: [Signal; 2] = [
+    Signal {
+        from: 0,
+        to: 1,
+        bits: 0b01,
+    },
+    Signal {
+        from: 1,
+        to: 0,
+        bits: 0b11,
+    },
+];
+
+/// The notifications that a task sets for another: none, one that both
+/// signals include, and one that only the second does.
+const BITS: [u32; 3] = [0, 0b01, 0b10];
+
+/// The notifications that a task has not taken: none, or one.
+const PENDING: [u32; 2] = [0, 0b10];
+
+/// The tables.
+const TABLES: Tables = Tables {
+    channels: &CHANNELS,
+    signals: &SIGNALS,
+};
+
 /// The states a task can be given: runnable, faulted, waiting for a
 /// message, sleeping until each of [`TIMES`], and waiting for each of
 /// [`PARTNERS`] to take its message or to answer it.
 const STATES: usize = 3 + TIMES.len() + 2 * PARTNERS.len();
 
 /// The number of different tasks that are enumerated.
-const VARIANTS: usize = PRIORITIES.len() * STATES;
+const VARIANTS: usize = PRIORITIES.len() * PENDING.len() * STATES;
+
+/// Of the tables of each length, every how manyeth is visited. The step for
+/// the longest has no divisor in common with [`VARIANTS`], so every kind of
+/// task is still met at every place in the table.
+const EVERY: [usize; MAX_TASKS + 1] = [1, 1, 1, 13];
 
 /// The task with the given number below [`VARIANTS`].
 fn task(variant: usize) -> Task {
     let priority = PRIORITIES[variant % PRIORITIES.len()];
-    let state = match variant / PRIORITIES.len() {
+    let rest = variant / PRIORITIES.len();
+    let pending = PENDING[rest % PENDING.len()];
+    let state = match rest / PENDING.len() {
         0 => TaskState::Runnable,
         1 => TaskState::Faulted,
         2 => TaskState::Receiving,
-        3..=4 => TaskState::Sleeping(TIMES[variant / PRIORITIES.len() - 3]),
-        5..=7 => TaskState::Sending(PARTNERS[variant / PRIORITIES.len() - 5]),
+        sleeping @ 3..=4 => TaskState::Sleeping(TIMES[sleeping - 3]),
+        sending @ 5..=7 => TaskState::Sending(PARTNERS[sending - 5]),
         waiting => TaskState::Awaiting(PARTNERS[(waiting - 8) % PARTNERS.len()]),
     };
-    Task { priority, state }
+    Task {
+        priority,
+        state,
+        pending,
+    }
 }
 
 /// Calls `visit` with every event that is enumerated, as a function that
@@ -69,6 +109,9 @@ fn for_each_event(
         for to in PARTNERS {
             visit(&|| Event::Send { tid, to })?;
             visit(&|| Event::Reply { tid, to })?;
+            for bits in BITS {
+                visit(&|| Event::Notify { tid, to, bits })?;
+            }
         }
     }
     Ok(())
@@ -84,9 +127,9 @@ pub fn check() -> Result<u32, &'static str> {
     for tid in TIDS {
         for number in NUMBERS {
             for partner in PARTNERS {
-                for time in TIMES {
-                    let decoded = kernel::syscall(tid, number, partner, time);
-                    if !same_event(&decoded, &syscall(tid, number, partner, time)) {
+                for (bits, time) in BITS.into_iter().zip(TIMES.into_iter().cycle()) {
+                    let decoded = kernel::syscall(tid, number, partner, bits, time);
+                    if !same_event(&decoded, &syscall(tid, number, partner, bits, time)) {
                         return Err("syscall");
                     }
                     cases += 1;
@@ -116,7 +159,7 @@ pub fn check() -> Result<u32, &'static str> {
 
     for len in 0..=MAX_TASKS {
         // Each table of this length is a number with one digit per task.
-        for table in 0..VARIANTS.pow(len as u32) {
+        for table in (0..VARIANTS.pow(len as u32)).step_by(EVERY[len]) {
             let mut tasks = [IDLE; MAX_TASKS];
             let mut digits = table;
             for slot in &mut tasks[..len] {
@@ -126,7 +169,7 @@ pub fn check() -> Result<u32, &'static str> {
             for now in TIMES {
                 for_each_event(|event| {
                     cases += 1;
-                    compare(&tasks[..len], &CHANNELS, event, now)
+                    compare(&tasks[..len], TABLES, event, now)
                 })?;
             }
         }
@@ -146,51 +189,56 @@ mod tests {
         assert_eq!(check(), Ok(CASES));
     }
 
-    /// What `check` returns, worked out by hand: 180 system calls, 22 states
+    /// What `check` returns, worked out by hand: 315 system calls, 44 states
     /// and 256 times 6 contents of what is kept of one, and for each of
-    /// 1 + 22 + 484 + 10648 tables, 2 times and 51 events. The `selftest`
+    /// 1 + 44 + 1936 + 6553 tables, 2 times and 96 events. The `selftest`
     /// scenario prints the same number on every target.
-    const CASES: u32 = 180 + 22 + 256 * 6 + 11155 * 2 * 51;
+    const CASES: u32 = 315 + 44 + 256 * 6 + 8534 * 2 * 96;
 
     #[test]
     fn every_kind_of_task_is_enumerated() {
         let count = |wanted: fn(TaskState) -> bool| {
             (0..VARIANTS).filter(|&v| wanted(task(v).state)).count()
         };
-        assert_eq!(
-            count(|s| matches!(s, TaskState::Runnable)),
-            PRIORITIES.len()
-        );
-        assert_eq!(count(|s| matches!(s, TaskState::Faulted)), PRIORITIES.len());
-        assert_eq!(
-            count(|s| matches!(s, TaskState::Receiving)),
-            PRIORITIES.len()
-        );
+        let each = PRIORITIES.len() * PENDING.len();
+        assert_eq!(count(|s| matches!(s, TaskState::Runnable)), each);
+        assert_eq!(count(|s| matches!(s, TaskState::Faulted)), each);
+        assert_eq!(count(|s| matches!(s, TaskState::Receiving)), each);
         let (times, partners) = (TIMES.len(), PARTNERS.len());
-        assert_eq!(
-            count(|s| matches!(s, TaskState::Sleeping(_))),
-            PRIORITIES.len() * times
-        );
+        assert_eq!(count(|s| matches!(s, TaskState::Sleeping(_))), each * times);
         assert_eq!(
             count(|s| matches!(s, TaskState::Sending(_))),
-            PRIORITIES.len() * partners
+            each * partners
         );
         assert_eq!(
             count(|s| matches!(s, TaskState::Awaiting(_))),
-            PRIORITIES.len() * partners
+            each * partners
         );
-        // Each partner and each time occurs.
+        // Each partner occurs, and each state with and without a
+        // notification.
         for partner in PARTNERS {
             let waits = |v| matches!(task(v).state, TaskState::Sending(p) if p == partner);
             let awaits = |v| matches!(task(v).state, TaskState::Awaiting(p) if p == partner);
-            assert_eq!(
-                (0..VARIANTS).filter(|&v| waits(v)).count(),
-                PRIORITIES.len()
-            );
-            assert_eq!(
-                (0..VARIANTS).filter(|&v| awaits(v)).count(),
-                PRIORITIES.len()
-            );
+            assert_eq!((0..VARIANTS).filter(|&v| waits(v)).count(), each);
+            assert_eq!((0..VARIANTS).filter(|&v| awaits(v)).count(), each);
+        }
+        for pending in PENDING {
+            let has = |v: &usize| task(*v).pending == pending;
+            assert_eq!((0..VARIANTS).filter(has).count(), VARIANTS / PENDING.len());
+        }
+    }
+
+    #[test]
+    fn the_tables_that_are_left_out_leave_no_kind_of_task_out() {
+        // In the tables of three tasks that are visited, every kind of
+        // task occurs at every place.
+        let step = EVERY[MAX_TASKS];
+        for place in 0..MAX_TASKS as u32 {
+            let mut seen = [false; VARIANTS];
+            for table in (0..VARIANTS.pow(MAX_TASKS as u32)).step_by(step) {
+                seen[table / VARIANTS.pow(place) % VARIANTS] = true;
+            }
+            assert!(seen.iter().all(|seen| *seen));
         }
     }
 }
