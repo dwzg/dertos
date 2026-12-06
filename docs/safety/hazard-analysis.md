@@ -2,11 +2,11 @@
 
 ## TL;DR
 
-The ways the RTOS itself could make a sensor fail dangerously, each with its mitigation and the requirements behind it. Scheduling, timing, kernel robustness, context switching and fault containment are covered by proof or test; isolation, time budgets and hardware faults are scheduled for later phases.
+The ways the RTOS itself could make a sensor fail dangerously, each with its mitigation and the requirements behind it. Scheduling, timing, kernel robustness, context switching and fault containment are covered by proof or test; isolation and time budgets are scheduled for later phases. Faults of the hardware cannot be prevented by software, so for those the list says how each is detected and what happens then.
 
 ## ELI5
 
-A list of worries: what if the wrong job runs, what if we oversleep, what if one job breaks another? Next to each worry is what we do about it. Some are already taken care of, and the rest say when they will be.
+A list of worries: what if the wrong job runs, what if we oversleep, what if one job breaks another? Next to each worry is what we do about it. Some are already taken care of, and the rest say when they will be. A second list is about the chip itself going wrong, which we cannot stop but can notice.
 
 ## Hazards
 
@@ -26,6 +26,24 @@ to the product.
 | HAZ-05 | A faulty task keeps the processor | No limit on execution time | Phase 5: per-task time budgets, watchdog | not yet written |
 | HAZ-06 | A fault goes unnoticed, or a faulty task keeps running | Fault not detected, not attributed to the right task, or the task resumed afterwards | A task that misbehaves is stopped at once and only it; proven that a faulted task never runs again. Phase 3: report to a supervisor task with a declared restart or safe-state policy | REQ-FLT-001, REQ-FLT-002 |
 | HAZ-07 | The running system differs from the reviewed configuration | Error in the configuration generator | Phase 2: configuration validator in the core, proven, run again at boot. Until then the task table is written by hand in the board | not yet written |
-| HAZ-08 | Memory content changes spontaneously | Random hardware fault | Phase 5: memory self-tests, stack guards | not yet written |
 | HAZ-09 | A task continues with wrong register contents, or the wrong task continues | Error in trap entry, trap exit or context switch | Shell kept minimal and free of decisions; reference scenario with a preempted computing task, identical on three architectures; shown to fail when a register is mishandled | REQ-SHL-001, REQ-PORT-001 |
 | HAZ-10 | The kernel itself faults and continues in an undefined state | Fault or unexpected trap while the kernel runs | The trap handler stops on a trap taken inside the kernel; a fault outside any task and the loss of all tasks are reported to the board (`Board::halt`), where a product enters its safe state. The safe state itself is Phase 5 | REQ-SHL-001 |
+
+## Hazards from the hardware
+
+The hardware fails at random, whatever the software does. DeRTOS cannot
+prevent these faults; it detects them and reacts, by stopping the affected
+task or by entering the safe state (ADR 0010). What each mechanism detects
+on a given chip, and how often it must run, is part of the product's
+analysis.
+
+| ID | Hazard | Cause in the hardware | Detection and reaction | Requirements |
+|---|---|---|---|---|
+| HAZ-08 | Memory content changes spontaneously | Bit flip in RAM, from radiation, wear or a marginal supply | Kernel state: checked against its proven invariant at every kernel entry (Phase 2), and kept in two copies (Phase 5). Task memory: tests at start-up and in the background, and memory-error traps treated as faults where the chip has them (Phase 5). Stacks: guards (Phase 2) | not yet written |
+| HAZ-11 | The program changes | Flash cell decays or is disturbed | Phase 5: checksum of the image at start-up and in the background; shares its code with secure boot (Phase 6) | not yet written |
+| HAZ-12 | The processor hangs or executes something else than the program | Fault inside the core, or a disturbance | An unexpected trap already stops the task or the kernel (REQ-FLT-002, REQ-SHL-001). Phase 5: windowed watchdog on an independent clock, fed only when every critical task has met its deadline. A single core cannot fully check itself: coverage is partial | REQ-FLT-002, REQ-SHL-001 |
+| HAZ-13 | Time passes faster or slower than the kernel believes, or stops | Oscillator fails or drifts | Phase 5: cross-check of two independent time sources; the watchdog's own clock covers a stop. Needs a real board (Phase 4) | not yet written |
+| HAZ-14 | Memory protection or another setting silently changes | Bit flip in a configuration register | Protection registers are written again at every task switch (Phase 2); read-back of the others in the background (Phase 5) | not yet written |
+| HAZ-15 | The processor runs outside its voltage range | Supply dips or fails | Phase 5: supply monitor interrupt leads to the safe state. Needs a real board (Phase 4) | not yet written |
+| HAZ-16 | A wrong measurement is taken for a right one | Sensor element or peripheral fails | Driver tasks check plausibility and use redundancy (Phase 7). The kernel supervises their deadlines and reports their faults to the supervisor (Phase 3) | not yet written |
+| HAZ-17 | A hardware fault is detected too late to matter | A diagnostic runs too rarely, for example to save energy | Phase 5: the interval of every diagnostic is configuration, and the validator checks it against the reaction time the product declares | not yet written |

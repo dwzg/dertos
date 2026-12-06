@@ -30,7 +30,7 @@ evidence that they work.
 | Faults in one task spreading to others | Memory isolation, static configuration, supervisor task (ADR 0003) |
 | Resource exhaustion | No dynamic allocation; all resources fixed and checked at build time |
 | Timing faults | Fixed-priority scheduling, proven wake-up behaviour, later per-task time budgets and a watchdog |
-| Random hardware faults | Later: memory self-tests, stack guards, fault reporting to the supervisor |
+| Random hardware faults | Detected and reacted to, since they cannot be prevented (ADR 0010): kernel state checked against its proven invariant at every kernel entry (Phase 2); watchdog, memory, clock and supply diagnostics (Phase 5) |
 | Faults introduced by tools | Pinned tool versions, checked against what is installed; trusted base documented and kept small; compiled core compared with a reference model on every target (ADR 0008) |
 | Parts of different criticality on one processor | Declared criticality per task; non-interference rules checked by a proven validator (ADR 0009, Phase 2) |
 | Evidence going stale | Every link between requirements, code, proofs and tests is a check that fails on a one-sided change (verification plan) |

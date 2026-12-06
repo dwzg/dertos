@@ -26,7 +26,7 @@ Imagine a burglar: where could they get in, and what would they want? We write d
 | Remote, on the fieldbus or network | Sends arbitrary messages to any exposed protocol task |
 | Compromised task | Runs arbitrary unprivileged code inside one task after exploiting it |
 | Supply chain | Tampers with a dependency or a tool |
-| Local, with physical access | Uses debug ports, replaces firmware; fault injection and side channels are out of scope for now |
+| Local, with physical access | Uses debug ports, replaces firmware; fault injection is covered only in part (THR-12); side channels are out of scope for now |
 
 ## Trust boundaries
 
@@ -50,3 +50,4 @@ Imagine a burglar: where could they get in, and what would they want? We write d
 | THR-09 | A tool miscompiles or mistranslates | Pinned versions; trusted base documented; the compiled core is compared with a reference model on each of three architectures | REQ-PORT-001; see `docs/verification/trusted-base.md` |
 | THR-10 | A compromised task sets its stack pointer to memory it does not own and traps, so that the kernel writes the task's registers there | The kernel must not write through a task's stack pointer without checking it against the task's own memory | **Open.** The shell saves a task's context on the task's stack with kernel rights. Closed in Phase 2 together with THR-01, by checking the stack pointer or by saving contexts in kernel memory |
 | THR-11 | A compromised task switches off or reprograms the kernel's timer, or uses an instruction reserved for the kernel | Tasks run unprivileged; the processor refuses the operation and the kernel stops the task | Done for the timer and for kernel-only instructions, tested on three architectures (REQ-FLT-002). Other devices need memory protection: Phase 2 |
+| THR-12 | An attacker with physical access disturbs the supply or the clock so that the processor skips a check or corrupts kernel state | Not a design goal of its own yet. The detection of hardware faults (ADR 0010) covers part of it: kernel state is checked against its proven invariant at every kernel entry, protection registers are written again at every task switch, and a violation ends in the safe state | Phase 2 (partial) |
