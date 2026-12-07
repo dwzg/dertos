@@ -34,6 +34,15 @@ pub mod supervisor {
     pub const FLAKY_FAULTED: u32 = 0b01;
 }
 
+/// The tasks of the scenario `sleep`, as its system numbers them, and the
+/// notification that tells a task to stop.
+pub mod sleep {
+    include!(concat!(env!("OUT_DIR"), "/sleep.rs"));
+
+    /// Enough waited.
+    pub const DONE: u32 = 0b1;
+}
+
 /// The tasks of the scenario `notify`, as its system numbers them.
 pub mod notify {
     include!(concat!(env!("OUT_DIR"), "/notify.rs"));

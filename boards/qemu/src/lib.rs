@@ -4,8 +4,9 @@
 //! A scenario is a set of tasks, described in the file of its name in
 //! `systems/`. Each task is a program of its own, in `tasks/`. The build
 //! scripts lay each system out in the memory of the machine; this crate
-//! builds the kernel around the resulting tables, and prints a line for
-//! every change of the running task and one when the system ends.
+//! builds the kernel around the resulting tables, and prints a line
+//! whenever another task runs, one at every kernel entry after which none
+//! runs, and one when the system ends.
 //! `cargo xtask qemu` loads the kernel image and the tasks, and compares
 //! that output with the file of the scenario's name in `expected/`, which
 //! is the same for every machine.
@@ -36,7 +37,8 @@ use dertos_arch_riscv32::{
     pmp::{Protection, protect},
     trap,
 };
-use dertos_kernel::config::{Channel, Interrupt, Region, Signal, TaskConfig};
+pub use dertos_kernel::Tables;
+use dertos_kernel::config::Region;
 use dertos_kernel::{Board, Halt, Kernel, entry_of};
 use dertos_semihosting::{Console, exit};
 pub use trap::Context;
@@ -70,7 +72,8 @@ const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
 #[macro_export]
 macro_rules! scenario {
     ($name:literal) => {
-        // `TASKS`, `REGIONS`, `CHANNELS`, `SIGNALS` and `INTERRUPTS`.
+        // `TASKS`, `REGIONS`, `CHANNELS`, `SIGNALS`, `INTERRUPTS` and
+        // `SLEEPS`.
         include!(concat!(env!("OUT_DIR"), "/", $name, "/system.rs"));
 
         static SYSTEM: $crate::System<{ TASKS.len() }> = $crate::System::new();
@@ -79,7 +82,16 @@ macro_rules! scenario {
         extern "C" fn dertos_init() {
             // SAFETY: the reset code calls this once, before the first
             // trap, and the tables are the ones generated for this image.
-            unsafe { SYSTEM.init(&TASKS, &REGIONS, &CHANNELS, &SIGNALS, &INTERRUPTS) }
+            unsafe {
+                SYSTEM.init($crate::Tables {
+                    tasks: &TASKS,
+                    regions: &REGIONS,
+                    channels: &CHANNELS,
+                    signals: &SIGNALS,
+                    interrupts: &INTERRUPTS,
+                    sleeps: &SLEEPS,
+                })
+            }
         }
 
         #[unsafe(no_mangle)]
@@ -125,14 +137,7 @@ impl<const N: usize> System<N> {
     /// with the tables that the build script generated for this image: the
     /// regions of the tasks are then memory, and the linker keeps the
     /// kernel out of it.
-    pub unsafe fn init(
-        &self,
-        tasks: &'static [TaskConfig; N],
-        regions: &'static [Region],
-        channels: &'static [Channel],
-        signals: &'static [Signal],
-        interrupts: &'static [Interrupt],
-    ) {
+    pub unsafe fn init(&self, tables: Tables<'static, N>) {
         if let Some((register, bits)) = GATE {
             // SAFETY: the machine has this register, which the kernel may
             // write; it decides who reaches the devices, and is no memory.
@@ -146,18 +151,17 @@ impl<const N: usize> System<N> {
             clock: CLOCK,
             lines: LINES,
             entries: 0,
+            time: 0,
         };
         // A system with a task whose regions the protection unit cannot
         // hold exactly does not start.
         for (tid, held) in protection.iter_mut().enumerate() {
-            match protect(regions, tid) {
+            match protect(tables.regions, tid) {
                 Some(exact) => *held = exact,
                 None => board.halt(Halt::BadConfig),
             }
         }
-        kernel.write(Kernel::boot(
-            board, tasks, regions, channels, signals, interrupts, start,
-        ));
+        kernel.write(Kernel::boot(board, tables, start));
     }
 
     /// Handles a trap. `context` holds the registers of what was
@@ -220,6 +224,8 @@ struct Qemu {
     lines: Lines,
     /// How often the kernel has been entered.
     entries: u32,
+    /// The time of the entry at hand.
+    time: u64,
 }
 
 impl Board for Qemu {
@@ -228,7 +234,8 @@ impl Board for Qemu {
     /// do; a wake-up too many shows up in the count.
     fn now(&mut self) -> u64 {
         self.entries = self.entries.saturating_add(1);
-        self.clock.now()
+        self.time = self.clock.now();
+        self.time
     }
 
     fn set_alarm(&mut self, wake_at: Option<u64>) {
@@ -243,14 +250,18 @@ impl Board for Qemu {
         self.lines.enable(line);
     }
 
-    /// Prints the time in milliseconds and the task that now runs, or `-`
-    /// for idle. Console output cannot fail.
+    /// Prints the time in milliseconds and the task that now runs. Console
+    /// output cannot fail.
     fn switched(&mut self, now: u64, run: Option<usize>) {
-        let ms = now / TICKS_PER_MS;
-        let _ = match run {
-            Some(tid) => writeln!(Console, "{ms} {tid}"),
-            None => writeln!(Console, "{ms} -"),
-        };
+        if let Some(tid) = run {
+            let _ = writeln!(Console, "{} {tid}", now / TICKS_PER_MS);
+        }
+    }
+
+    /// Prints the time in milliseconds, `-` for no task, and how deep the
+    /// machine may sleep. The emulator only ever waits.
+    fn idle(&mut self, depth: usize) {
+        let _ = writeln!(Console, "{} - {depth}", self.time / TICKS_PER_MS);
     }
 
     /// A scenario ends when every task has stopped, or when the fault of a

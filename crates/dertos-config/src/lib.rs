@@ -2,8 +2,8 @@
 //! kernel is built with, and into the memory that the kernel and each task
 //! are linked into.
 //!
-//! A board's build script gives [`System::new`] the description, the
-//! memory of the machine and its devices. The description lists the tasks:
+//! A board's build script gives [`System::new`] the description and the
+//! [`Machine`]. The description lists the tasks:
 //!
 //! ```toml
 //! [[task]]
@@ -27,6 +27,9 @@
 //!                     # the devices of the machine that are its own, each
 //!                     # with the notification that its interrupt sets (left
 //!                     # out for a device without one), or left out
+//! latency = 500       # the longest that waking the processor may take
+//!                     # while the task waits for a message, in
+//!                     # microseconds, or left out: then any time will do
 //! ```
 //!
 //! Every task is a program of its own. It gets its stack and its data at
@@ -34,7 +37,9 @@
 //! what is left of both. A task also gets the registers of its devices,
 //! and the interrupt of each belongs to it. A region is a power of two in size and aligned to
 //! its size, which every supported memory protection unit can express
-//! exactly. The tables are printed as Rust source ([`System`] implements
+//! exactly. While a task waits for a message, the machine sleeps only as
+//! deep as all of its devices keep working and as waking takes no longer
+//! than its `latency`. The tables are printed as Rust source ([`System`] implements
 //! `Display`) for the kernel's image to include, and each [`Link`] as the
 //! memory part of a linker script.
 //!
@@ -51,7 +56,7 @@
 use std::fmt::{self, Display, Formatter};
 
 use dertos_core::config::{
-    Access, Channel, Interrupt, OnFault, Owner, Region, Signal, TaskConfig, validate,
+    Access, Channel, Interrupt, OnFault, Owner, Region, Signal, SleepState, TaskConfig, validate,
 };
 use serde::Deserialize;
 
@@ -111,6 +116,26 @@ pub struct Device {
     pub registers: Memory,
     /// The interrupt line that it raises, if it has one.
     pub line: Option<u32>,
+    /// How deep the machine may sleep with the device still working: the
+    /// number of the deepest such sleep state, or 0 if it works in none.
+    pub depth: usize,
+}
+
+/// What the generator has to know of a machine.
+#[derive(Clone, Copy, Debug)]
+pub struct Machine<'a> {
+    /// Its flash: for code and constants.
+    pub flash: Memory,
+    /// Its RAM.
+    pub ram: Memory,
+    /// The rate of the kernel's clock, in Hz.
+    pub clock_hz: u32,
+    /// The devices that tasks can be given.
+    pub devices: &'a [Device],
+    /// How long the processor takes to wake from each of its sleep states,
+    /// in microseconds. From the lightest state, number 1, to the deepest;
+    /// none wakes faster than a lighter one.
+    pub sleeps: &'a [u32],
 }
 
 #[derive(Deserialize)]
@@ -138,6 +163,7 @@ struct TaskDescription {
     devices: Vec<DeviceDescription>,
     #[serde(default)]
     fault: FaultDescription,
+    latency: Option<u32>,
 }
 
 /// What a fault of a task means: `"stop"`, `"halt"`, or its supervisor and
@@ -186,6 +212,9 @@ pub struct System {
     /// The interrupt table: which interrupt belongs to whom, and the
     /// notification that it sets.
     pub interrupts: Vec<Interrupt>,
+    /// The sleep table: how long waking takes from each sleep state of the
+    /// machine, in clock ticks.
+    pub sleeps: Vec<SleepState>,
     /// The name of each task.
     pub names: Vec<String>,
     /// What each task is linked into.
@@ -196,22 +225,29 @@ pub struct System {
 }
 
 impl System {
-    /// Reads a description and lays the system out in `flash` and `ram`,
-    /// with those of `devices` that the description gives to tasks.
+    /// Reads a description and lays the system out in the flash and the
+    /// RAM of `machine`, with those of its devices that the description
+    /// gives to tasks.
     ///
     /// Returns the reason if the description cannot become a system.
     // IMPLEMENTS: REQ-CFG-005
     // IMPLEMENTS: REQ-CFG-008
-    pub fn new(
-        description: &str,
-        flash: Memory,
-        ram: Memory,
-        devices: &[Device],
-    ) -> Result<Self, String> {
+    // IMPLEMENTS: REQ-CFG-011
+    pub fn new(description: &str, machine: &Machine) -> Result<Self, String> {
+        let Machine {
+            flash,
+            ram,
+            clock_hz,
+            devices,
+            sleeps,
+        } = *machine;
         let description: Description = toml::from_str(description).map_err(|e| e.to_string())?;
         let described = &description.tasks;
+        if !sleeps.is_sorted() {
+            return Err("a sleep state of the machine wakes faster than a lighter one".to_owned());
+        }
         let (mut channels, mut signals) = (vec![], vec![]);
-        let mut policies = vec![];
+        let (mut policies, mut depths) = (vec![], vec![]);
         // The devices that tasks have, each with its task.
         let mut owned: Vec<(usize, &Device)> = vec![];
         let mut interrupts = vec![];
@@ -265,6 +301,10 @@ impl System {
                 });
             }
             policies.push(policy(described, task)?);
+            // While the task waits for a message, waking takes no longer
+            // than it says, and every device of its own keeps working.
+            let brief = |wake: &&u32| task.latency.is_none_or(|longest| **wake <= longest);
+            let mut depth = sleeps.iter().take_while(brief).count();
             for given in &task.devices {
                 let (name, bits) = (&given.device, given.bits);
                 let refuse = |why| Err(format!("task `{}` has device `{name}`, {why}", task.name));
@@ -292,8 +332,10 @@ impl System {
                     }),
                     None => {}
                 }
+                depth = depth.min(device.depth);
                 owned.push((tid, device));
             }
+            depths.push(depth);
         }
         for (name, memory) in [("RAM", ram), ("flash", flash)] {
             let end = u64::from(memory.base) + u64::from(memory.size);
@@ -365,14 +407,20 @@ impl System {
             ));
         }
 
-        let tasks: Vec<_> = (described.iter().zip(first_stack..).zip(policies))
-            .map(|((task, stack), on_fault)| TaskConfig {
+        let entries = described.iter().zip(first_stack..);
+        let tasks: Vec<_> = (entries.zip(policies).zip(depths))
+            .map(|(((task, stack), on_fault), depth)| TaskConfig {
                 priority: task.priority,
                 criticality: task.criticality,
                 stack,
                 on_fault,
+                depth,
             })
             .collect();
+        // A whole number of ticks, and no fewer than waking takes.
+        let ticks = |wake: &u32| SleepState {
+            wake: (u64::from(*wake) * u64::from(clock_hz)).div_ceil(1_000_000),
+        };
         assert!(
             validate(&tasks, &regions, &channels),
             "dertos-config made tables that the validator refuses"
@@ -385,6 +433,7 @@ impl System {
             channels,
             signals,
             interrupts,
+            sleeps: sleeps.iter().map(ticks).collect(),
             names: described.iter().map(|task| task.name.clone()).collect(),
             links: links
                 .map(|(flash, ram)| Link {
@@ -525,7 +574,7 @@ impl Display for System {
         writeln!(f, "// Generated by dertos-config. Do not edit.")?;
         writeln!(
             f,
-            "use dertos_kernel::config::{{\n    Access, Channel, Interrupt, OnFault, Owner, Region, Signal, TaskConfig,\n}};"
+            "use dertos_kernel::config::{{\n    Access, Channel, Interrupt, OnFault, Owner, Region, Signal, SleepState, TaskConfig,\n}};"
         )?;
 
         writeln!(f, "\nconst TASKS: [TaskConfig; {}] = [", self.tasks.len())?;
@@ -535,6 +584,7 @@ impl Display for System {
                 criticality,
                 stack,
                 on_fault,
+                depth,
             } = task;
             let on_fault = match on_fault {
                 OnFault::Stop => "OnFault::Stop".to_owned(),
@@ -545,7 +595,7 @@ impl Display for System {
             };
             writeln!(
                 f,
-                "    TaskConfig {{ priority: {priority}, criticality: {criticality}, stack: {stack}, on_fault: {on_fault} }},"
+                "    TaskConfig {{ priority: {priority}, criticality: {criticality}, stack: {stack}, on_fault: {on_fault}, depth: {depth} }},"
             )?;
         }
         writeln!(f, "];")?;
@@ -601,6 +651,12 @@ impl Display for System {
                 "    Interrupt {{ line: {line}, owner: {owner}, bits: {bits:#x} }},"
             )?;
         }
+        writeln!(f, "];")?;
+
+        writeln!(f, "\nconst SLEEPS: [SleepState; {}] = [", self.sleeps.len())?;
+        for SleepState { wake } in &self.sleeps {
+            writeln!(f, "    SleepState {{ wake: {wake} }},")?;
+        }
         writeln!(f, "];")
     }
 }
@@ -622,24 +678,48 @@ mod tests {
     /// A device with an interrupt, one without, one with the interrupt of
     /// the first, and two whose registers no task can be given: they lie in
     /// the RAM, or at no multiple of their size.
+    /// The first works in the two lighter sleep states of the machine and
+    /// the second in the lightest; the others in all.
     const DEVICES: [Device; 5] = [
-        device("uart", 0x4000_4000, 0x1000, Some(5)),
-        device("gpio", 0x4001_0000, 0x20, None),
-        device("spare", 0x4000_5000, 0x1000, Some(5)),
-        device("buried", 0x2000_8000, 0x100, None),
-        device("askew", 0x4002_0010, 0x20, None),
+        device("uart", 0x4000_4000, 0x1000, Some(5), 2),
+        device("gpio", 0x4001_0000, 0x20, None, 1),
+        device("spare", 0x4000_5000, 0x1000, Some(5), 3),
+        device("buried", 0x2000_8000, 0x100, None, 3),
+        device("askew", 0x4002_0010, 0x20, None, 3),
     ];
 
-    const fn device(name: &'static str, base: u32, size: u32, line: Option<u32>) -> Device {
+    /// How long waking takes from the three sleep states of the machine,
+    /// in microseconds.
+    const SLEEPS: [u32; 3] = [5, 100, 2000];
+
+    const fn device(
+        name: &'static str,
+        base: u32,
+        size: u32,
+        line: Option<u32>,
+        depth: usize,
+    ) -> Device {
         Device {
             name,
             registers: Memory { base, size },
             line,
+            depth,
+        }
+    }
+
+    /// A machine whose clock makes three ticks in two microseconds.
+    const fn machine(flash: Memory, ram: Memory) -> Machine<'static> {
+        Machine {
+            flash,
+            ram,
+            clock_hz: 1_500_000,
+            devices: &DEVICES,
+            sleeps: &SLEEPS,
         }
     }
 
     fn laid_out(description: &str, ram: Memory) -> Result<System, String> {
-        System::new(description, FLASH, ram, &DEVICES)
+        System::new(description, &machine(FLASH, ram))
     }
 
     /// A task with 1024 bytes of code and no data.
@@ -800,9 +880,9 @@ mod tests {
     #[test]
     fn memory_may_end_where_the_address_space_ends() {
         let top = memory(0xFFFF_0000, 0x1_0000);
-        let system = System::new(&task("only", 0, 0, 256), FLASH, top, &[]).unwrap();
+        let system = System::new(&task("only", 0, 0, 256), &machine(FLASH, top)).unwrap();
         assert_eq!(layout(&system)[2], (Some(0), 0xFFFF_FF00, 0x100, "write"));
-        let system = System::new(&task("only", 0, 0, 256), top, RAM, &[]).unwrap();
+        let system = System::new(&task("only", 0, 0, 256), &machine(top, RAM)).unwrap();
         assert_eq!(layout(&system)[3], (Some(0), 0xFFFF_FC00, 0x400, "execute"));
     }
 
@@ -898,7 +978,7 @@ mod tests {
                 "the RAM is empty or lies outside the address space"
             );
             assert_eq!(
-                System::new("", memory, RAM, &[]).err().as_deref(),
+                System::new("", &machine(memory, RAM)).err().as_deref(),
                 Some("the flash is empty or lies outside the address space")
             );
         }
@@ -1133,12 +1213,12 @@ mod tests {
 
         let expected = r#"// Generated by dertos-config. Do not edit.
 use dertos_kernel::config::{
-    Access, Channel, Interrupt, OnFault, Owner, Region, Signal, TaskConfig,
+    Access, Channel, Interrupt, OnFault, Owner, Region, Signal, SleepState, TaskConfig,
 };
 
 const TASKS: [TaskConfig; 2] = [
-    TaskConfig { priority: 0, criticality: 1, stack: 2, on_fault: OnFault::Halt },
-    TaskConfig { priority: 1, criticality: 0, stack: 3, on_fault: OnFault::Report { to: 0, bits: 0x10 } },
+    TaskConfig { priority: 0, criticality: 1, stack: 2, on_fault: OnFault::Halt, depth: 3 },
+    TaskConfig { priority: 1, criticality: 0, stack: 3, on_fault: OnFault::Report { to: 0, bits: 0x10 }, depth: 2 },
 ];
 
 const REGIONS: [Region; 7] = [
@@ -1162,8 +1242,60 @@ const SIGNALS: [Signal; 1] = [
 const INTERRUPTS: [Interrupt; 1] = [
     Interrupt { line: 5, owner: 1, bits: 0x8 },
 ];
+
+const SLEEPS: [SleepState; 3] = [
+    SleepState { wake: 8 },
+    SleepState { wake: 150 },
+    SleepState { wake: 3000 },
+];
 "#;
         assert_eq!(system.to_string(), expected);
+    }
+
+    // TESTS: REQ-CFG-011
+    #[test]
+    fn a_task_allows_the_sleep_that_its_devices_and_its_latency_allow() {
+        let depths = |lines: &str| {
+            let description = task("driver", 0, 0, 256) + lines + &task("other", 1, 0, 256);
+            let system = laid_out(&description, RAM).unwrap();
+            system
+                .tasks
+                .iter()
+                .map(|task| task.depth)
+                .collect::<Vec<_>>()
+        };
+        // A task that says nothing allows the deepest sleep there is.
+        assert_eq!(depths(""), [3, 3]);
+        // Waking takes 5, 100 and 2000 microseconds.
+        assert_eq!(depths("latency = 2000\n"), [3, 3]);
+        assert_eq!(depths("latency = 1999\n"), [2, 3]);
+        assert_eq!(depths("latency = 5\n"), [1, 3]);
+        assert_eq!(depths("latency = 4\n"), [0, 3]);
+        // The UART works in the two lighter states, the GPIO in one.
+        let uart = "devices = [{ device = \"uart\", bits = 1 }]\n";
+        let both = "devices = [{ device = \"uart\", bits = 1 }, { device = \"gpio\" }]\n";
+        assert_eq!(depths(uart), [2, 3]);
+        assert_eq!(depths(both), [1, 3]);
+        assert_eq!(depths(&(uart.to_owned() + "latency = 99\n")), [1, 3]);
+        assert_eq!(depths(&(uart.to_owned() + "latency = 3000\n")), [2, 3]);
+    }
+
+    // TESTS: REQ-CFG-011
+    #[test]
+    fn the_sleep_table_is_in_ticks_that_are_no_shorter_than_waking_takes() {
+        let system = laid_out(&task("only", 0, 0, 256), RAM).unwrap();
+        // Three ticks in two microseconds: 5 microseconds are 7.5 ticks.
+        let wakes: Vec<_> = system.sleeps.iter().map(|state| state.wake).collect();
+        assert_eq!(wakes, [8, 150, 3000]);
+
+        let unordered = Machine {
+            sleeps: &[100, 5],
+            ..machine(FLASH, RAM)
+        };
+        assert_eq!(
+            System::new("", &unordered).err().as_deref(),
+            Some("a sleep state of the machine wakes faster than a lighter one")
+        );
     }
 
     // TESTS: REQ-CFG-005

@@ -7,8 +7,9 @@
 //! of another, or notifications to the registers of a task, let an
 //! interrupt through again, give a task that is restarted the registers
 //! that it started with, stop the system when the fault of a task means
-//! that, program the timer, and hand back the registers of the task to
-//! resume. It makes no decisions of its own.
+//! that or when no task can run again, program the timer, tell the board
+//! how deep the machine may sleep if no task runs, and hand back the
+//! registers of the task to resume. It makes no decisions of its own.
 //!
 //! Before it uses its own state, it checks that the state is one that the
 //! core can have left (ADR 0010). The state is therefore kept as plain
@@ -27,7 +28,8 @@ use core::ops::Range;
 pub use dertos_core::config;
 
 use dertos_core::config::{
-    Access, Channel, Interrupt, Owner, Region, Signal, TaskConfig, stack_holds, validate,
+    Access, Channel, Interrupt, Owner, Region, Signal, SleepState, TaskConfig, stack_holds,
+    validate,
 };
 use dertos_core::kernel::{Effect, Event, SYS_SEND, consistent, step, syscall};
 use dertos_core::task::{Stored, restore, store};
@@ -97,7 +99,8 @@ pub fn entry_of(regions: &[Region], tid: usize) -> Option<u32> {
 /// Why the system cannot continue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Halt {
-    /// Every task has faulted and none is waiting, so none can run again.
+    /// No task can run again: none is runnable, none waits for a time, and
+    /// none for a message that an interrupt of its own can bring.
     NothingToRun,
     /// Code outside any task faulted: a failure of the kernel itself.
     KernelFault,
@@ -150,9 +153,36 @@ pub trait Board {
     /// starts to idle. For tracing. Does nothing by default.
     fn switched(&mut self, _now: u64, _run: Option<usize>) {}
 
+    /// Called at the end of every entry after which no task runs. The
+    /// processor then waits for the next trap, and the machine may sleep
+    /// meanwhile: as deep as its sleep state of number `depth`, and no
+    /// deeper. 0 is no sleep state, only the wait. The timer is set early
+    /// enough for the processor to be awake in time if waking takes no
+    /// longer than the sleep table says. Does nothing by default: then the
+    /// processor only waits.
+    fn idle(&mut self, _depth: usize) {}
+
     /// Called when the system cannot continue. A product enters its safe
     /// state here.
     fn halt(&mut self, reason: Halt) -> !;
+}
+
+/// The tables that describe a system of `N` tasks, as the generator makes
+/// them from its description (ADR 0011).
+#[derive(Clone, Copy)]
+pub struct Tables<'a, const N: usize> {
+    /// The tasks.
+    pub tasks: &'a [TaskConfig; N],
+    /// The memory of the kernel and of each task.
+    pub regions: &'a [Region],
+    /// Who may send messages to whom.
+    pub channels: &'a [Channel],
+    /// Who may notify whom, and with what.
+    pub signals: &'a [Signal],
+    /// Which interrupt belongs to which task.
+    pub interrupts: &'a [Interrupt],
+    /// The sleep states of the machine, from the lightest.
+    pub sleeps: &'a [SleepState],
 }
 
 /// The kernel: the configuration, the state of each task, the saved
@@ -160,11 +190,7 @@ pub trait Board {
 /// board it runs on.
 pub struct Kernel<'a, B: Board, C: Registers, const N: usize> {
     board: B,
-    config: &'a [TaskConfig; N],
-    regions: &'a [Region],
-    channels: &'a [Channel],
-    signals: &'a [Signal],
-    interrupts: &'a [Interrupt],
+    tables: Tables<'a, N>,
     start: Start<C>,
     /// The state of each task, in the form that can be examined.
     states: [Stored; N],
@@ -178,38 +204,27 @@ pub struct Kernel<'a, B: Board, C: Registers, const N: usize> {
 }
 
 impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
-    /// Creates the kernel of the system that the five tables describe, or
-    /// halts if the validator does not accept them. Every interrupt of the
-    /// table is let through from now on. Halts as well if `start` cannot
-    /// prepare a task.
+    /// Creates the kernel of the system that `tables` describe, or halts
+    /// if the validator does not accept them. Every interrupt of the table
+    /// is let through from now on. Halts as well if `start` cannot prepare
+    /// a task.
     // IMPLEMENTS: REQ-CFG-004
     // IMPLEMENTS: REQ-IRQ-003
-    pub fn boot(
-        mut board: B,
-        config: &'a [TaskConfig; N],
-        regions: &'a [Region],
-        channels: &'a [Channel],
-        signals: &'a [Signal],
-        interrupts: &'a [Interrupt],
-        start: Start<C>,
-    ) -> Self {
-        if !validate(config, regions, channels) {
+    pub fn boot(mut board: B, tables: Tables<'a, N>, start: Start<C>) -> Self {
+        let Tables { tasks, regions, .. } = tables;
+        if !validate(tasks, regions, tables.channels) {
             board.halt(Halt::BadConfig);
         }
-        let contexts = core::array::from_fn(|tid| match started(config, regions, start, tid) {
+        let contexts = core::array::from_fn(|tid| match started(tasks, regions, start, tid) {
             Some(context) => context,
             None => board.halt(Halt::BadConfig),
         });
-        for interrupt in interrupts {
+        for interrupt in tables.interrupts {
             board.enable(interrupt.line);
         }
         Self {
             board,
-            config,
-            regions,
-            channels,
-            signals,
-            interrupts,
+            tables,
             start,
             // Every task is due at time zero and none runs: a state that
             // the check at the first entry accepts, and that the first
@@ -227,9 +242,10 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     /// can have left.
     // IMPLEMENTS: REQ-KRN-003
     fn resume(&mut self) -> ([Task; N], Option<usize>) {
-        let mut tasks = self.config.map(|task| Task {
+        let mut tasks = self.tables.tasks.map(|task| Task {
             priority: task.priority,
             on_fault: task.on_fault,
+            depth: task.depth,
             state: TaskState::Faulted,
             pending: 0,
         });
@@ -241,7 +257,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
             task.pending = pending;
         }
         let current = (self.current != IDLE).then_some(self.current);
-        if !consistent(&tasks, self.channels, current, self.last) {
+        if !consistent(&tasks, self.tables.channels, current, self.last) {
             self.board.halt(Halt::StateCorrupt);
         }
         (tasks, current)
@@ -265,16 +281,20 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     // IMPLEMENTS: REQ-NTF-004
     // IMPLEMENTS: REQ-IRQ-003
     // IMPLEMENTS: REQ-SUP-003
+    // IMPLEMENTS: REQ-SLP-004
     pub fn enter(&mut self, trap: Trap, context: &mut C, stack: Range<u64>) -> Option<usize> {
+        let Tables {
+            tasks: config,
+            regions,
+            ..
+        } = self.tables;
         let now = self.board.now();
         let (mut tasks, current) = self.resume();
         if let Some(saved) = current.and_then(|tid| self.contexts.get_mut(tid)) {
             *saved = *context;
         }
         let event = match (current, trap) {
-            (Some(tid), _)
-                if !stack_holds(self.config, self.regions, tid, stack.start, stack.end) =>
-            {
+            (Some(tid), _) if !stack_holds(config, regions, tid, stack.start, stack.end) => {
                 Event::Fault { tid }
             }
             (Some(tid), Trap::Syscall) => {
@@ -302,9 +322,10 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
 
         let decision = step(
             &mut tasks,
-            self.channels,
-            self.signals,
-            self.interrupts,
+            self.tables.channels,
+            self.tables.signals,
+            self.tables.interrupts,
+            self.tables.sleeps,
             event,
             now,
         );
@@ -314,12 +335,15 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
         self.current = decision.run.unwrap_or(IDLE);
         self.perform(decision.effect);
 
-        if decision.run.is_none() && decision.wake_at.is_none() {
+        let Some(depth) = decision.sleep else {
             self.board.halt(Halt::NothingToRun);
-        }
+        };
         self.board.set_alarm(decision.wake_at);
         if decision.run != current {
             self.board.switched(now, decision.run);
+        }
+        if decision.run.is_none() {
+            self.board.idle(depth);
         }
         let next = decision.run.and_then(|tid| self.contexts.get(tid))?;
         *context = *next;
@@ -343,7 +367,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
             Effect::Enable { line } => return self.board.enable(line),
             Effect::Halt => self.board.halt(Halt::TaskFault),
             Effect::Restart { task } => {
-                let fresh = started(self.config, self.regions, self.start, task);
+                let fresh = started(self.tables.tasks, self.tables.regions, self.start, task);
                 match (self.contexts.get_mut(task), fresh) {
                     (Some(context), Some(fresh)) => *context = fresh,
                     // The task started on this stack before, so the
@@ -398,6 +422,9 @@ mod tests {
         /// The interrupt lines that are let through, in the order in which
         /// the kernel let them.
         enabled: Vec<u32>,
+        /// How deep the kernel let the machine sleep, each time that it
+        /// did.
+        idles: Vec<usize>,
     }
 
     impl Board for &mut TestBoard {
@@ -418,6 +445,9 @@ mod tests {
         fn switched(&mut self, now: u64, run: Option<usize>) {
             self.switches.push((now, run));
         }
+        fn idle(&mut self, depth: usize) {
+            self.idles.push(depth);
+        }
         fn halt(&mut self, reason: Halt) -> ! {
             panic!("halt: {reason:?}")
         }
@@ -433,6 +463,20 @@ mod tests {
             criticality: 0,
             stack,
             on_fault: OnFault::Stop,
+            depth: 2,
+        }
+    }
+
+    /// The tables of a system of two tasks that has nothing but tasks and
+    /// their stacks.
+    const fn tables<'a>(tasks: &'a [TaskConfig; 2], regions: &'a [Region]) -> Tables<'a, 2> {
+        Tables {
+            tasks,
+            regions,
+            channels: &[],
+            signals: &[],
+            interrupts: &[],
+            sleeps: &[],
         }
     }
 
@@ -487,7 +531,7 @@ mod tests {
 
     /// A kernel for `TASKS`, each starting at the top of its stack.
     fn boot(board: &mut TestBoard) -> TestKernel<'_> {
-        Kernel::boot(board, &TASKS, &REGIONS, &[], &[], &[], |_, _, stack| {
+        Kernel::boot(board, tables(&TASKS, &REGIONS), |_, _, stack| {
             Some(at(u64::from(stack.base) + u64::from(stack.size)))
         })
     }
@@ -628,18 +672,22 @@ mod tests {
         },
     ];
 
-    /// A kernel with that channel, that signal and those interrupts, in
-    /// which task 0 runs first.
+    /// Waking takes 3 ticks from the first sleep state of the machine and
+    /// 20 from the second.
+    const SLEEPS: [SleepState; 2] = [SleepState { wake: 3 }, SleepState { wake: 20 }];
+
+    /// A kernel with that channel, that signal, those interrupts and those
+    /// sleep states, in which task 0 runs first.
     fn messages(board: &mut TestBoard) -> TestKernel<'_> {
-        let mut kernel: TestKernel = Kernel::boot(
-            board,
-            &TASKS,
-            &REGIONS,
-            &CHANNELS,
-            &SIGNALS,
-            &INTERRUPTS,
-            |_, _, stack| Some(at(u64::from(stack.base))),
-        );
+        let tables = Tables {
+            channels: &CHANNELS,
+            signals: &SIGNALS,
+            interrupts: &INTERRUPTS,
+            sleeps: &SLEEPS,
+            ..tables(&TASKS, &REGIONS)
+        };
+        let mut kernel: TestKernel =
+            Kernel::boot(board, tables, |_, _, stack| Some(at(u64::from(stack.base))));
         enter(&mut kernel, Trap::Timer, at(0));
         kernel
     }
@@ -755,8 +803,9 @@ mod tests {
             let mut kernel = messages(&mut board);
             let (resumes, _) = call(&mut kernel, server([SYS_SEND, to, 0, 0, 0, 0]));
             assert_eq!(resumes, Some(1));
+            // Nothing runs until time 80, and waking takes 20 ticks.
             assert_eq!(sleep(&mut kernel, 0x200, 80), None);
-            assert_eq!(kernel.board.alarm, Some(80));
+            assert_eq!(kernel.board.alarm, Some(60));
         }
     }
 
@@ -931,6 +980,77 @@ mod tests {
         assert_eq!((resumes, context), (Some(0), server([7; 6])));
     }
 
+    // TESTS: REQ-SLP-004
+    #[test]
+    fn the_board_is_told_how_deep_the_machine_may_sleep_whenever_no_task_runs() {
+        let mut board = TestBoard::default();
+        let mut kernel = messages(&mut board);
+        // While a task runs the board is told nothing.
+        assert_eq!(sleep(&mut kernel, 0x100, 100), Some(0x200));
+        assert_eq!(kernel.board.idles, []);
+        // Nothing runs until time 100. Waking from the second sleep state
+        // takes 20 ticks, so the timer is set that much earlier.
+        assert_eq!(sleep(&mut kernel, 0x200, 100), None);
+        assert_eq!(
+            (kernel.board.idles.as_slice(), kernel.board.alarm),
+            (&[2][..], Some(80))
+        );
+        // Then 20 ticks are left, which is not more than waking takes: the
+        // first sleep state, and then none.
+        for (now, depth, alarm) in [(80, 1, 97), (97, 0, 100)] {
+            kernel.board.now = now;
+            assert_eq!(enter(&mut kernel, Trap::Timer, at(0)), None);
+            assert_eq!(kernel.board.idles.last(), Some(&depth));
+            assert_eq!(kernel.board.alarm, Some(alarm));
+        }
+        kernel.board.now = 100;
+        assert_eq!(enter(&mut kernel, Trap::Timer, at(0)), Some(0x100));
+        assert_eq!(kernel.board.idles, [2, 1, 0]);
+        assert_eq!(kernel.board.switches.last(), Some(&(100, Some(0))));
+    }
+
+    // TESTS: REQ-SLP-004
+    // TESTS: REQ-IRQ-003
+    #[test]
+    fn the_kernel_waits_without_a_timer_while_only_a_device_can_make_a_task_run() {
+        let mut board = TestBoard::default();
+        let mut kernel = messages(&mut board);
+        // Task 0 waits for a message, and has interrupt 5. Task 1 stops.
+        assert_eq!(
+            call(&mut kernel, server([SYS_RECEIVE, 9, 9, 9, 9, 9])).0,
+            Some(1)
+        );
+        assert_eq!(call(&mut kernel, client([u32::MAX, 0, 0, 0, 0, 0])).0, None);
+        assert_eq!(
+            (kernel.board.idles.as_slice(), kernel.board.alarm),
+            (&[2][..], None)
+        );
+        // However long it takes: the interrupt makes task 0 run.
+        kernel.board.now = 1_000_000;
+        let (resumes, context) = raise(&mut kernel, 5, 0);
+        assert_eq!(
+            (resumes, context),
+            (Some(0), server([NOTIFIED, 0, 0b1000, 0, 0, 0]))
+        );
+    }
+
+    // TESTS: REQ-SLP-004
+    #[test]
+    #[should_panic(expected = "halt: NothingToRun")]
+    fn halts_when_the_only_task_that_waits_has_no_interrupt() {
+        let mut board = TestBoard::default();
+        let mut kernel = boot(&mut board);
+        enter(&mut kernel, Trap::Timer, at(0));
+        // Task 0 waits for a message that nothing can bring it once task 1
+        // has stopped.
+        let mut receive = Context {
+            stack_pointer: 0x1F0,
+            words: [SYS_RECEIVE, 0, 0, 0, 0, 0],
+        };
+        kernel.enter(Trap::Syscall, &mut receive, 0x1F0..0x1F8);
+        enter(&mut kernel, Trap::Fault, at(0x2F0));
+    }
+
     // TESTS: REQ-IRQ-003
     // TESTS: REQ-CTX-002
     #[test]
@@ -1021,8 +1141,7 @@ mod tests {
             assert_eq!((regions[tid].base, stack.size), (stack.base, 0x100));
             Some(at(u64::from(stack.base)))
         };
-        let mut kernel: TestKernel =
-            Kernel::boot(&mut board, &TASKS, &REGIONS, &[], &[], &[], start);
+        let mut kernel: TestKernel = Kernel::boot(&mut board, tables(&TASKS, &REGIONS), start);
         assert_eq!(enter(&mut kernel, Trap::Timer, at(0)), Some(0x100));
         assert_eq!(sleep(&mut kernel, 0x100, 50), Some(0x200));
     }
@@ -1034,7 +1153,7 @@ mod tests {
         // The second task's stack reaches into the first one's.
         let regions = [stack(0, 0x100), stack(1, 0x180)];
         let mut board = TestBoard::default();
-        let _: TestKernel = Kernel::boot(&mut board, &TASKS, &regions, &[], &[], &[], |_, _, _| {
+        let _: TestKernel = Kernel::boot(&mut board, tables(&TASKS, &regions), |_, _, _| {
             unreachable!("no stack is touched before the configuration is known to be valid")
         });
     }
@@ -1046,17 +1165,13 @@ mod tests {
     fn halts_when_a_task_may_send_to_a_less_urgent_one() {
         let channels = [Channel { from: 0, to: 1 }];
         let mut board = TestBoard::default();
-        let _: TestKernel = Kernel::boot(
-            &mut board,
-            &TASKS,
-            &REGIONS,
-            &channels,
-            &[],
-            &[],
-            |_, _, _| {
-                unreachable!("no stack is touched before the configuration is known to be valid")
-            },
-        );
+        let tables = Tables {
+            channels: &channels,
+            ..tables(&TASKS, &REGIONS)
+        };
+        let _: TestKernel = Kernel::boot(&mut board, tables, |_, _, _| {
+            unreachable!("no stack is touched before the configuration is known to be valid")
+        });
     }
 
     // TESTS: REQ-CFG-004
@@ -1064,10 +1179,9 @@ mod tests {
     #[should_panic(expected = "halt: BadConfig")]
     fn halts_when_a_task_cannot_start_on_its_stack() {
         let mut board = TestBoard::default();
-        let _: TestKernel =
-            Kernel::boot(&mut board, &TASKS, &REGIONS, &[], &[], &[], |_, tid, _| {
-                (tid == 0).then_some(at(0))
-            });
+        let _: TestKernel = Kernel::boot(&mut board, tables(&TASKS, &REGIONS), |_, tid, _| {
+            (tid == 0).then_some(at(0))
+        });
     }
 
     /// Task 0 is the supervisor of task 1, and its own fault means the safe
@@ -1093,8 +1207,7 @@ mod tests {
     fn supervised(board: &mut TestBoard) -> TestKernel<'_> {
         STARTS.set(true);
         let start: Start<Context> = |_, _, stack| STARTS.get().then_some(at(u64::from(stack.base)));
-        let mut kernel: TestKernel =
-            Kernel::boot(board, &SUPERVISED, &REGIONS, &[], &[], &[], start);
+        let mut kernel: TestKernel = Kernel::boot(board, tables(&SUPERVISED, &REGIONS), start);
         enter(&mut kernel, Trap::Timer, at(0));
         assert_eq!(
             call(&mut kernel, server([SYS_RECEIVE, 0, 0, 0, 0, 0])).0,

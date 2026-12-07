@@ -2,13 +2,17 @@
 0 1
 0 2
 0 3
-0 -
+0 - 2
+5 - 1
+9 - 0
 10 1
 10 0
-10 -
+10 - 1
+14 - 0
 15 2
-15 -
+15 - 1
+19 - 0
 20 0
 20 1
 20 0
-safe state after 17 kernel entries
+safe state after 21 kernel entries

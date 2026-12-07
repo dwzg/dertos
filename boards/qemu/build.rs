@@ -13,7 +13,8 @@ use std::{env, fs};
 mod layout;
 
 fn main() {
-    let machine = layout::machine();
+    let board = layout::board();
+    let machine = &board.machine;
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     println!("cargo:rerun-if-changed=layout.rs");
 
@@ -31,7 +32,7 @@ fn main() {
         println!("cargo:rustc-link-arg-bin={scenario}=-L{}", dir.display());
     }
     // What the kernel image has to know of the machine.
-    let gate = match machine.gate {
+    let gate = match board.gate {
         Some((register, bits)) => format!("Some(({register:#x}, {bits:#x}))"),
         None => "None".to_owned(),
     };

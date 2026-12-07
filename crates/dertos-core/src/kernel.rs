@@ -4,7 +4,8 @@
 //! is one call to [`step`]. The shell then does what the returned
 //! [`Decision`] says and nothing else.
 
-use crate::config::{Channel, Interrupt, OnFault, Signal};
+use crate::config::{Channel, Interrupt, OnFault, Signal, SleepState};
+use crate::idle::rest;
 use crate::sched::{most_urgent, pick_next};
 use crate::task::{Task, TaskState};
 use crate::timer::{next_deadline, wake_expired};
@@ -98,9 +99,16 @@ pub enum Event {
 pub struct Decision {
     /// The task to run, or `None` to idle.
     pub run: Option<usize>,
-    /// The time by which the kernel must be entered again with
-    /// [`Event::Timer`], or `None` if no task is waiting for time to pass.
+    /// The time to set the timer for, at which the kernel must be entered
+    /// again with [`Event::Timer`], or `None` if no task is waiting for
+    /// time to pass. It is the earliest wake-up time of the tasks while
+    /// one runs. While none does, it is earlier by the time that the
+    /// processor takes to wake from its sleep.
     pub wake_at: Option<u64>,
+    /// How deep the processor sleeps while no task runs: 0 is waiting with
+    /// everything else on, and `k` the sleep state of that number. `None`
+    /// if no task can run again.
+    pub sleep: Option<usize>,
     /// What else to do before anything runs.
     pub effect: Effect,
 }
@@ -178,10 +186,11 @@ pub fn syscall(tid: usize, number: u32, partner: usize, word: u32, time: u64) ->
 /// Handles one event at kernel time `now`.
 ///
 /// Applies the event to the task table, wakes every sleeper whose time has
-/// come, and decides which task runs next, when the timer must fire, and
-/// what else the shell does. `channels` says who may send to whom,
-/// `signals` who may notify whom, and `interrupts` which interrupt belongs
-/// to which task.
+/// come, and decides which task runs next, when the timer must fire, how
+/// deep the processor sleeps if none runs, and what else the shell does.
+/// `channels` says who may send to whom, `signals` who may notify whom,
+/// `interrupts` which interrupt belongs to which task, and `sleeps` which
+/// sleep states the machine has.
 ///
 /// Only a runnable task can cause an event, so an event in the name of a
 /// task that waits, has faulted or is outside the table is ignored. This is
@@ -200,20 +209,31 @@ pub fn syscall(tid: usize, number: u32, partner: usize, word: u32, time: u64) ->
 // IMPLEMENTS: REQ-IRQ-002
 // IMPLEMENTS: REQ-SUP-001
 // IMPLEMENTS: REQ-SUP-002
+// IMPLEMENTS: REQ-SLP-001
+// IMPLEMENTS: REQ-SLP-002
+// IMPLEMENTS: REQ-SLP-003
 // IMPLEMENTS: REQ-KRN-001
 pub fn step(
     tasks: &mut [Task],
     channels: &[Channel],
     signals: &[Signal],
     interrupts: &[Interrupt],
+    sleeps: &[SleepState],
     event: Event,
     now: u64,
 ) -> Decision {
     let effect = apply(tasks, channels, signals, interrupts, event);
     wake_expired(tasks, now);
+    let run = pick_next(tasks);
+    let due = next_deadline(tasks);
+    let (sleep, wake_at) = match run {
+        Some(_) => (Some(0), due),
+        None => rest(tasks, interrupts, sleeps, due, now),
+    };
     Decision {
-        run: pick_next(tasks),
-        wake_at: next_deadline(tasks),
+        run,
+        wake_at,
+        sleep,
         effect,
     }
 }
@@ -717,7 +737,7 @@ mod tests {
     ];
 
     fn step(tasks: &mut [Task], event: Event, now: u64) -> Decision {
-        super::step(tasks, &CHANNELS, &SIGNALS, &INTERRUPTS, event, now)
+        super::step(tasks, &CHANNELS, &SIGNALS, &INTERRUPTS, &[], event, now)
     }
 
     fn consistent(tasks: &[Task], current: Option<usize>, last: u64) -> bool {
@@ -728,6 +748,7 @@ mod tests {
         Task {
             priority,
             on_fault: OnFault::Stop,
+            depth: 0,
             state,
             pending: 0,
         }
@@ -899,6 +920,7 @@ mod tests {
             &channels,
             &[],
             &[],
+            &[],
             Event::Send { tid: 0, to: 1 },
             0,
         );
@@ -1023,6 +1045,52 @@ mod tests {
         let decision = step(&mut tasks, Event::Fault { tid: 1 }, 0);
         assert_eq!(decision.run, None);
         assert_eq!(decision.wake_at, None);
+        assert_eq!(decision.sleep, None);
+    }
+
+    // TESTS: REQ-SLP-001
+    // TESTS: REQ-SLP-002
+    // TESTS: REQ-SLP-003
+    #[test]
+    fn the_processor_sleeps_while_no_task_runs_and_wakes_in_time() {
+        // Waking takes 3 ticks from the first sleep state, 20 from the
+        // second.
+        let sleeps = [SleepState { wake: 3 }, SleepState { wake: 20 }];
+        let step = |tasks: &mut [Task], event, now| {
+            super::step(tasks, &CHANNELS, &SIGNALS, &INTERRUPTS, &sleeps, event, now)
+        };
+        let mut tasks = table();
+        // While a task runs the timer is set for the wake-up time itself.
+        let sleeps_until = |tid| Event::Sleep { tid, wake_at: 100 };
+        let runs = step(&mut tasks, sleeps_until(0), 10);
+        assert_eq!(
+            (runs.run, runs.wake_at, runs.sleep),
+            (Some(1), Some(100), Some(0))
+        );
+        // Task 1 has line 7 and allows the first sleep state while it
+        // waits for a message. The timer is set earlier by the 3 ticks.
+        tasks[1].depth = 1;
+        let waits = step(&mut tasks, Event::Receive { tid: 1 }, 10);
+        assert_eq!(
+            (waits.run, waits.wake_at, waits.sleep),
+            (None, Some(97), Some(1))
+        );
+        // The timer comes when 3 ticks are left, which is not more than
+        // waking takes: now the processor only waits.
+        let later = step(&mut tasks, Event::Timer, 97);
+        assert_eq!(
+            (later.run, later.wake_at, later.sleep),
+            (None, Some(100), Some(0))
+        );
+        // Once task 0 has faulted, only the interrupt can end the wait.
+        step(&mut tasks, Event::Timer, 100);
+        let alone = step(&mut tasks, Event::Fault { tid: 0 }, 100);
+        assert_eq!(
+            (alone.run, alone.wake_at, alone.sleep),
+            (None, None, Some(1))
+        );
+        let raised = step(&mut tasks, Event::Interrupt { line: 7 }, 500);
+        assert_eq!((raised.run, raised.sleep), (Some(1), Some(0)));
     }
 
     // TESTS: REQ-FLT-001
@@ -1337,10 +1405,12 @@ mod tests {
         [
             Task {
                 on_fault: OnFault::Halt,
+                depth: 0,
                 ..task(0, TaskState::Runnable)
             },
             Task {
                 on_fault: report,
+                depth: 0,
                 ..task(1, TaskState::Runnable)
             },
             task(2, TaskState::Runnable),

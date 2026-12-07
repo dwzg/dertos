@@ -2,13 +2,14 @@
 //!
 //! Tables of up to [`MAX_TASKS`] tasks, with combinations of a few
 //! representative priorities, states and notifications, and with two ways
-//! in which their faults are dealt with, are put through every function
+//! in which their faults are dealt with and in which they let the machine
+//! sleep, are put through every function
 //! with every representative event and time: every table of up to two
 //! tasks, and every fifty-third of those of three. No memory
 //! allocation and no randomness, so the same check runs on the development
 //! machine and on every target, and visits the same cases everywhere.
 
-use dertos_core::config::{Channel, Interrupt, OnFault, Signal};
+use dertos_core::config::{Channel, Interrupt, OnFault, Signal, SleepState};
 use dertos_core::kernel::{self, Event};
 use dertos_core::task::{Task, TaskState};
 
@@ -86,6 +87,16 @@ const POLICIES: [[OnFault; MAX_TASKS]; 2] = [
     [report(1, 0b1000), report(MAX_TASKS, 0b1000), OnFault::Stop],
 ];
 
+/// The sleep states of the machine: waking from the first takes less than
+/// the longest time that there can be left, and waking from the second
+/// does not.
+const SLEEPS: [SleepState; 2] = [SleepState { wake: 1 }, SleepState { wake: u64::MAX }];
+
+/// How deep each task of a table lets the machine sleep while it waits for
+/// a message, in two ways: not at all, into the first state and into the
+/// second; and deeper than there is, into the second and into the first.
+const DEPTHS: [[usize; MAX_TASKS]; 2] = [[0, 1, 2], [usize::MAX, 2, 1]];
+
 const fn report(to: usize, bits: u32) -> OnFault {
     OnFault::Report { to, bits }
 }
@@ -98,6 +109,7 @@ const TABLES: Tables = Tables {
     channels: &CHANNELS,
     signals: &SIGNALS,
     interrupts: &INTERRUPTS,
+    sleeps: &SLEEPS,
 };
 
 /// The states a task can be given: runnable, faulted, waiting for a
@@ -129,6 +141,7 @@ fn task(variant: usize) -> Task {
     Task {
         priority,
         on_fault: OnFault::Stop,
+        depth: 0,
         state,
         pending,
     }
@@ -209,12 +222,14 @@ pub fn check() -> Result<u32, &'static str> {
     for len in 0..=MAX_TASKS {
         // Each table of this length is a number with one digit per task.
         for table in (0..VARIANTS.pow(len as u32)).step_by(EVERY[len]) {
-            for policies in POLICIES {
+            for (policies, depths) in POLICIES.into_iter().zip(DEPTHS) {
                 let mut tasks = [IDLE; MAX_TASKS];
                 let mut digits = table;
-                for (slot, on_fault) in tasks[..len].iter_mut().zip(policies) {
+                let ways = policies.into_iter().zip(depths);
+                for (slot, (on_fault, depth)) in tasks[..len].iter_mut().zip(ways) {
                     *slot = Task {
                         on_fault,
+                        depth,
                         ..task(digits % VARIANTS)
                     };
                     digits /= VARIANTS;
@@ -238,6 +253,9 @@ mod tests {
     // TESTS: REQ-KRN-002
     // TESTS: REQ-KRN-003
     // TESTS: REQ-SYS-001
+    // TESTS: REQ-SLP-001
+    // TESTS: REQ-SLP-002
+    // TESTS: REQ-SLP-003
     #[test]
     fn core_agrees_with_model_on_every_enumerated_case() {
         assert_eq!(check(), Ok(CASES));
@@ -245,8 +263,8 @@ mod tests {
 
     /// What `check` returns, worked out by hand: 405 system calls, 44 states
     /// and 256 times 6 contents of what is kept of one, and for each of
-    /// 1 + 44 + 1936 + 1608 tables, 2 ways to deal with faults, 2 times and
-    /// 129 events. The `selftest` scenario prints the same number on every
+    /// 1 + 44 + 1936 + 1608 tables, 2 ways to deal with faults and to let
+    /// the machine sleep, 2 times and 129 events. The `selftest` scenario prints the same number on every
     /// target.
     const CASES: u32 = 405 + 44 + 256 * 6 + 3589 * 2 * 2 * 129;
 

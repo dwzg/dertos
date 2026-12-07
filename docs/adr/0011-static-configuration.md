@@ -93,3 +93,7 @@ in a generated file.
   either. The registers of a device are a region of the task that has it,
   like any other; the generator takes them from the list of devices that
   the board's build script gives it for the machine.
+- The sleep states of the machine are a sixth flat table, `sleeps`, added
+  with ADR 0019, and how deep a task lets the machine sleep is a field of
+  the task's entry. The validator judges neither: a task can only make
+  the sleep lighter.

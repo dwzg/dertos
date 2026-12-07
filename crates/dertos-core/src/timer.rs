@@ -62,6 +62,7 @@ mod tests {
         Task {
             priority,
             on_fault: OnFault::Stop,
+            depth: 0,
             state,
             pending: 0,
         }

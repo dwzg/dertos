@@ -1,0 +1,29 @@
+# The tasks of the `sleep` scenario (tasks/src/bin/sleep-*.rs). Two tasks
+# wait for a message and limit how deep the machine may sleep meanwhile:
+# the guard says how long waking may take, and the listener has the UART,
+# which works only in the lightest sleep state. The sampler sleeps, and
+# tells first the one and then the other to stop.
+
+[[task]]
+name = "guard"
+priority = 0
+criticality = 0
+stack = 1024
+code = 4096
+latency = 500
+
+[[task]]
+name = "listener"
+priority = 1
+criticality = 0
+stack = 1024
+code = 4096
+devices = [{ device = "uart", bits = 0b10 }]
+
+[[task]]
+name = "sampler"
+priority = 2
+criticality = 0
+stack = 1024
+code = 4096
+notifies = [{ task = "guard", bits = 0b1 }, { task = "listener", bits = 0b1 }]

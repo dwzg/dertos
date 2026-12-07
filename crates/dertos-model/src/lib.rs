@@ -26,13 +26,13 @@
 pub mod config;
 pub mod exhaustive;
 
-use dertos_core::config::{Channel, Interrupt, OnFault, Signal};
+use dertos_core::config::{Channel, Interrupt, OnFault, Signal, SleepState};
 use dertos_core::kernel::{
     self, Decision, Effect, Event, SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_RESTART,
     SYS_SEND, SYS_SLEEP_UNTIL,
 };
 use dertos_core::task::{self, Stored, Task, TaskState};
-use dertos_core::{sched, timer};
+use dertos_core::{idle, sched, timer};
 
 /// The time at which `task` wants to be woken, if it sleeps.
 fn wake_time(task: &Task) -> Option<u64> {
@@ -209,6 +209,7 @@ fn apply(tasks: &mut [Task], tables: Tables, tid: usize, event: Event) -> Effect
         channels,
         signals,
         interrupts,
+        ..
     } = tables;
     let state = |tasks: &[Task], tid: usize| tasks.get(tid).map(|task| task.state);
     match event {
@@ -302,9 +303,40 @@ fn apply(tasks: &mut [Task], tables: Tables, tid: usize, event: Event) -> Effect
     }
 }
 
+/// What the processor does at time `now` while no task runs, when the
+/// earliest wake-up time of the tasks is `due`: how deep it sleeps, and the
+/// time to set the timer for.
+///
+/// No task can run again if none waits for a time, and none for a message
+/// that an interrupt of its own can bring. Otherwise the processor sleeps in
+/// the deepest state that every task that waits for a message allows and
+/// from which it wakes in less than the time that is left, and the timer is
+/// set early by the time that waking takes.
+pub fn rest(
+    tasks: &[Task],
+    tables: Tables,
+    due: Option<u64>,
+    now: u64,
+) -> (Option<usize>, Option<u64>) {
+    let waits = |task: &Task| matches!(task.state, TaskState::Receiving);
+    let brings = |interrupt: &Interrupt| tasks.get(interrupt.owner).is_some_and(waits);
+    if due.is_none() && !tables.interrupts.iter().any(brings) {
+        return (None, None);
+    }
+    let waiting = tasks.iter().filter(|task| waits(task));
+    let limit = waiting.fold(usize::MAX, |least, task| least.min(task.depth));
+    let left = due.map(|at| at.saturating_sub(now));
+    let fits = |(index, state): &(usize, &SleepState)| {
+        *index < limit && left.is_none_or(|left| state.wake < left)
+    };
+    let deepest = tables.sleeps.iter().enumerate().rfind(fits);
+    let (depth, wake) = deepest.map_or((0, 0), |(index, state)| (index + 1, state.wake));
+    (Some(depth), due.map(|at| at - wake))
+}
+
 /// One kernel entry: applies `event`, wakes the tasks that are due at `now`,
-/// and decides what runs, when to wake up next, and what else the shell is
-/// to do.
+/// and decides what runs, when to wake up next, how deep the processor
+/// sleeps if nothing runs, and what else the shell is to do.
 pub fn step(tasks: &mut [Task], tables: Tables, event: Event, now: u64) -> Decision {
     // Only a runnable task can cause an event; any other is ignored.
     let runs = |tid: usize| {
@@ -318,9 +350,16 @@ pub fn step(tasks: &mut [Task], tables: Tables, event: Event, now: u64) -> Decis
         None => happen(tasks, tables, &event),
     };
     wake_expired(tasks, now);
+    let run = pick_next(tasks);
+    let due = next_deadline(tasks);
+    let (sleep, wake_at) = match run {
+        Some(_) => (Some(0), due),
+        None => rest(tasks, tables, due, now),
+    };
     Decision {
-        run: pick_next(tasks),
-        wake_at: next_deadline(tasks),
+        run,
+        wake_at,
+        sleep,
         effect,
     }
 }
@@ -390,6 +429,7 @@ fn same_task(left: &Task, right: &Task) -> bool {
     };
     left.priority == right.priority
         && policy(left) == policy(right)
+        && left.depth == right.depth
         && stored(left.state) == stored(right.state)
         && left.pending == right.pending
 }
@@ -428,8 +468,8 @@ pub fn same_event(left: &Event, right: &Event) -> bool {
     source(left) == source(right) && parts(left) == parts(right)
 }
 
-/// Who may send to whom, who may notify whom, and which interrupt belongs
-/// to whom.
+/// Who may send to whom, who may notify whom, which interrupt belongs to
+/// whom, and the sleep states of the machine.
 #[derive(Clone, Copy)]
 pub struct Tables<'a> {
     /// The channels.
@@ -438,6 +478,8 @@ pub struct Tables<'a> {
     pub signals: &'a [Signal],
     /// The interrupts.
     pub interrupts: &'a [Interrupt],
+    /// The sleep states.
+    pub sleeps: &'a [SleepState],
 }
 
 /// Runs the core and the model on the same input and names the first
@@ -458,6 +500,9 @@ pub fn compare(
     }
     if !agree_on_wake_expired(tasks, now) {
         return Err("wake_expired");
+    }
+    if !agree_on_rest(tasks, tables, next_deadline(tasks), now) {
+        return Err("rest");
     }
     if !agree_on_step(tasks, tables, event, now) {
         return Err("step");
@@ -484,14 +529,27 @@ fn agree_on_wake_expired(tasks: &[Task], now: u64) -> bool {
     })
 }
 
+fn agree_on_rest(tasks: &[Task], tables: Tables, due: Option<u64>, now: u64) -> bool {
+    idle::rest(tasks, tables.interrupts, tables.sleeps, due, now) == rest(tasks, tables, due, now)
+}
+
 fn agree_on_step(tasks: &[Task], tables: Tables, event: impl Fn() -> Event, now: u64) -> bool {
     let Tables {
         channels,
         signals,
         interrupts,
+        sleeps,
     } = tables;
     on_two_copies(tasks, |core_tasks, model_tasks| {
-        let decided = kernel::step(core_tasks, channels, signals, interrupts, event(), now);
+        let decided = kernel::step(
+            core_tasks,
+            channels,
+            signals,
+            interrupts,
+            sleeps,
+            event(),
+            now,
+        );
         let expected = step(model_tasks, tables, event(), now);
         // The core must also accept the state that it has just left, if it
         // started from one in which nobody waited without a channel, or
@@ -500,6 +558,7 @@ fn agree_on_step(tasks: &[Task], tables: Tables, event: impl Fn() -> Event, now:
         let found_consistent = waits_permitted(tasks, channels) && attentive(tasks);
         decided.run == expected.run
             && decided.wake_at == expected.wake_at
+            && decided.sleep == expected.sleep
             && same_effect(&decided.effect, &expected.effect)
             && (left_consistent || !found_consistent)
     })
@@ -534,6 +593,7 @@ fn on_two_copies(tasks: &[Task], run: impl FnOnce(&mut [Task], &mut [Task]) -> b
 const IDLE: Task = Task {
     priority: 0,
     on_fault: OnFault::Stop,
+    depth: 0,
     state: TaskState::Faulted,
     pending: 0,
 };
@@ -575,6 +635,7 @@ mod proofs {
         core::array::from_fn(|_| Task {
             priority: kani::any(),
             on_fault: any_policy(),
+            depth: kani::any(),
             state: any_state(),
             pending: kani::any(),
         })
@@ -598,6 +659,12 @@ mod proofs {
             bits: kani::any(),
         });
         (interrupts, kani::any_where(|count| *count <= 2))
+    }
+
+    /// Up to `N` sleep states from which waking takes any time.
+    fn any_sleeps<const N: usize>() -> ([SleepState; N], usize) {
+        let sleeps = core::array::from_fn(|_| SleepState { wake: kani::any() });
+        (sleeps, kani::any_where(|count| *count <= N))
     }
 
     /// Up to two channels between any tasks.
@@ -640,22 +707,47 @@ mod proofs {
         }
     }
 
+    // MODEL-CHECKS: REQ-SLP-001
+    // MODEL-CHECKS: REQ-SLP-002
+    // MODEL-CHECKS: REQ-SLP-003
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn rest_agrees_with_model() {
+        let (table, due, now) = (any_table(), kani::any(), kani::any());
+        let (interrupts, interrupt_count) = any_interrupts();
+        let (sleeps, sleep_count) = any_sleeps::<2>();
+        let tables = Tables {
+            channels: &[],
+            signals: &[],
+            interrupts: &interrupts[..interrupt_count],
+            sleeps: &sleeps[..sleep_count],
+        };
+        for len in 0..=table.len() {
+            assert!(agree_on_rest(&table[..len], tables, due, now));
+        }
+    }
+
     /// The core and the model agree on a kernel entry with the event that
     /// `event` makes of any task, any other task, any notifications or
     /// interrupt line, and any time.
     ///
     /// Each kind of event has a harness of its own: together they take the
     /// solver less time than one harness for all, and they can be checked
-    /// side by side.
+    /// side by side. For the same reason the machine has at most one sleep
+    /// state here: `rest_agrees_with_model` checks the choice between two,
+    /// and here it is checked that a kernel entry asks for that choice and
+    /// passes it on.
     fn step_agrees(event: impl Fn(usize, usize, u32, u64) -> Event) {
         let (table, now) = (any_table(), kani::any());
         let (channels, count) = any_channels();
         let (signals, signal_count) = any_signals();
         let (interrupts, interrupt_count) = any_interrupts();
+        let (sleeps, sleep_count) = any_sleeps::<1>();
         let tables = Tables {
             channels: &channels[..count],
             signals: &signals[..signal_count],
             interrupts: &interrupts[..interrupt_count],
+            sleeps: &sleeps[..sleep_count],
         };
         let (tid, to, word, time) = kani::any();
         let event = || event(tid, to, word, time);
@@ -666,6 +758,9 @@ mod proofs {
 
     // MODEL-CHECKS: REQ-KRN-002
     // MODEL-CHECKS: REQ-FLT-001
+    // MODEL-CHECKS: REQ-SLP-001
+    // MODEL-CHECKS: REQ-SLP-002
+    // MODEL-CHECKS: REQ-SLP-003
     #[kani::proof]
     #[kani::unwind(5)]
     fn step_agrees_with_model_on_the_timer() {

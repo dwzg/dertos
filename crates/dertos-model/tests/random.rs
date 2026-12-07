@@ -12,13 +12,15 @@
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use dertos_core::config::{Access, Channel, Interrupt, OnFault, Owner, Region, Signal, TaskConfig};
+use dertos_core::config::{
+    Access, Channel, Interrupt, OnFault, Owner, Region, Signal, SleepState, TaskConfig,
+};
 use dertos_core::kernel::{
     self, Effect, Event, SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_RESTART, SYS_SEND,
     SYS_SLEEP_UNTIL,
 };
 use dertos_core::task::{Task, TaskState};
-use dertos_kernel::{Board, Halt, Kernel, NOTIFIED, OK, Registers, Trap};
+use dertos_kernel::{Board, Halt, Kernel, NOTIFIED, OK, Registers, Tables, Trap};
 use dertos_model as model;
 use proptest::prelude::*;
 
@@ -28,7 +30,7 @@ const TASKS: usize = 6;
 /// copied freely (nothing in the kernel needs it), so the tests generate
 /// recipes and build the real values from them.
 #[derive(Clone, Copy, Debug)]
-struct TaskRecipe(u8, StateRecipe, u32, PolicyRecipe);
+struct TaskRecipe(u8, StateRecipe, u32, PolicyRecipe, usize);
 
 /// What the fault of a task means.
 #[derive(Clone, Copy, Debug)]
@@ -80,6 +82,7 @@ impl TaskRecipe {
         Task {
             priority: self.0,
             on_fault: self.3.on_fault(),
+            depth: self.4,
             state,
             pending: self.2,
         }
@@ -98,8 +101,24 @@ fn any_task() -> impl Strategy<Value = TaskRecipe> {
     ];
     let pending = prop_oneof![Just(0u32), 0..8u32, any::<u32>()];
     // Now and then the supervisor is a task that does not exist.
-    (0..4u8, state, pending, any_policy(TASKS + 1))
-        .prop_map(|(priority, state, pending, policy)| TaskRecipe(priority, state, pending, policy))
+    (0..4u8, state, pending, any_policy(TASKS + 1), 0..5usize).prop_map(
+        |(priority, state, pending, policy, depth)| {
+            TaskRecipe(priority, state, pending, policy, depth)
+        },
+    )
+}
+
+/// Up to three sleep states: how long waking from each takes. Mostly short
+/// enough to matter between two events.
+fn any_sleeps() -> impl Strategy<Value = Vec<u64>> {
+    prop::collection::vec(prop_oneof![4 => 0..30u64, 1 => any::<u64>()], 0..=3)
+}
+
+fn sleeps(wakes: &[u64]) -> Vec<SleepState> {
+    wakes
+        .iter()
+        .map(|wake| SleepState { wake: *wake })
+        .collect()
 }
 
 /// A recipe for an event.
@@ -205,31 +224,44 @@ proptest! {
     // TESTS: REQ-IRQ-002
     // TESTS: REQ-SUP-001
     // TESTS: REQ-SUP-002
+    // TESTS: REQ-SLP-001
+    // TESTS: REQ-SLP-002
+    // TESTS: REQ-SLP-003
     #[test]
     fn core_follows_the_model_through_a_sequence_of_events(
         tasks in prop::collection::vec(any_task(), 0..=TASKS),
         pairs in any_pairs(),
         grants in any_grants(),
         owners in any_owners(),
+        wakes in any_sleeps(),
         steps in prop::collection::vec((any_recipe(), 0..20u64), 0..40),
     ) {
         let mut core_tasks: Vec<Task> = tasks.iter().map(|recipe| recipe.task()).collect();
         let mut model_tasks = core_tasks.clone();
         let (channels, signals) = (channels(&pairs), signals(&grants));
-        let interrupts = interrupts(&owners);
+        let (interrupts, sleeps) = (interrupts(&owners), sleeps(&wakes));
         let tables = model::Tables {
             channels: &channels,
             signals: &signals,
             interrupts: &interrupts,
+            sleeps: &sleeps,
         };
         let mut now = 0u64;
         for (recipe, pause) in steps {
             now += pause;
-            let decided =
-                kernel::step(&mut core_tasks, &channels, &signals, &interrupts, recipe.event(), now);
+            let decided = kernel::step(
+                &mut core_tasks,
+                &channels,
+                &signals,
+                &interrupts,
+                &sleeps,
+                recipe.event(),
+                now,
+            );
             let expected = model::step(&mut model_tasks, tables, recipe.event(), now);
             prop_assert_eq!(decided.run, expected.run);
             prop_assert_eq!(decided.wake_at, expected.wake_at);
+            prop_assert_eq!(decided.sleep, expected.sleep);
             prop_assert!(model::same_effect(&decided.effect, &expected.effect));
             prop_assert!(model::same_tasks(&core_tasks, &model_tasks));
         }
@@ -278,6 +310,8 @@ struct TestBoard {
     raised: Cell<Option<u32>>,
     /// The interrupt lines that are let through: one bit each.
     enabled: Cell<u32>,
+    /// How deep the kernel last let the machine sleep.
+    idle: Cell<Option<usize>>,
 }
 
 impl Board for &TestBoard {
@@ -294,6 +328,9 @@ impl Board for &TestBoard {
     }
     fn enable(&mut self, line: u32) {
         self.enabled.set(self.enabled.get() | 1 << line);
+    }
+    fn idle(&mut self, depth: usize) {
+        self.idle.set(Some(depth));
     }
     #[expect(
         clippy::panic,
@@ -356,10 +393,13 @@ proptest! {
     // TESTS: REQ-NTF-004
     // TESTS: REQ-IRQ-003
     // TESTS: REQ-SUP-003
+    // TESTS: REQ-SLP-004
     #[test]
     fn kernel_glue_carries_out_what_the_model_decides(
         priorities in prop::array::uniform::<_, TASKS>(0..3u8),
         policies in prop::array::uniform::<_, TASKS>(any_policy(TASKS)),
+        depths in prop::array::uniform::<_, TASKS>(0..5usize),
+        wakes in any_sleeps(),
         pairs in prop::collection::vec((0..TASKS, 0..TASKS), 0..16),
         grants in prop::collection::vec((0..TASKS, 0..TASKS, 0..8u32), 0..16),
         owners in any_owners(),
@@ -368,6 +408,7 @@ proptest! {
         let tasks: [Task; TASKS] = std::array::from_fn(|tid| Task {
             priority: priorities[tid],
             on_fault: policies[tid].on_fault(),
+            depth: depths[tid],
             state: TaskState::Runnable,
             pending: 0,
         });
@@ -384,11 +425,12 @@ proptest! {
             .filter(|(from, to)| priorities[*to] < priorities[*from])
             .collect();
         let (channels, signals) = (channels(&permitted), signals(&grants));
-        let interrupts = interrupts(&owners);
+        let (interrupts, sleeps) = (interrupts(&owners), sleeps(&wakes));
         let tables = model::Tables {
             channels: &channels,
             signals: &signals,
             interrupts: &interrupts,
+            sleeps: &sleeps,
         };
         // The interrupt lines that are let through: at first, every line
         // of the table.
@@ -404,6 +446,7 @@ proptest! {
             criticality: 0,
             stack: tid,
             on_fault: policies[tid].on_fault(),
+            depth: depths[tid],
         });
         let regions: [Region; TASKS] = std::array::from_fn(|tid| Region {
             owner: Owner::Task(tid),
@@ -412,15 +455,17 @@ proptest! {
             access: Access::ReadWrite,
             shared: false,
         });
-        let mut kernel = Kernel::boot(
-            &board,
-            &config,
-            &regions,
-            &channels,
-            &signals,
-            &interrupts,
-            |_, tid, _| Some(Saved { id: 1000 * (tid + 1), words: [0; 6] }),
-        );
+        let system = Tables {
+            tasks: &config,
+            regions: &regions,
+            channels: &channels,
+            signals: &signals,
+            interrupts: &interrupts,
+            sleeps: &sleeps,
+        };
+        let mut kernel = Kernel::boot(&board, system, |_, tid, _| {
+            Some(Saved { id: 1000 * (tid + 1), words: [0; 6] })
+        });
         prop_assert_eq!(board.enabled.get(), enabled);
         // A position in the stack of a task, and one in no stack.
         let in_stack = |tid: usize| {
@@ -488,16 +533,15 @@ proptest! {
                 }
             }
 
+            board.idle.set(None);
             let entered = catch_unwind(AssertUnwindSafe(|| {
                 kernel.enter(trap, &mut context, stack)
             }));
             // The kernel halts when the fault of a task means that, and
-            // when nothing can run again; never else.
+            // when the model says that nothing can run again; never else.
             let halts = match expected.effect {
                 Effect::Halt => Some(Halt::TaskFault),
-                _ if expected.run.is_none() && expected.wake_at.is_none() => {
-                    Some(Halt::NothingToRun)
-                }
+                _ if expected.sleep.is_none() => Some(Halt::NothingToRun),
                 _ => None,
             };
             let resumes = match entered {
@@ -512,6 +556,9 @@ proptest! {
             prop_assert_eq!(resumes.map(|_| context.id), expected.run.map(|tid| registers[tid]));
             prop_assert_eq!(resumes.map(|_| context.words), expected.run.map(|tid| words[tid]));
             prop_assert_eq!(board.alarm.get(), expected.wake_at);
+            // The board is told how deep to sleep exactly when no task
+            // runs.
+            prop_assert_eq!(board.idle.get(), expected.sleep.filter(|_| resumes.is_none()));
             prop_assert_eq!(board.enabled.get(), enabled);
             current = expected.run;
         }

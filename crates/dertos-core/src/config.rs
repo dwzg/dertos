@@ -1,9 +1,9 @@
 //! The static configuration of a system, and the check that it keeps tasks
 //! apart.
 //!
-//! Three tables describe a system and never change while it runs: its
-//! tasks, its memory regions, and its channels, which say who may send
-//! messages to whom. [`validate`] accepts a configuration only if no task
+//! Tables describe a system and never change while it runs. Three of them
+//! decide whether tasks can disturb each other: its tasks, its memory
+//! regions, and its channels, which say who may send messages to whom. [`validate`] accepts a configuration only if no task
 //! can disturb the kernel or a more critical task through memory, through
 //! its priority, by making it wait or by its fault (ADR 0009). It runs when
 //! a system is built and again when it boots.
@@ -78,6 +78,10 @@ pub struct TaskConfig {
     pub stack: usize,
     /// What a fault of the task means.
     pub on_fault: OnFault,
+    /// How deep the machine may sleep while the task waits for a message:
+    /// 0 for not at all, and otherwise at most as deep as the sleep state
+    /// of this number.
+    pub depth: usize,
 }
 
 /// One entry of the static channel table: a task that may send messages,
@@ -113,6 +117,16 @@ pub struct Interrupt {
     pub owner: usize,
     /// The notifications that it sets: one bit each, and at least one.
     pub bits: u32,
+}
+
+/// One entry of the static sleep table: a sleep state of the machine. The
+/// table lists them from the lightest, and the state with number `k` is
+/// entry `k - 1`: number 0 is no sleep state, but the processor waiting
+/// with everything else on.
+#[derive(Clone, Copy)]
+pub struct SleepState {
+    /// How long the processor takes to wake from it, in clock ticks.
+    pub wake: u64,
 }
 
 /// One past the last address there is.
@@ -403,6 +417,7 @@ mod tests {
             criticality,
             stack,
             on_fault: OnFault::Stop,
+            depth: 0,
         }
     }
 
@@ -583,10 +598,12 @@ mod tests {
             let tasks = [
                 TaskConfig {
                     on_fault: first,
+                    depth: 0,
                     ..task(0, 2, 1)
                 },
                 TaskConfig {
                     on_fault: second,
+                    depth: 0,
                     ..task(1, 1, 2)
                 },
             ];
@@ -612,10 +629,12 @@ mod tests {
             let tasks = [
                 TaskConfig {
                     on_fault: first,
+                    depth: 0,
                     ..task(0, 1, 1)
                 },
                 TaskConfig {
                     on_fault: second,
+                    depth: 0,
                     ..task(1, 1, 2)
                 },
             ];

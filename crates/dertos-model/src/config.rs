@@ -171,6 +171,7 @@ const fn task(priority: u8, criticality: u8, stack: usize, on_fault: OnFault) ->
         criticality,
         stack,
         on_fault,
+        depth: 0,
     }
 }
 
@@ -370,6 +371,7 @@ mod proofs {
             criticality: kani::any(),
             stack: kani::any(),
             on_fault: crate::proofs::any_policy(),
+            depth: kani::any(),
         });
         let regions: [Region; MAX_REGIONS] = core::array::from_fn(|_| Region {
             owner: if kani::any() {
@@ -407,6 +409,7 @@ mod proofs {
             criticality: 0,
             stack: kani::any(),
             on_fault: OnFault::Stop,
+            depth: 0,
         });
         let regions: [Region; MAX_REGIONS] = core::array::from_fn(|_| Region {
             owner: Owner::Kernel,

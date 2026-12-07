@@ -29,6 +29,8 @@ pub struct Task {
     pub priority: u8,
     /// What a fault of the task means.
     pub on_fault: OnFault,
+    /// How deep the machine may sleep while the task waits for a message.
+    pub depth: usize,
     /// Current state.
     pub state: TaskState,
     /// The notifications that the task has not taken yet: one bit each.

@@ -440,6 +440,33 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         },
         "mps2-an386",
     ),
+    (
+        Fault {
+            about: "The board is not told how deep the machine may sleep",
+            file: KERNEL,
+            original: "            self.board.idle(depth);\n",
+            seeded: "            let _ = depth;\n",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "A device of a task does not limit how deep the machine sleeps",
+            file: "crates/dertos-config/src/lib.rs",
+            original: "                depth = depth.min(device.depth);\n",
+            seeded: "                depth = depth.min(usize::MAX);\n",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "What a task says about waking does not limit how deep the machine sleeps",
+            file: "crates/dertos-config/src/lib.rs",
+            original: "task.latency.is_none_or(|longest| **wake <= longest)",
+            seeded: "task.latency.is_none_or(|_| **wake <= u32::MAX)",
+        },
+        "mps2-an386",
+    ),
 ];
 
 /// What `cargo-mutants` does not seed, as patterns for the names it gives

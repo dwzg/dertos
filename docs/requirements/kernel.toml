@@ -34,9 +34,10 @@ verification = ["proof", "test"]
 id = "REQ-TIME-001"
 title = "The next wake-up is the earliest deadline"
 text = """
-The wake-up time the kernel reports is the earliest wake-up time of all \
-sleeping tasks, so the system never sleeps past a deadline. When no task is \
-sleeping, the kernel reports no wake-up time."""
+The wake-up time the kernel works out is the earliest wake-up time of all \
+sleeping tasks, and a kernel entry never sets the timer for a later time, \
+so the system never sleeps past a deadline. When no task is sleeping, there \
+is no wake-up time."""
 verification = ["proof", "test"]
 
 [[requirement]]
@@ -114,8 +115,9 @@ REQ-NTF-001 and REQ-NTF-002 say, an interrupt of a device and a request \
 to let one through change them as REQ-IRQ-001 and REQ-IRQ-002 say, and a \
 request to restart a task changes them as REQ-SUP-002 says. Then \
 every sleeper due at `now` is woken. The decision returned names the task \
-selected by the scheduler and the next wake-up time, both for the resulting \
-task table, and what else there is to do, if anything: a message or \
+selected by the scheduler for the resulting task table, the time to set the \
+timer for and how deep the processor sleeps while no task runs (REQ-SLP-001 \
+to REQ-SLP-003), and what else there is to do, if anything: a message or \
 notifications to hand to a task, an interrupt to let through, a task to \
 start anew, or the system to stop. Only a \
 runnable task can cause an event of a task: an event that names a task that \
@@ -374,6 +376,56 @@ name a task."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-SLP-001"
+title = "While no task runs the processor sleeps as deep as it may, and no deeper"
+text = """
+The configuration has a table of the sleep states of the machine, from the \
+lightest: for each, how long the processor takes to wake from it. Depth 0 \
+is no sleep state: the processor waits, and wakes at once. Depth `k` is the \
+state of entry `k - 1`. Every task has a depth that it allows while it \
+waits for a message. When a kernel entry leaves no task runnable, the \
+decision names the greatest depth that is 0, or that the machine has, that \
+no task which waits for a message allows less than, and from which waking \
+takes less than the time from this entry to the earliest wake-up time of \
+the tasks, if a task waits for a time. While a task runs, the depth is 0."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-SLP-002"
+title = "The timer is set early by the time that waking takes"
+text = """
+When a kernel entry leaves no task runnable and a task waits for a time, \
+the timer is set for the earliest wake-up time of the tasks less the time \
+that waking takes from the depth decided. That time is after the entry. \
+When a task runs, the timer is set for the earliest wake-up time itself. So \
+the kernel is entered again no later than the earliest wake-up time, if \
+waking takes no longer than the sleep table says."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-SLP-003"
+title = "The kernel says when no task can run again"
+text = """
+When a kernel entry leaves no task runnable, no task waiting for a time, \
+and no task waiting for a message that has an entry in the interrupt table, \
+nothing can make a task runnable again, and the decision names no depth. In \
+every other case it names one."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-SLP-004"
+title = "The shell tells the board how deep to sleep, and halts when no task can run again"
+text = """
+At the end of every kernel entry after which no task runs, and after the \
+timer has been set, the shell passes the depth that the core decided to the \
+board. The board lets the machine sleep no deeper while the processor waits \
+for the next trap. When the core names no depth, the kernel hands control \
+to the board, where a product enters its safe state, and no task runs \
+again; it does so in no other case in which a task could still run. On the \
+emulated machines the processor only waits, whatever the depth."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-SHL-001"
 title = "The shell executes the decisions of the core exactly"
 text = """
@@ -384,7 +436,7 @@ the core decided, and resumes the task the core selected with exactly the \
 registers it had when it last stopped, or with those it starts with if it \
 has not run since it was started or restarted (REQ-SUP-003). When the core \
 selects no task the \
-processor idles until the next trap. A system call passes six words in \
+processor idles until the next trap (REQ-SLP-004). A system call passes six words in \
 registers that the kernel has saved in its own memory: its number, the task \
 that it names, and four more, of which the first two are the wake-up time of \
 a sleep request, low half first, and the first is the notifications of a \
@@ -557,6 +609,22 @@ which a fault means anything else; in which a fault of a task stops the \
 system although another task is more critical; or in which the supervisor \
 is not described, is less critical than the task, or is told with no \
 notification."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-CFG-011"
+title = "The generator works out how deep each task lets the machine sleep"
+text = """
+A machine is described with its sleep states, from the lightest, each with \
+the time in microseconds that the processor takes to wake from it, and for \
+each device with the deepest sleep state in which the device works. The \
+description of a task may say the longest that waking may take while the \
+task waits for a message. The generator gives each task the greatest depth \
+from which, and from every lighter state, waking takes no longer than that, \
+and in which every device of the task works; for a task that says nothing \
+and has no device this is the deepest state of the machine. The sleep table \
+gets the waking times in clock ticks, rounded up. The generator refuses a \
+machine one of whose sleep states wakes faster than a lighter one."""
 verification = ["test"]
 
 [[requirement]]

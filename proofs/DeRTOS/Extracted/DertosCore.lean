@@ -141,13 +141,14 @@ def config.OnFault.Insts.CoreMarkerCopy : core.marker.Copy config.OnFault := {
 }
 
 /-- [dertos_core::config::TaskConfig]
-    Source: 'crates/dertos-core/src/config.rs', lines 72:0-81:1
+    Source: 'crates/dertos-core/src/config.rs', lines 72:0-85:1
     Visibility: public -/
 structure config.TaskConfig where
   priority : Std.U8
   criticality : Std.U8
   stack : Std.Usize
   on_fault : config.OnFault
+  depth : Std.Usize
 
 /-- [dertos_core::config::{impl core::clone::Clone for dertos_core::config::TaskConfig}::clone]:
     Source: 'crates/dertos-core/src/config.rs', lines 71:9-71:14
@@ -173,35 +174,35 @@ def config.TaskConfig.Insts.CoreMarkerCopy : core.marker.Copy config.TaskConfig
 }
 
 /-- [dertos_core::config::Channel]
-    Source: 'crates/dertos-core/src/config.rs', lines 86:0-91:1
+    Source: 'crates/dertos-core/src/config.rs', lines 90:0-95:1
     Visibility: public -/
 structure config.Channel where
   «from» : Std.Usize
   «to» : Std.Usize
 
 /-- [dertos_core::config::{impl core::clone::Clone for dertos_core::config::Channel}::clone]:
-    Source: 'crates/dertos-core/src/config.rs', lines 85:9-85:14
+    Source: 'crates/dertos-core/src/config.rs', lines 89:9-89:14
     Visibility: public -/
 def config.Channel.Insts.CoreCloneClone.clone
   (self : config.Channel) : Result config.Channel := do
   ok self
 
 /-- Trait implementation: [dertos_core::config::{impl core::clone::Clone for dertos_core::config::Channel}]
-    Source: 'crates/dertos-core/src/config.rs', lines 85:9-85:14 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 89:9-89:14 -/
 @[reducible]
 def config.Channel.Insts.CoreCloneClone : core.clone.Clone config.Channel := {
   clone := config.Channel.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [dertos_core::config::{impl core::marker::Copy for dertos_core::config::Channel}]
-    Source: 'crates/dertos-core/src/config.rs', lines 85:16-85:20 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 89:16-89:20 -/
 @[reducible]
 def config.Channel.Insts.CoreMarkerCopy : core.marker.Copy config.Channel := {
   cloneInst := config.Channel.Insts.CoreCloneClone
 }
 
 /-- [dertos_core::config::Signal]
-    Source: 'crates/dertos-core/src/config.rs', lines 97:0-104:1
+    Source: 'crates/dertos-core/src/config.rs', lines 101:0-108:1
     Visibility: public -/
 structure config.Signal where
   «from» : Std.Usize
@@ -209,28 +210,28 @@ structure config.Signal where
   bits : Std.U32
 
 /-- [dertos_core::config::{impl core::clone::Clone for dertos_core::config::Signal}::clone]:
-    Source: 'crates/dertos-core/src/config.rs', lines 96:9-96:14
+    Source: 'crates/dertos-core/src/config.rs', lines 100:9-100:14
     Visibility: public -/
 def config.Signal.Insts.CoreCloneClone.clone
   (self : config.Signal) : Result config.Signal := do
   ok self
 
 /-- Trait implementation: [dertos_core::config::{impl core::clone::Clone for dertos_core::config::Signal}]
-    Source: 'crates/dertos-core/src/config.rs', lines 96:9-96:14 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 100:9-100:14 -/
 @[reducible]
 def config.Signal.Insts.CoreCloneClone : core.clone.Clone config.Signal := {
   clone := config.Signal.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [dertos_core::config::{impl core::marker::Copy for dertos_core::config::Signal}]
-    Source: 'crates/dertos-core/src/config.rs', lines 96:16-96:20 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 100:16-100:20 -/
 @[reducible]
 def config.Signal.Insts.CoreMarkerCopy : core.marker.Copy config.Signal := {
   cloneInst := config.Signal.Insts.CoreCloneClone
 }
 
 /-- [dertos_core::config::Interrupt]
-    Source: 'crates/dertos-core/src/config.rs', lines 109:0-116:1
+    Source: 'crates/dertos-core/src/config.rs', lines 113:0-120:1
     Visibility: public -/
 structure config.Interrupt where
   line : Std.U32
@@ -238,14 +239,14 @@ structure config.Interrupt where
   bits : Std.U32
 
 /-- [dertos_core::config::{impl core::clone::Clone for dertos_core::config::Interrupt}::clone]:
-    Source: 'crates/dertos-core/src/config.rs', lines 108:9-108:14
+    Source: 'crates/dertos-core/src/config.rs', lines 112:9-112:14
     Visibility: public -/
 def config.Interrupt.Insts.CoreCloneClone.clone
   (self : config.Interrupt) : Result config.Interrupt := do
   ok self
 
 /-- Trait implementation: [dertos_core::config::{impl core::clone::Clone for dertos_core::config::Interrupt}]
-    Source: 'crates/dertos-core/src/config.rs', lines 108:9-108:14 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 112:9-112:14 -/
 @[reducible]
 def config.Interrupt.Insts.CoreCloneClone : core.clone.Clone config.Interrupt
   := {
@@ -253,27 +254,56 @@ def config.Interrupt.Insts.CoreCloneClone : core.clone.Clone config.Interrupt
 }
 
 /-- Trait implementation: [dertos_core::config::{impl core::marker::Copy for dertos_core::config::Interrupt}]
-    Source: 'crates/dertos-core/src/config.rs', lines 108:16-108:20 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 112:16-112:20 -/
 @[reducible]
 def config.Interrupt.Insts.CoreMarkerCopy : core.marker.Copy config.Interrupt
   := {
   cloneInst := config.Interrupt.Insts.CoreCloneClone
 }
 
+/-- [dertos_core::config::SleepState]
+    Source: 'crates/dertos-core/src/config.rs', lines 127:0-130:1
+    Visibility: public -/
+structure config.SleepState where
+  wake : Std.U64
+
+/-- [dertos_core::config::{impl core::clone::Clone for dertos_core::config::SleepState}::clone]:
+    Source: 'crates/dertos-core/src/config.rs', lines 126:9-126:14
+    Visibility: public -/
+def config.SleepState.Insts.CoreCloneClone.clone
+  (self : config.SleepState) : Result config.SleepState := do
+  ok self
+
+/-- Trait implementation: [dertos_core::config::{impl core::clone::Clone for dertos_core::config::SleepState}]
+    Source: 'crates/dertos-core/src/config.rs', lines 126:9-126:14 -/
+@[reducible]
+def config.SleepState.Insts.CoreCloneClone : core.clone.Clone config.SleepState
+  := {
+  clone := config.SleepState.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [dertos_core::config::{impl core::marker::Copy for dertos_core::config::SleepState}]
+    Source: 'crates/dertos-core/src/config.rs', lines 126:16-126:20 -/
+@[reducible]
+def config.SleepState.Insts.CoreMarkerCopy : core.marker.Copy config.SleepState
+  := {
+  cloneInst := config.SleepState.Insts.CoreCloneClone
+}
+
 /-- [dertos_core::config::ADDRESS_SPACE]
-    Source: 'crates/dertos-core/src/config.rs', lines 119:0-119:41 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 133:0-133:41 -/
 @[global_simps, irreducible]
 def config.ADDRESS_SPACE : Std.U64 := 4294967296#u64
 
 /-- [dertos_core::config::limit]:
-    Source: 'crates/dertos-core/src/config.rs', lines 122:0-124:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 136:0-138:1 -/
 def config.limit (region : config.Region) : Result Std.U64 := do
   let i ← lift (UScalar.cast .U64 region.base)
   let i1 ← lift (UScalar.cast .U64 region.size)
   i + i1
 
 /-- [dertos_core::config::overlap]:
-    Source: 'crates/dertos-core/src/config.rs', lines 127:0-129:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 141:0-143:1 -/
 def config.overlap (a : config.Region) (b : config.Region) : Result Bool := do
   let i ← lift (UScalar.cast .U64 a.base)
   let i1 ← config.limit b
@@ -285,7 +315,7 @@ def config.overlap (a : config.Region) (b : config.Region) : Result Bool := do
   else ok false
 
 /-- [dertos_core::config::same_owner]:
-    Source: 'crates/dertos-core/src/config.rs', lines 131:0-142:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 145:0-156:1 -/
 def config.same_owner (a : config.Owner) (b : config.Owner) : Result Bool := do
   match a with
   | config.Owner.Kernel =>
@@ -298,7 +328,7 @@ def config.same_owner (a : config.Owner) (b : config.Owner) : Result Bool := do
     | config.Owner.Task tb => ok (ta = tb)
 
 /-- [dertos_core::config::criticality]:
-    Source: 'crates/dertos-core/src/config.rs', lines 146:0-152:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 160:0-166:1 -/
 def config.criticality
   (tasks : Slice config.TaskConfig) (tid : Std.Usize) : Result Std.U8 := do
   let i := Slice.len tasks
@@ -308,7 +338,7 @@ def config.criticality
   else ok 0#u8
 
 /-- [dertos_core::config::may_overlap]:
-    Source: 'crates/dertos-core/src/config.rs', lines 157:0-172:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 171:0-186:1 -/
 def config.may_overlap
   (tasks : Slice config.TaskConfig) (a : config.Region) (b : config.Region) :
   Result Bool
@@ -335,7 +365,7 @@ def config.may_overlap
       else ok false
 
 /-- [dertos_core::config::injects]:
-    Source: 'crates/dertos-core/src/config.rs', lines 177:0-187:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 191:0-201:1 -/
 def config.injects (a : config.Region) (b : config.Region) : Result Bool := do
   match a.access with
   | config.Access.ReadOnly => ok false
@@ -347,7 +377,7 @@ def config.injects (a : config.Region) (b : config.Region) : Result Bool := do
   | config.Access.ReadExecute => ok false
 
 /-- [dertos_core::config::apart]:
-    Source: 'crates/dertos-core/src/config.rs', lines 190:0-192:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 204:0-206:1 -/
 def config.apart
   (tasks : Slice config.TaskConfig) (a : config.Region) (b : config.Region) :
   Result Bool
@@ -366,7 +396,7 @@ def config.apart
       else ok true
 
 /-- [dertos_core::config::apart_from_all]: loop body 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 198:4-203:5 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 212:4-217:5 -/
 @[rust_loop_body]
 def config.apart_from_all_loop.body
   (tasks : Slice config.TaskConfig) (regions : Slice config.Region)
@@ -386,7 +416,7 @@ def config.apart_from_all_loop.body
   else ok (done ok1)
 
 /-- [dertos_core::config::apart_from_all]: loop 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 198:4-203:5 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 212:4-217:5 -/
 @[rust_loop]
 def config.apart_from_all_loop
   (tasks : Slice config.TaskConfig) (regions : Slice config.Region)
@@ -398,7 +428,7 @@ def config.apart_from_all_loop
     (ok1, i)
 
 /-- [dertos_core::config::apart_from_all]:
-    Source: 'crates/dertos-core/src/config.rs', lines 195:0-205:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 209:0-219:1 -/
 @[reducible]
 def config.apart_from_all
   (tasks : Slice config.TaskConfig) (regions : Slice config.Region)
@@ -408,7 +438,7 @@ def config.apart_from_all
   config.apart_from_all_loop tasks regions a true 0#usize
 
 /-- [dertos_core::config::owned]:
-    Source: 'crates/dertos-core/src/config.rs', lines 208:0-213:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 222:0-227:1 -/
 def config.owned
   (tasks : Slice config.TaskConfig) (owner : config.Owner) (shared : Bool) :
   Result Bool
@@ -419,7 +449,7 @@ def config.owned
                              ok (tid < i)
 
 /-- [dertos_core::config::well_formed]:
-    Source: 'crates/dertos-core/src/config.rs', lines 217:0-219:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 231:0-233:1 -/
 def config.well_formed
   (tasks : Slice config.TaskConfig) (region : config.Region) :
   Result Bool
@@ -433,7 +463,7 @@ def config.well_formed
   else ok false
 
 /-- [dertos_core::config::regions_valid]: loop body 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 227:4-233:5
+    Source: 'crates/dertos-core/src/config.rs', lines 241:4-247:5
     Visibility: public -/
 @[rust_loop_body]
 def config.regions_valid_loop.body
@@ -460,7 +490,7 @@ def config.regions_valid_loop.body
   else ok (done ok1)
 
 /-- [dertos_core::config::regions_valid]: loop 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 227:4-233:5
+    Source: 'crates/dertos-core/src/config.rs', lines 241:4-247:5
     Visibility: public -/
 @[rust_loop]
 def config.regions_valid_loop
@@ -473,7 +503,7 @@ def config.regions_valid_loop
     (ok1, i)
 
 /-- [dertos_core::config::regions_valid]:
-    Source: 'crates/dertos-core/src/config.rs', lines 224:0-235:1
+    Source: 'crates/dertos-core/src/config.rs', lines 238:0-249:1
     Visibility: public -/
 @[reducible]
 def config.regions_valid
@@ -483,7 +513,7 @@ def config.regions_valid
   config.regions_valid_loop tasks regions true 0#usize
 
 /-- [dertos_core::config::stack_valid]:
-    Source: 'crates/dertos-core/src/config.rs', lines 239:0-251:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 253:0-265:1 -/
 def config.stack_valid
   (regions : Slice config.Region) (tid : Std.Usize) (entry : config.TaskConfig)
   :
@@ -507,7 +537,7 @@ def config.stack_valid
   else ok false
 
 /-- [dertos_core::config::yields_to_all]: loop body 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 257:4-263:5 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 271:4-277:5 -/
 @[rust_loop_body]
 def config.yields_to_all_loop.body
   (tasks : Slice config.TaskConfig) (a : config.TaskConfig) (ok1 : Bool)
@@ -529,7 +559,7 @@ def config.yields_to_all_loop.body
   else ok (done ok1)
 
 /-- [dertos_core::config::yields_to_all]: loop 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 257:4-263:5 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 271:4-277:5 -/
 @[rust_loop]
 def config.yields_to_all_loop
   (tasks : Slice config.TaskConfig) (a : config.TaskConfig) (ok1 : Bool)
@@ -541,14 +571,14 @@ def config.yields_to_all_loop
     (ok1, i)
 
 /-- [dertos_core::config::yields_to_all]:
-    Source: 'crates/dertos-core/src/config.rs', lines 254:0-265:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 268:0-279:1 -/
 @[reducible]
 def config.yields_to_all
   (tasks : Slice config.TaskConfig) (a : config.TaskConfig) : Result Bool := do
   config.yields_to_all_loop tasks a true 0#usize
 
 /-- [dertos_core::config::most_critical]: loop body 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 271:4-277:5 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 285:4-291:5 -/
 @[rust_loop_body]
 def config.most_critical_loop.body
   (tasks : Slice config.TaskConfig) (level : Std.U8) (ok1 : Bool)
@@ -567,7 +597,7 @@ def config.most_critical_loop.body
   else ok (done ok1)
 
 /-- [dertos_core::config::most_critical]: loop 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 271:4-277:5 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 285:4-291:5 -/
 @[rust_loop]
 def config.most_critical_loop
   (tasks : Slice config.TaskConfig) (level : Std.U8) (ok1 : Bool)
@@ -579,14 +609,14 @@ def config.most_critical_loop
     (ok1, i)
 
 /-- [dertos_core::config::most_critical]:
-    Source: 'crates/dertos-core/src/config.rs', lines 268:0-279:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 282:0-293:1 -/
 @[reducible]
 def config.most_critical
   (tasks : Slice config.TaskConfig) (level : Std.U8) : Result Bool := do
   config.most_critical_loop tasks level true 0#usize
 
 /-- [dertos_core::config::fault_valid]:
-    Source: 'crates/dertos-core/src/config.rs', lines 285:0-299:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 299:0-313:1 -/
 def config.fault_valid
   (tasks : Slice config.TaskConfig) (entry : config.TaskConfig) :
   Result Bool
@@ -603,7 +633,7 @@ def config.fault_valid
     else ok false
 
 /-- [dertos_core::config::tasks_valid]: loop body 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 310:4-319:5
+    Source: 'crates/dertos-core/src/config.rs', lines 324:4-333:5
     Visibility: public -/
 @[rust_loop_body]
 def config.tasks_valid_loop.body
@@ -634,7 +664,7 @@ def config.tasks_valid_loop.body
   else ok (done ok1)
 
 /-- [dertos_core::config::tasks_valid]: loop 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 310:4-319:5
+    Source: 'crates/dertos-core/src/config.rs', lines 324:4-333:5
     Visibility: public -/
 @[rust_loop]
 def config.tasks_valid_loop
@@ -647,7 +677,7 @@ def config.tasks_valid_loop
     (ok1, i)
 
 /-- [dertos_core::config::tasks_valid]:
-    Source: 'crates/dertos-core/src/config.rs', lines 307:0-321:1
+    Source: 'crates/dertos-core/src/config.rs', lines 321:0-335:1
     Visibility: public -/
 @[reducible]
 def config.tasks_valid
@@ -657,7 +687,7 @@ def config.tasks_valid
   config.tasks_valid_loop tasks regions true 0#usize
 
 /-- [dertos_core::config::channel_valid]:
-    Source: 'crates/dertos-core/src/config.rs', lines 326:0-338:1 -/
+    Source: 'crates/dertos-core/src/config.rs', lines 340:0-352:1 -/
 def config.channel_valid
   (tasks : Slice config.TaskConfig) (channel : config.Channel) :
   Result Bool
@@ -675,7 +705,7 @@ def config.channel_valid
   else ok false
 
 /-- [dertos_core::config::channels_valid]: loop body 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 348:4-353:5
+    Source: 'crates/dertos-core/src/config.rs', lines 362:4-367:5
     Visibility: public -/
 @[rust_loop_body]
 def config.channels_valid_loop.body
@@ -696,7 +726,7 @@ def config.channels_valid_loop.body
   else ok (done ok1)
 
 /-- [dertos_core::config::channels_valid]: loop 0:
-    Source: 'crates/dertos-core/src/config.rs', lines 348:4-353:5
+    Source: 'crates/dertos-core/src/config.rs', lines 362:4-367:5
     Visibility: public -/
 @[rust_loop]
 def config.channels_valid_loop
@@ -709,7 +739,7 @@ def config.channels_valid_loop
     (ok1, i)
 
 /-- [dertos_core::config::channels_valid]:
-    Source: 'crates/dertos-core/src/config.rs', lines 345:0-355:1
+    Source: 'crates/dertos-core/src/config.rs', lines 359:0-369:1
     Visibility: public -/
 @[reducible]
 def config.channels_valid
@@ -719,7 +749,7 @@ def config.channels_valid
   config.channels_valid_loop tasks channels true 0#usize
 
 /-- [dertos_core::config::validate]:
-    Source: 'crates/dertos-core/src/config.rs', lines 364:0-366:1
+    Source: 'crates/dertos-core/src/config.rs', lines 378:0-380:1
     Visibility: public -/
 def config.validate
   (tasks : Slice config.TaskConfig) (regions : Slice config.Region)
@@ -736,7 +766,7 @@ def config.validate
   else ok false
 
 /-- [dertos_core::config::stack_holds]:
-    Source: 'crates/dertos-core/src/config.rs', lines 376:0-394:1
+    Source: 'crates/dertos-core/src/config.rs', lines 390:0-408:1
     Visibility: public -/
 def config.stack_holds
   (tasks : Slice config.TaskConfig) (regions : Slice config.Region)
@@ -762,43 +792,254 @@ def config.stack_holds
     else ok false
   else ok false
 
+/-- [dertos_core::task::TaskState]
+    Source: 'crates/dertos-core/src/task.rs', lines 8:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive task.TaskState where
+| Runnable : task.TaskState
+| Sleeping : Std.U64 → task.TaskState
+| Faulted : task.TaskState
+| Receiving : task.TaskState
+| Sending : Std.Usize → task.TaskState
+| Awaiting : Std.Usize → task.TaskState
+
+/-- [dertos_core::task::Task]
+    Source: 'crates/dertos-core/src/task.rs', lines 26:0-38:1
+    Visibility: public -/
+structure task.Task where
+  priority : Std.U8
+  on_fault : config.OnFault
+  depth : Std.Usize
+  state : task.TaskState
+  pending : Std.U32
+
+/-- [dertos_core::idle::bound]: loop body 0:
+    Source: 'crates/dertos-core/src/idle.rs', lines 18:4-26:5 -/
+@[rust_loop_body]
+def idle.bound_loop.body
+  (tasks : Slice task.Task) (least : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  let i1 := Slice.len tasks
+  if i < i1
+  then
+    let entry ← Slice.index_usize tasks i
+    let least1 ←
+      match entry.state with
+      | task.TaskState.Runnable => ok least
+      | task.TaskState.Sleeping _ => ok least
+      | task.TaskState.Faulted => ok least
+      | task.TaskState.Receiving =>
+        if entry.depth < least
+        then ok entry.depth
+        else ok least
+      | task.TaskState.Sending _ => ok least
+      | task.TaskState.Awaiting _ => ok least
+    let i2 ← i + 1#usize
+    ok (cont (least1, i2))
+  else ok (done least)
+
+/-- [dertos_core::idle::bound]: loop 0:
+    Source: 'crates/dertos-core/src/idle.rs', lines 18:4-26:5 -/
+@[rust_loop]
+def idle.bound_loop
+  (tasks : Slice task.Task) (least : Std.Usize) (i : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (least1, i1) => idle.bound_loop.body tasks least1 i1)
+    (least, i)
+
+/-- [dertos_core::idle::bound]:
+    Source: 'crates/dertos-core/src/idle.rs', lines 15:0-28:1 -/
+@[reducible]
+def idle.bound
+  (tasks : Slice task.Task) (deepest : Std.Usize) : Result Std.Usize := do
+  idle.bound_loop tasks deepest 0#usize
+
+/-- [dertos_core::idle::in_time]:
+    Source: 'crates/dertos-core/src/idle.rs', lines 32:0-37:1 -/
+def idle.in_time (wake : Std.U64) (spare : Option Std.U64) : Result Bool := do
+  match spare with
+  | none => ok true
+  | some left => ok (wake < left)
+
+/-- [dertos_core::idle::deepest]: loop body 0:
+    Source: 'crates/dertos-core/src/idle.rs', lines 46:4-53:5 -/
+@[rust_loop_body]
+def idle.deepest_loop.body
+  (sleeps : Slice config.SleepState) (bound : Std.Usize)
+  (spare : Option Std.U64) (depth : Std.Usize) (wake : Std.U64) (i : Std.Usize)
+  :
+  Result (ControlFlow (Std.Usize × Std.U64 × Std.Usize) (Std.Usize ×
+    Std.U64))
+  := do
+  let i1 := Slice.len sleeps
+  if i < i1
+  then
+    let state ← Slice.index_usize sleeps i
+    let (depth1, wake1) ←
+      if i < bound
+      then
+        do
+        let b ← idle.in_time state.wake spare
+        if b
+        then let depth2 ← i + 1#usize
+             ok (depth2, state.wake)
+        else ok (depth, wake)
+      else ok (depth, wake)
+    let i2 ← i + 1#usize
+    ok (cont (depth1, wake1, i2))
+  else ok (done (depth, wake))
+
+/-- [dertos_core::idle::deepest]: loop 0:
+    Source: 'crates/dertos-core/src/idle.rs', lines 46:4-53:5 -/
+@[rust_loop]
+def idle.deepest_loop
+  (sleeps : Slice config.SleepState) (bound : Std.Usize)
+  (spare : Option Std.U64) (depth : Std.Usize) (wake : Std.U64) (i : Std.Usize)
+  :
+  Result (Std.Usize × Std.U64)
+  := do
+  loop
+    (fun (depth1, wake1, i1) => idle.deepest_loop.body sleeps bound spare
+      depth1 wake1 i1)
+    (depth, wake, i)
+
+/-- [dertos_core::idle::deepest]:
+    Source: 'crates/dertos-core/src/idle.rs', lines 42:0-55:1 -/
+@[reducible]
+def idle.deepest
+  (sleeps : Slice config.SleepState) (bound : Std.Usize)
+  (spare : Option Std.U64) :
+  Result (Std.Usize × Std.U64)
+  := do
+  idle.deepest_loop sleeps bound spare 0#usize 0#u64 0#usize
+
+/-- [dertos_core::idle::receiving]:
+    Source: 'crates/dertos-core/src/idle.rs', lines 58:0-64:1 -/
+def idle.receiving
+  (tasks : Slice task.Task) (tid : Std.Usize) : Result Bool := do
+  let i := Slice.len tasks
+  if tid < i
+  then
+    let t ← Slice.index_usize tasks tid
+    match t.state with
+    | task.TaskState.Runnable => ok false
+    | task.TaskState.Sleeping _ => ok false
+    | task.TaskState.Faulted => ok false
+    | task.TaskState.Receiving => ok true
+    | task.TaskState.Sending _ => ok false
+    | task.TaskState.Awaiting _ => ok false
+  else ok false
+
+/-- [dertos_core::idle::expected]: loop body 0:
+    Source: 'crates/dertos-core/src/idle.rs', lines 71:4-77:5 -/
+@[rust_loop_body]
+def idle.expected_loop.body
+  (tasks : Slice task.Task) (interrupts : Slice config.Interrupt)
+  (found : Bool) (i : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  let i1 := Slice.len interrupts
+  if i < i1
+  then
+    let i2 ← Slice.index_usize interrupts i
+    let b ← idle.receiving tasks i2.owner
+    let found1 ← if b
+                   then ok true
+                   else ok found
+    let i3 ← i + 1#usize
+    ok (cont (found1, i3))
+  else ok (done found)
+
+/-- [dertos_core::idle::expected]: loop 0:
+    Source: 'crates/dertos-core/src/idle.rs', lines 71:4-77:5 -/
+@[rust_loop]
+def idle.expected_loop
+  (tasks : Slice task.Task) (interrupts : Slice config.Interrupt)
+  (found : Bool) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (found1, i1) => idle.expected_loop.body tasks interrupts found1 i1)
+    (found, i)
+
+/-- [dertos_core::idle::expected]:
+    Source: 'crates/dertos-core/src/idle.rs', lines 68:0-79:1 -/
+@[reducible]
+def idle.expected
+  (tasks : Slice task.Task) (interrupts : Slice config.Interrupt) :
+  Result Bool
+  := do
+  idle.expected_loop tasks interrupts false 0#usize
+
+/-- [dertos_core::idle::rest]:
+    Source: 'crates/dertos-core/src/idle.rs', lines 96:0-122:1
+    Visibility: public -/
+def idle.rest
+  (tasks : Slice task.Task) (interrupts : Slice config.Interrupt)
+  (sleeps : Slice config.SleepState) (due : Option Std.U64) (now : Std.U64) :
+  Result ((Option Std.Usize) × (Option Std.U64))
+  := do
+  match due with
+  | none =>
+    let b ← idle.expected tasks interrupts
+    if b
+    then
+      let i := Slice.len sleeps
+      let i1 ← idle.bound tasks i
+      let (depth, _) ← idle.deepest sleeps i1 none
+      ok (some depth, none)
+    else ok (none, none)
+  | some «at» =>
+    let spare ← if now < «at»
+                  then «at» - now
+                  else ok 0#u64
+    let i := Slice.len sleeps
+    let i1 ← idle.bound tasks i
+    let (depth, wake) ← idle.deepest sleeps i1 (some spare)
+    let i2 ← «at» - wake
+    ok (some depth, some i2)
+
 /-- [dertos_core::kernel::SYS_SLEEP_UNTIL]
-    Source: 'crates/dertos-core/src/kernel.rs', lines 13:0-13:35
+    Source: 'crates/dertos-core/src/kernel.rs', lines 14:0-14:35
     Visibility: public -/
 @[global_simps, irreducible] def kernel.SYS_SLEEP_UNTIL : Std.U32 := 0#u32
 
 /-- [dertos_core::kernel::SYS_SEND]
-    Source: 'crates/dertos-core/src/kernel.rs', lines 15:0-15:28
+    Source: 'crates/dertos-core/src/kernel.rs', lines 16:0-16:28
     Visibility: public -/
 @[global_simps, irreducible] def kernel.SYS_SEND : Std.U32 := 1#u32
 
 /-- [dertos_core::kernel::SYS_RECEIVE]
-    Source: 'crates/dertos-core/src/kernel.rs', lines 17:0-17:31
+    Source: 'crates/dertos-core/src/kernel.rs', lines 18:0-18:31
     Visibility: public -/
 @[global_simps, irreducible] def kernel.SYS_RECEIVE : Std.U32 := 2#u32
 
 /-- [dertos_core::kernel::SYS_REPLY]
-    Source: 'crates/dertos-core/src/kernel.rs', lines 19:0-19:29
+    Source: 'crates/dertos-core/src/kernel.rs', lines 20:0-20:29
     Visibility: public -/
 @[global_simps, irreducible] def kernel.SYS_REPLY : Std.U32 := 3#u32
 
 /-- [dertos_core::kernel::SYS_NOTIFY]
-    Source: 'crates/dertos-core/src/kernel.rs', lines 21:0-21:30
+    Source: 'crates/dertos-core/src/kernel.rs', lines 22:0-22:30
     Visibility: public -/
 @[global_simps, irreducible] def kernel.SYS_NOTIFY : Std.U32 := 4#u32
 
 /-- [dertos_core::kernel::SYS_ENABLE]
-    Source: 'crates/dertos-core/src/kernel.rs', lines 23:0-23:30
+    Source: 'crates/dertos-core/src/kernel.rs', lines 24:0-24:30
     Visibility: public -/
 @[global_simps, irreducible] def kernel.SYS_ENABLE : Std.U32 := 5#u32
 
 /-- [dertos_core::kernel::SYS_RESTART]
-    Source: 'crates/dertos-core/src/kernel.rs', lines 25:0-25:31
+    Source: 'crates/dertos-core/src/kernel.rs', lines 26:0-26:31
     Visibility: public -/
 @[global_simps, irreducible] def kernel.SYS_RESTART : Std.U32 := 6#u32
 
 /-- [dertos_core::kernel::Event]
-    Source: 'crates/dertos-core/src/kernel.rs', lines 31:0-95:1
+    Source: 'crates/dertos-core/src/kernel.rs', lines 32:0-96:1
     Visibility: public -/
 @[discriminant isize]
 inductive kernel.Event where
@@ -814,7 +1055,7 @@ inductive kernel.Event where
 | Timer : kernel.Event
 
 /-- [dertos_core::kernel::Effect]
-    Source: 'crates/dertos-core/src/kernel.rs', lines 112:0-143:1
+    Source: 'crates/dertos-core/src/kernel.rs', lines 120:0-151:1
     Visibility: public -/
 @[discriminant isize]
 inductive kernel.Effect where
@@ -826,15 +1067,16 @@ inductive kernel.Effect where
 | Halt : kernel.Effect
 
 /-- [dertos_core::kernel::Decision]
-    Source: 'crates/dertos-core/src/kernel.rs', lines 98:0-106:1
+    Source: 'crates/dertos-core/src/kernel.rs', lines 99:0-114:1
     Visibility: public -/
 structure kernel.Decision where
   run : Option Std.Usize
   wake_at : Option Std.U64
+  sleep : Option Std.Usize
   effect : kernel.Effect
 
 /-- [dertos_core::kernel::syscall]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 154:0-176:1
+    Source: 'crates/dertos-core/src/kernel.rs', lines 162:0-184:1
     Visibility: public -/
 def kernel.syscall
   (tid : Std.Usize) (number : Std.U32) (partner : Std.Usize) (word : Std.U32)
@@ -862,27 +1104,6 @@ def kernel.syscall
               if number = kernel.SYS_RESTART
               then ok (kernel.Event.Restart tid partner)
               else ok (kernel.Event.Fault tid)
-
-/-- [dertos_core::task::TaskState]
-    Source: 'crates/dertos-core/src/task.rs', lines 8:0-22:1
-    Visibility: public -/
-@[discriminant isize]
-inductive task.TaskState where
-| Runnable : task.TaskState
-| Sleeping : Std.U64 → task.TaskState
-| Faulted : task.TaskState
-| Receiving : task.TaskState
-| Sending : Std.Usize → task.TaskState
-| Awaiting : Std.Usize → task.TaskState
-
-/-- [dertos_core::task::Task]
-    Source: 'crates/dertos-core/src/task.rs', lines 26:0-36:1
-    Visibility: public -/
-structure task.Task where
-  priority : Std.U8
-  on_fault : config.OnFault
-  state : task.TaskState
-  pending : Std.U32
 
 /-- [dertos_core::timer::wake_expired]: loop body 0:
     Source: 'crates/dertos-core/src/timer.rs', lines 45:4-53:5
@@ -1075,7 +1296,7 @@ def sched.pick_next (tasks : Slice task.Task) : Result (Option Std.Usize) := do
   sched.most_urgent tasks none
 
 /-- [dertos_core::kernel::supervises]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 536:0-546:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 556:0-566:1 -/
 def kernel.supervises
   (tasks : Slice task.Task) (tid : Std.Usize) (target : Std.Usize) :
   Result Bool
@@ -1091,7 +1312,7 @@ def kernel.supervises
   else ok false
 
 /-- [dertos_core::kernel::partner]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 348:0-354:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 368:0-374:1 -/
 def kernel.partner (state : task.TaskState) : Result (Option Std.Usize) := do
   match state with
   | task.TaskState.Runnable => ok none
@@ -1102,7 +1323,7 @@ def kernel.partner (state : task.TaskState) : Result (Option Std.Usize) := do
   | task.TaskState.Awaiting «to» => ok (some «to»)
 
 /-- [dertos_core::kernel::release]: loop body 0:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 386:4-394:5 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 406:4-414:5 -/
 @[rust_loop_body]
 def kernel.release_loop.body
   (tid : Std.Usize) (tasks : Slice task.Task) (i : Std.Usize) :
@@ -1128,7 +1349,7 @@ def kernel.release_loop.body
   else ok (done tasks)
 
 /-- [dertos_core::kernel::release]: loop 0:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 386:4-394:5 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 406:4-414:5 -/
 @[rust_loop]
 def kernel.release_loop
   (tasks : Slice task.Task) (tid : Std.Usize) (i : Std.Usize) :
@@ -1139,14 +1360,14 @@ def kernel.release_loop
     (tasks, i)
 
 /-- [dertos_core::kernel::release]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 384:0-395:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 404:0-415:1 -/
 @[reducible]
 def kernel.release
   (tasks : Slice task.Task) (tid : Std.Usize) : Result (Slice task.Task) := do
   kernel.release_loop tasks tid 0#usize
 
 /-- [dertos_core::kernel::set]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 474:0-487:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 494:0-507:1 -/
 def kernel.set
   (tasks : Slice task.Task) («to» : Std.Usize) (bits : Std.U32) :
   Result (kernel.Effect × (Slice task.Task))
@@ -1180,7 +1401,7 @@ def kernel.set
     ok (kernel.Effect.Nothing, tasks1)
 
 /-- [dertos_core::kernel::report]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 368:0-381:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 388:0-401:1 -/
 def kernel.report
   (tasks : Slice task.Task) (tid : Std.Usize) :
   Result (kernel.Effect × (Slice task.Task))
@@ -1199,7 +1420,7 @@ def kernel.report
     else ok (kernel.Effect.Nothing, tasks)
 
 /-- [dertos_core::kernel::fault]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 359:0-363:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 379:0-383:1 -/
 def kernel.fault
   (tasks : Slice task.Task) (tid : Std.Usize) :
   Result (kernel.Effect × (Slice task.Task))
@@ -1210,7 +1431,7 @@ def kernel.fault
   kernel.report tasks2 tid
 
 /-- [dertos_core::kernel::restart]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 519:0-533:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 539:0-553:1 -/
 def kernel.restart
   (tasks : Slice task.Task) (tid : Std.Usize) (target : Std.Usize) :
   Result (kernel.Effect × (Slice task.Task))
@@ -1234,7 +1455,7 @@ def kernel.restart
   else kernel.fault tasks tid
 
 /-- [dertos_core::kernel::entry_of]: loop body 0:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 334:4-343:5 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 354:4-363:5 -/
 @[rust_loop_body]
 def kernel.entry_of_loop.body
   (interrupts : Slice config.Interrupt) (line : Std.U32)
@@ -1260,7 +1481,7 @@ def kernel.entry_of_loop.body
   else ok (done found)
 
 /-- [dertos_core::kernel::entry_of]: loop 0:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 334:4-343:5 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 354:4-363:5 -/
 @[rust_loop]
 def kernel.entry_of_loop
   (interrupts : Slice config.Interrupt) (line : Std.U32)
@@ -1272,7 +1493,7 @@ def kernel.entry_of_loop
     (found, i)
 
 /-- [dertos_core::kernel::entry_of]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 331:0-345:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 351:0-365:1 -/
 @[reducible]
 def kernel.entry_of
   (interrupts : Slice config.Interrupt) (line : Std.U32) :
@@ -1281,7 +1502,7 @@ def kernel.entry_of
   kernel.entry_of_loop interrupts line none 0#usize
 
 /-- [dertos_core::kernel::owns]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 549:0-554:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 569:0-574:1 -/
 def kernel.owns
   (interrupts : Slice config.Interrupt) (tid : Std.Usize) (line : Std.U32) :
   Result Bool
@@ -1292,7 +1513,7 @@ def kernel.owns
   | some entry => ok (entry.owner = tid)
 
 /-- [dertos_core::kernel::enable]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 507:0-513:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 527:0-533:1 -/
 def kernel.enable
   (tasks : Slice task.Task) (interrupts : Slice config.Interrupt)
   (tid : Std.Usize) (line : Std.U32) :
@@ -1304,7 +1525,7 @@ def kernel.enable
   else kernel.fault tasks tid
 
 /-- [dertos_core::kernel::interrupt]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 492:0-503:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 512:0-523:1 -/
 def kernel.interrupt
   (tasks : Slice task.Task) (interrupts : Slice config.Interrupt)
   (line : Std.U32) :
@@ -1323,7 +1544,7 @@ def kernel.interrupt
     else ok (kernel.Effect.Nothing, tasks)
 
 /-- [dertos_core::kernel::allowed]: loop body 0:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 319:4-325:5 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 339:4-345:5 -/
 @[rust_loop_body]
 def kernel.allowed_loop.body
   (signals : Slice config.Signal) («from» : Std.Usize) («to» : Std.Usize)
@@ -1351,7 +1572,7 @@ def kernel.allowed_loop.body
   else ok (done found)
 
 /-- [dertos_core::kernel::allowed]: loop 0:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 319:4-325:5 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 339:4-345:5 -/
 @[rust_loop]
 def kernel.allowed_loop
   (signals : Slice config.Signal) («from» : Std.Usize) («to» : Std.Usize)
@@ -1364,7 +1585,7 @@ def kernel.allowed_loop
     (found, i)
 
 /-- [dertos_core::kernel::allowed]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 316:0-327:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 336:0-347:1 -/
 @[reducible]
 def kernel.allowed
   (signals : Slice config.Signal) («from» : Std.Usize) («to» : Std.Usize)
@@ -1374,7 +1595,7 @@ def kernel.allowed
   kernel.allowed_loop signals «from» «to» bits false 0#usize
 
 /-- [dertos_core::kernel::notify]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 464:0-470:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 484:0-490:1 -/
 def kernel.notify
   (tasks : Slice task.Task) (signals : Slice config.Signal) (tid : Std.Usize)
   («to» : Std.Usize) (bits : Std.U32) :
@@ -1393,7 +1614,7 @@ def kernel.notify
   else kernel.fault tasks tid
 
 /-- [dertos_core::kernel::awaits]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 557:0-567:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 577:0-587:1 -/
 def kernel.awaits
   (tasks : Slice task.Task) (tid : Std.Usize) (of : Std.Usize) :
   Result Bool
@@ -1412,7 +1633,7 @@ def kernel.awaits
   else ok false
 
 /-- [dertos_core::kernel::reply]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 448:0-455:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 468:0-475:1 -/
 def kernel.reply
   (tasks : Slice task.Task) (tid : Std.Usize) («to» : Std.Usize) :
   Result (kernel.Effect × (Slice task.Task))
@@ -1426,7 +1647,7 @@ def kernel.reply
   else kernel.fault tasks tid
 
 /-- [dertos_core::kernel::receive]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 427:0-444:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 447:0-464:1 -/
 def kernel.receive
   (tasks : Slice task.Task) (tid : Std.Usize) :
   Result (kernel.Effect × (Slice task.Task))
@@ -1452,7 +1673,7 @@ def kernel.receive
       ok (kernel.Effect.Message «from» tid, tasks1)
 
 /-- [dertos_core::kernel::permitted]: loop body 0:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 304:4-310:5 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 324:4-330:5 -/
 @[rust_loop_body]
 def kernel.permitted_loop.body
   (channels : Slice config.Channel) («from» : Std.Usize) («to» : Std.Usize)
@@ -1474,7 +1695,7 @@ def kernel.permitted_loop.body
   else ok (done found)
 
 /-- [dertos_core::kernel::permitted]: loop 0:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 304:4-310:5 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 324:4-330:5 -/
 @[rust_loop]
 def kernel.permitted_loop
   (channels : Slice config.Channel) («from» : Std.Usize) («to» : Std.Usize)
@@ -1487,7 +1708,7 @@ def kernel.permitted_loop
     (found, i)
 
 /-- [dertos_core::kernel::permitted]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 301:0-312:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 321:0-332:1 -/
 @[reducible]
 def kernel.permitted
   (channels : Slice config.Channel) («from» : Std.Usize) («to» : Std.Usize)
@@ -1497,7 +1718,7 @@ def kernel.permitted
   kernel.permitted_loop channels «from» «to» false 0#usize
 
 /-- [dertos_core::kernel::send]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 403:0-421:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 423:0-441:1 -/
 def kernel.send
   (tasks : Slice task.Task) (channels : Slice config.Channel) (tid : Std.Usize)
   («to» : Std.Usize) :
@@ -1544,7 +1765,7 @@ def kernel.send
   else kernel.fault tasks tid
 
 /-- [dertos_core::kernel::runnable]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 292:0-298:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 312:0-318:1 -/
 def kernel.runnable
   (tasks : Slice task.Task) (tid : Std.Usize) : Result Bool := do
   let i := Slice.len tasks
@@ -1561,7 +1782,7 @@ def kernel.runnable
   else ok false
 
 /-- [dertos_core::kernel::apply]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 223:0-289:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 243:0-309:1 -/
 def kernel.apply
   (tasks : Slice task.Task) (channels : Slice config.Channel)
   (signals : Slice config.Signal) (interrupts : Slice config.Interrupt)
@@ -1617,22 +1838,27 @@ def kernel.apply
   | kernel.Event.Timer => ok (kernel.Effect.Nothing, tasks)
 
 /-- [dertos_core::kernel::step]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 204:0-219:1
+    Source: 'crates/dertos-core/src/kernel.rs', lines 216:0-239:1
     Visibility: public -/
 def kernel.step
   (tasks : Slice task.Task) (channels : Slice config.Channel)
   (signals : Slice config.Signal) (interrupts : Slice config.Interrupt)
-  (event : kernel.Event) (now : Std.U64) :
+  (sleeps : Slice config.SleepState) (event : kernel.Event) (now : Std.U64) :
   Result (kernel.Decision × (Slice task.Task))
   := do
   let (effect, tasks1) ← kernel.apply tasks channels signals interrupts event
   let tasks2 ← timer.wake_expired tasks1 now
-  let o ← sched.pick_next tasks2
-  let o1 ← timer.next_deadline tasks2
-  ok ({ run := o, wake_at := o1, effect }, tasks2)
+  let run ← sched.pick_next tasks2
+  let due ← timer.next_deadline tasks2
+  match run with
+  | none =>
+    let (sleep, wake_at) ← idle.rest tasks2 interrupts sleeps due now
+    ok ({ run := none, wake_at, sleep, effect }, tasks2)
+  | some _ =>
+    ok ({ run, wake_at := due, sleep := (some 0#usize), effect }, tasks2)
 
 /-- [dertos_core::kernel::settled]: loop body 0:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 573:4-581:5 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 593:4-601:5 -/
 @[rust_loop_body]
 def kernel.settled_loop.body
   (tasks : Slice task.Task) (last : Std.U64) (ok1 : Bool) (i : Std.Usize) :
@@ -1658,7 +1884,7 @@ def kernel.settled_loop.body
   else ok (done ok1)
 
 /-- [dertos_core::kernel::settled]: loop 0:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 573:4-581:5 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 593:4-601:5 -/
 @[rust_loop]
 def kernel.settled_loop
   (tasks : Slice task.Task) (last : Std.U64) (ok1 : Bool) (i : Std.Usize) :
@@ -1669,14 +1895,14 @@ def kernel.settled_loop
     (ok1, i)
 
 /-- [dertos_core::kernel::settled]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 570:0-583:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 590:0-603:1 -/
 @[reducible]
 def kernel.settled
   (tasks : Slice task.Task) (last : Std.U64) : Result Bool := do
   kernel.settled_loop tasks last true 0#usize
 
 /-- [dertos_core::kernel::waits_permitted]: loop body 0:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 589:4-597:5 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 609:4-617:5 -/
 @[rust_loop_body]
 def kernel.waits_permitted_loop.body
   (tasks : Slice task.Task) (channels : Slice config.Channel) (ok1 : Bool)
@@ -1702,7 +1928,7 @@ def kernel.waits_permitted_loop.body
   else ok (done ok1)
 
 /-- [dertos_core::kernel::waits_permitted]: loop 0:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 589:4-597:5 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 609:4-617:5 -/
 @[rust_loop]
 def kernel.waits_permitted_loop
   (tasks : Slice task.Task) (channels : Slice config.Channel) (ok1 : Bool)
@@ -1714,7 +1940,7 @@ def kernel.waits_permitted_loop
     (ok1, i)
 
 /-- [dertos_core::kernel::waits_permitted]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 586:0-599:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 606:0-619:1 -/
 @[reducible]
 def kernel.waits_permitted
   (tasks : Slice task.Task) (channels : Slice config.Channel) :
@@ -1723,7 +1949,7 @@ def kernel.waits_permitted
   kernel.waits_permitted_loop tasks channels true 0#usize
 
 /-- [dertos_core::kernel::attentive]: loop body 0:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 606:4-614:5 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 626:4-634:5 -/
 @[rust_loop_body]
 def kernel.attentive_loop.body
   (tasks : Slice task.Task) (ok1 : Bool) (i : Std.Usize) :
@@ -1749,7 +1975,7 @@ def kernel.attentive_loop.body
   else ok (done ok1)
 
 /-- [dertos_core::kernel::attentive]: loop 0:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 606:4-614:5 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 626:4-634:5 -/
 @[rust_loop]
 def kernel.attentive_loop
   (tasks : Slice task.Task) (ok1 : Bool) (i : Std.Usize) : Result Bool := do
@@ -1758,13 +1984,13 @@ def kernel.attentive_loop
     (ok1, i)
 
 /-- [dertos_core::kernel::attentive]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 603:0-616:1 -/
+    Source: 'crates/dertos-core/src/kernel.rs', lines 623:0-636:1 -/
 @[reducible]
 def kernel.attentive (tasks : Slice task.Task) : Result Bool := do
   kernel.attentive_loop tasks true 0#usize
 
 /-- [dertos_core::kernel::consistent]:
-    Source: 'crates/dertos-core/src/kernel.rs', lines 633:0-652:1
+    Source: 'crates/dertos-core/src/kernel.rs', lines 653:0-672:1
     Visibility: public -/
 def kernel.consistent
   (tasks : Slice task.Task) (channels : Slice config.Channel)
@@ -1836,7 +2062,7 @@ def task.Task.Insts.CoreMarkerCopy : core.marker.Copy task.Task := {
 }
 
 /-- [dertos_core::task::Stored]
-    Source: 'crates/dertos-core/src/task.rs', lines 42:0-49:1
+    Source: 'crates/dertos-core/src/task.rs', lines 44:0-51:1
     Visibility: public -/
 structure task.Stored where
   kind : Std.U8
@@ -1844,52 +2070,52 @@ structure task.Stored where
   partner : Std.Usize
 
 /-- [dertos_core::task::{impl core::clone::Clone for dertos_core::task::Stored}::clone]:
-    Source: 'crates/dertos-core/src/task.rs', lines 41:9-41:14
+    Source: 'crates/dertos-core/src/task.rs', lines 43:9-43:14
     Visibility: public -/
 def task.Stored.Insts.CoreCloneClone.clone
   (self : task.Stored) : Result task.Stored := do
   ok self
 
 /-- Trait implementation: [dertos_core::task::{impl core::clone::Clone for dertos_core::task::Stored}]
-    Source: 'crates/dertos-core/src/task.rs', lines 41:9-41:14 -/
+    Source: 'crates/dertos-core/src/task.rs', lines 43:9-43:14 -/
 @[reducible]
 def task.Stored.Insts.CoreCloneClone : core.clone.Clone task.Stored := {
   clone := task.Stored.Insts.CoreCloneClone.clone
 }
 
 /-- Trait implementation: [dertos_core::task::{impl core::marker::Copy for dertos_core::task::Stored}]
-    Source: 'crates/dertos-core/src/task.rs', lines 41:16-41:20 -/
+    Source: 'crates/dertos-core/src/task.rs', lines 43:16-43:20 -/
 @[reducible]
 def task.Stored.Insts.CoreMarkerCopy : core.marker.Copy task.Stored := {
   cloneInst := task.Stored.Insts.CoreCloneClone
 }
 
 /-- [dertos_core::task::RUNNABLE]
-    Source: 'crates/dertos-core/src/task.rs', lines 53:0-53:26 -/
+    Source: 'crates/dertos-core/src/task.rs', lines 55:0-55:26 -/
 @[global_simps, irreducible] def task.RUNNABLE : Std.U8 := 15#u8
 
 /-- [dertos_core::task::SLEEPING]
-    Source: 'crates/dertos-core/src/task.rs', lines 54:0-54:26 -/
+    Source: 'crates/dertos-core/src/task.rs', lines 56:0-56:26 -/
 @[global_simps, irreducible] def task.SLEEPING : Std.U8 := 51#u8
 
 /-- [dertos_core::task::FAULTED]
-    Source: 'crates/dertos-core/src/task.rs', lines 55:0-55:25 -/
+    Source: 'crates/dertos-core/src/task.rs', lines 57:0-57:25 -/
 @[global_simps, irreducible] def task.FAULTED : Std.U8 := 85#u8
 
 /-- [dertos_core::task::RECEIVING]
-    Source: 'crates/dertos-core/src/task.rs', lines 56:0-56:27 -/
+    Source: 'crates/dertos-core/src/task.rs', lines 58:0-58:27 -/
 @[global_simps, irreducible] def task.RECEIVING : Std.U8 := 60#u8
 
 /-- [dertos_core::task::SENDING]
-    Source: 'crates/dertos-core/src/task.rs', lines 57:0-57:25 -/
+    Source: 'crates/dertos-core/src/task.rs', lines 59:0-59:25 -/
 @[global_simps, irreducible] def task.SENDING : Std.U8 := 90#u8
 
 /-- [dertos_core::task::AWAITING]
-    Source: 'crates/dertos-core/src/task.rs', lines 58:0-58:26 -/
+    Source: 'crates/dertos-core/src/task.rs', lines 60:0-60:26 -/
 @[global_simps, irreducible] def task.AWAITING : Std.U8 := 102#u8
 
 /-- [dertos_core::task::kept]:
-    Source: 'crates/dertos-core/src/task.rs', lines 76:0-82:1 -/
+    Source: 'crates/dertos-core/src/task.rs', lines 78:0-84:1 -/
 def task.kept
   (kind : Std.U8) (time : Std.U64) (partner : Std.Usize) :
   Result task.Stored
@@ -1897,7 +2123,7 @@ def task.kept
   ok { kind, time, partner }
 
 /-- [dertos_core::task::store]:
-    Source: 'crates/dertos-core/src/task.rs', lines 65:0-74:1
+    Source: 'crates/dertos-core/src/task.rs', lines 67:0-76:1
     Visibility: public -/
 def task.store (state : task.TaskState) : Result task.Stored := do
   match state with
@@ -1909,7 +2135,7 @@ def task.store (state : task.TaskState) : Result task.Stored := do
   | task.TaskState.Awaiting «to» => task.kept task.AWAITING 0#u64 «to»
 
 /-- [dertos_core::task::restore]:
-    Source: 'crates/dertos-core/src/task.rs', lines 90:0-118:1
+    Source: 'crates/dertos-core/src/task.rs', lines 92:0-120:1
     Visibility: public -/
 def task.restore (stored : task.Stored) : Result (Option task.TaskState) := do
   if stored.kind = task.SLEEPING

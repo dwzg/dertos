@@ -117,4 +117,6 @@ is one more reason to enter the kernel, like a system call or the timer.
   lines, enough for the boards at hand. A machine with more needs a
   larger number there, and nothing else.
 - The kernel has six system calls, and five tables of which the validator
-  judges three. (Seven calls since ADR 0018.)
+  judges three. (Seven calls since ADR 0018, six tables since ADR 0019.)
+- Since ADR 0019 the kernel waits when a driver waits for its device and
+  nothing else can run. Until then it stopped the system in that case.

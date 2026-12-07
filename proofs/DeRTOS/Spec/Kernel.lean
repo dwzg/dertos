@@ -1,4 +1,5 @@
 import DeRTOS.Spec.Config
+import DeRTOS.Spec.Idle
 import DeRTOS.Spec.Sched
 import DeRTOS.Spec.Timer
 
@@ -252,17 +253,29 @@ def Applied (tasks : List Task) (channels : List Channel) (signals : List Signal
       Caused tasks channels signals interrupts outcome event) ∧
     ((∃ tid, source event = some tid ∧ ¬ Runs tasks tid) → outcome = (tasks, .Nothing))
 
+/-- The timer and the sleep that a kernel entry at time `now` must decide
+for the task table that it leaves. While a task runs, the timer is set for
+the earliest wake-up time of the tasks, and the processor does not sleep.
+While none runs, both are what `Rest` says. -/
+def Timed (tasks : List Task) (interrupts : List Interrupt) (sleeps : List SleepState)
+    (now : Nat) (run wakeAt sleep : Option Nat) : Prop :=
+  ∃ due, NextDeadline tasks due ∧
+    match run with
+    | some _ => wakeAt = due ∧ sleep = some 0
+    | none => Rest tasks interrupts sleeps due now sleep wakeAt
+
 /-- What one kernel entry at time `now` must achieve: the new task table is
 the old one with the event applied and every due sleeper woken, what else
 the shell does is what the event has it do, and the decision is the
-scheduler's answer and the next deadline for that new table. -/
+scheduler's answer for that new table, with the timer and the sleep that
+belong to it. -/
 structure Step (tasks : List Task) (channels : List Channel) (signals : List Signal)
-    (interrupts : List Interrupt) (event : kernel.Event) (now : Nat) (tasks' : List Task)
-    (run wakeAt : Option Nat) (effect : kernel.Effect) : Prop where
+    (interrupts : List Interrupt) (sleeps : List SleepState) (event : kernel.Event) (now : Nat)
+    (tasks' : List Task) (run wakeAt sleep : Option Nat) (effect : kernel.Effect) : Prop where
   table : ∃ applied, Applied tasks channels signals interrupts (applied, effect) event ∧
     tasks' = applied.map (wake now)
+  timed : Timed tasks' interrupts sleeps now run wakeAt sleep
   run : PickNext tasks' run
-  wakeAt : NextDeadline tasks' wakeAt
 
 /-- What a kernel entry must never do: it leaves every faulted task exactly
 as it was, unless the event is that the supervisor of the task, which runs,

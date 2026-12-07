@@ -18,7 +18,7 @@ use std::{env, fs};
 mod layout;
 
 fn main() {
-    let machine = layout::machine();
+    let machine = &layout::board().machine;
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     println!("cargo:rerun-if-changed=../layout.rs");
 
