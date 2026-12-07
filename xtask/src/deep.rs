@@ -100,7 +100,7 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "A task that traps with its stack pointer outside its stack is not stopped",
             file: KERNEL,
-            original: "if !stack_holds(self.config, self.regions, tid, stack.start, stack.end)",
+            original: "if !stack_holds(config, regions, tid, stack.start, stack.end)",
             seeded: "if false",
         },
         "riscv32-virt",
@@ -487,6 +487,10 @@ const NOT_MUTATED: &[&str] = &[
     // xor as with or, and of two equal times either is the earliest.
     r"replace \| with \^",
     "replace < with <= in next_deadline",
+    // Likewise: of two equal depths either is the least, and the time left
+    // is nothing whether the wake-up time is now or has passed.
+    "replace < with <= in bound$",
+    "replace < with <= in rest$",
     // An endless loop rather than a wrong result. The proofs show that the
     // loops of the core end.
     r"replace \+= with \*=",
