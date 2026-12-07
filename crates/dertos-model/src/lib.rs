@@ -640,20 +640,14 @@ mod proofs {
         }
     }
 
-    // MODEL-CHECKS: REQ-KRN-002
-    // MODEL-CHECKS: REQ-FLT-001
-    // MODEL-CHECKS: REQ-IPC-001
-    // MODEL-CHECKS: REQ-IPC-002
-    // MODEL-CHECKS: REQ-IPC-003
-    // MODEL-CHECKS: REQ-NTF-001
-    // MODEL-CHECKS: REQ-NTF-002
-    // MODEL-CHECKS: REQ-IRQ-001
-    // MODEL-CHECKS: REQ-IRQ-002
-    // MODEL-CHECKS: REQ-SUP-001
-    // MODEL-CHECKS: REQ-SUP-002
-    #[kani::proof]
-    #[kani::unwind(5)]
-    fn step_agrees_with_model() {
+    /// The core and the model agree on a kernel entry with the event that
+    /// `event` makes of any task, any other task, any notifications or
+    /// interrupt line, and any time.
+    ///
+    /// Each kind of event has a harness of its own: together they take the
+    /// solver less time than one harness for all, and they can be checked
+    /// side by side.
+    fn step_agrees(event: impl Fn(usize, usize, u32, u64) -> Event) {
         let (table, now) = (any_table(), kani::any());
         let (channels, count) = any_channels();
         let (signals, signal_count) = any_signals();
@@ -663,23 +657,107 @@ mod proofs {
             signals: &signals[..signal_count],
             interrupts: &interrupts[..interrupt_count],
         };
-        let (kind, tid, to, bits, wake_at): (u8, usize, usize, u32, u64) = kani::any();
-        let line = bits;
-        let event = || match kind {
-            0 => Event::Timer,
-            1 => Event::Fault { tid },
-            2 => Event::Send { tid, to },
-            3 => Event::Receive { tid },
-            4 => Event::Reply { tid, to },
-            5 => Event::Notify { tid, to, bits },
-            6 => Event::Enable { tid, line },
-            7 => Event::Interrupt { line },
-            8 => Event::Restart { tid, task: to },
-            _ => Event::Sleep { tid, wake_at },
-        };
+        let (tid, to, word, time) = kani::any();
+        let event = || event(tid, to, word, time);
         for len in 0..=table.len() {
             assert!(agree_on_step(&table[..len], tables, event, now));
         }
+    }
+
+    // MODEL-CHECKS: REQ-KRN-002
+    // MODEL-CHECKS: REQ-FLT-001
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn step_agrees_with_model_on_the_timer() {
+        step_agrees(|_, _, _, _| Event::Timer);
+    }
+
+    // MODEL-CHECKS: REQ-KRN-002
+    // MODEL-CHECKS: REQ-FLT-001
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn step_agrees_with_model_on_a_sleep() {
+        step_agrees(|tid, _, _, wake_at| Event::Sleep { tid, wake_at });
+    }
+
+    // MODEL-CHECKS: REQ-KRN-002
+    // MODEL-CHECKS: REQ-FLT-001
+    // MODEL-CHECKS: REQ-IPC-003
+    // MODEL-CHECKS: REQ-SUP-001
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn step_agrees_with_model_on_a_fault() {
+        step_agrees(|tid, _, _, _| Event::Fault { tid });
+    }
+
+    // MODEL-CHECKS: REQ-KRN-002
+    // MODEL-CHECKS: REQ-FLT-001
+    // MODEL-CHECKS: REQ-IPC-001
+    // MODEL-CHECKS: REQ-IPC-003
+    // MODEL-CHECKS: REQ-SUP-001
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn step_agrees_with_model_on_a_message_sent() {
+        step_agrees(|tid, to, _, _| Event::Send { tid, to });
+    }
+
+    // MODEL-CHECKS: REQ-KRN-002
+    // MODEL-CHECKS: REQ-FLT-001
+    // MODEL-CHECKS: REQ-IPC-001
+    // MODEL-CHECKS: REQ-NTF-002
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn step_agrees_with_model_on_a_message_asked_for() {
+        step_agrees(|tid, _, _, _| Event::Receive { tid });
+    }
+
+    // MODEL-CHECKS: REQ-KRN-002
+    // MODEL-CHECKS: REQ-FLT-001
+    // MODEL-CHECKS: REQ-IPC-002
+    // MODEL-CHECKS: REQ-SUP-001
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn step_agrees_with_model_on_an_answer() {
+        step_agrees(|tid, to, _, _| Event::Reply { tid, to });
+    }
+
+    // MODEL-CHECKS: REQ-KRN-002
+    // MODEL-CHECKS: REQ-FLT-001
+    // MODEL-CHECKS: REQ-NTF-001
+    // MODEL-CHECKS: REQ-SUP-001
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn step_agrees_with_model_on_a_notification() {
+        step_agrees(|tid, to, bits, _| Event::Notify { tid, to, bits });
+    }
+
+    // MODEL-CHECKS: REQ-KRN-002
+    // MODEL-CHECKS: REQ-FLT-001
+    // MODEL-CHECKS: REQ-IRQ-001
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn step_agrees_with_model_on_an_interrupt() {
+        step_agrees(|_, _, line, _| Event::Interrupt { line });
+    }
+
+    // MODEL-CHECKS: REQ-KRN-002
+    // MODEL-CHECKS: REQ-FLT-001
+    // MODEL-CHECKS: REQ-IRQ-002
+    // MODEL-CHECKS: REQ-SUP-001
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn step_agrees_with_model_on_an_interrupt_let_through() {
+        step_agrees(|tid, _, line, _| Event::Enable { tid, line });
+    }
+
+    // MODEL-CHECKS: REQ-KRN-002
+    // MODEL-CHECKS: REQ-FLT-001
+    // MODEL-CHECKS: REQ-SUP-001
+    // MODEL-CHECKS: REQ-SUP-002
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn step_agrees_with_model_on_a_restart() {
+        step_agrees(|tid, task, _, _| Event::Restart { tid, task });
     }
 
     // MODEL-CHECKS: REQ-KRN-003

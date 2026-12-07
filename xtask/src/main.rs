@@ -280,7 +280,8 @@ fn miri() -> Result {
 }
 
 /// Model-checks the pure functions of the shell, and the core against its
-/// reference model.
+/// reference model: four harnesses side by side, which the short form of
+/// the output allows.
 fn kani() -> Result {
     let args = [
         "kani",
@@ -290,6 +291,10 @@ fn kani() -> Result {
         "dertos-arch-riscv32",
         "-p",
         "dertos-model",
+        "--jobs",
+        "4",
+        "--output-format",
+        "terse",
     ];
     run(&root(), "cargo", &args)
 }
