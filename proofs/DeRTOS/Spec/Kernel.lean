@@ -17,14 +17,15 @@ open Aeneas.Std
 open dertos_core dertos_core.task dertos_core.config
 
 /-- The event a system call stands for: 0 is "sleep until", 1 "send", 2
-"receive", 3 "reply", 4 "notify", 5 "enable", 6 "restart"; every other
-number is a fault of the caller. `word` is the notifications of "notify"
-and the interrupt line of "enable". -/
+"receive", 3 "reply", 4 "notify", 5 "enable", 6 "restart", 7 "receive
+until"; every other number is a fault of the caller. `word` is the
+notifications of "notify" and the interrupt line of "enable". -/
 def decode (tid : Usize) (number : U32) (partner : Usize) (word : U32) (time : U64) :
     kernel.Event :=
   if number.val = 0 then .Sleep tid time
   else if number.val = 1 then .Send tid partner
-  else if number.val = 2 then .Receive tid
+  else if number.val = 2 then .Receive tid none
+  else if number.val = 7 then .Receive tid (some time)
   else if number.val = 3 then .Reply tid partner
   else if number.val = 4 then .Notify tid partner word
   else if number.val = 5 then .Enable tid word
@@ -83,7 +84,7 @@ abbrev Outcome := List Task × kernel.Effect
 `state`. If it waits for a message, it gets them and continues. If it has
 faulted, nothing happens. Otherwise they are kept for it. -/
 def setBits (tasks : List Task) (receiver : Usize) (bits : U32) : TaskState → Outcome
-  | .Receiving => (tasks.modify receiver.val (setState .Runnable), .Notification receiver bits)
+  | .Receiving _ => (tasks.modify receiver.val (setState .Runnable), .Notification receiver bits)
   | .Faulted => (tasks, .Nothing)
   | _ => (tasks.modify receiver.val (notified bits), .Nothing)
 
@@ -147,7 +148,7 @@ noncomputable def send (tasks : List Task) (channels : List Channel) (tid partne
   | some receiver =>
     if Permitted channels tid.val partner.val then
       match receiver.state with
-      | .Receiving =>
+      | .Receiving _ =>
         ((tasks.modify partner.val (setState .Runnable)).modify tid.val
             (setState (.Awaiting partner)),
           .Message tid partner)
@@ -159,8 +160,10 @@ noncomputable def send (tasks : List Task) (channels : List Channel) (tid partne
 /-- Task `tid` asks for a message. If it has notifications that it has not
 taken, it gets all of them. If not, it gets the message of the most urgent
 task whose message to it has not been taken, and that task then waits for
-the answer. If there is none, task `tid` waits. -/
-def Received (tasks : List Task) (tid : Usize) (outcome : Outcome) : Prop :=
+the answer. If there is none, task `tid` waits: until the time `limit`, if
+that is one. -/
+def Received (tasks : List Task) (tid : Usize) (limit : Option U64) (outcome : Outcome) :
+    Prop :=
   ∃ t, tasks[tid.val]? = some t ∧
     if t.pending = 0#u32 then
       ∃ sender : Option Usize,
@@ -168,7 +171,7 @@ def Received (tasks : List Task) (tid : Usize) (outcome : Outcome) : Prop :=
           match sender with
           | some sender =>
             outcome = (tasks.modify sender.val (setState (.Awaiting tid)), .Message sender tid)
-          | none => outcome = (tasks.modify tid.val (setState .Receiving), .Nothing)
+          | none => outcome = (tasks.modify tid.val (setState (.Receiving limit)), .Nothing)
     else outcome = (tasks.modify tid.val heard, .Notification tid t.pending)
 
 open Classical in
@@ -225,7 +228,7 @@ def source : kernel.Event → Option Nat
   | .Interrupt _ => none
   | .Sleep tid _ => some tid.val
   | .Send tid _ => some tid.val
-  | .Receive tid => some tid.val
+  | .Receive tid _ => some tid.val
   | .Reply tid _ => some tid.val
   | .Notify tid _ _ => some tid.val
   | .Enable tid _ => some tid.val
@@ -241,7 +244,7 @@ def Caused (tasks : List Task) (channels : List Channel) (signals : List Signal)
   | .Sleep tid wakeAt =>
     outcome = (tasks.modify tid.val (setState (.Sleeping wakeAt)), .Nothing)
   | .Send tid partner => outcome = send tasks channels tid partner
-  | .Receive tid => Received tasks tid outcome
+  | .Receive tid limit => Received tasks tid limit outcome
   | .Reply tid partner => outcome = reply tasks tid partner
   | .Notify tid partner bits => outcome = notify tasks signals tid partner bits
   | .Enable tid line => outcome = enable tasks interrupts tid line
@@ -295,9 +298,10 @@ def Timed (tasks : List Task) (interrupts : List Interrupt) (sleeps : List Sleep
 was at time `last`: the new task table is the old one with the task charged
 that the scheduler had selected and that has run since, the event applied,
 or the fault of that task if it has used its budget up and `Overrun` says
-so, and every due sleeper woken. What else the shell does is
-what the event has it do, and the decision is the scheduler's answer for
-that new table, with the timer and the sleep that belong to it. -/
+so, and every task made runnable that waits for a time which has come. What
+else the shell does is what the event has it do, and the decision is the
+scheduler's answer for that new table, with the timer and the sleep that
+belong to it. -/
 structure Step (tasks : List Task) (channels : List Channel) (signals : List Signal)
     (interrupts : List Interrupt) (sleeps : List SleepState) (event : kernel.Event)
     (last now : Nat) (tasks' : List Task) (run wakeAt sleep : Option Nat)
@@ -324,13 +328,15 @@ structure Contained (tasks tasks' : List Task) (event : kernel.Event) (now : Nat
   run : ∀ (i : Nat), run = some i → ∃ t, tasks'[i]? = some t ∧ Runnable t
 
 /-- The form in which the kernel keeps a task state between two entries: a
-code for the kind of state, the time until which the task sleeps, and the
-task that it waits for. The six codes differ from each other in four bits. -/
+code for the kind of state, the time until which the task sleeps or waits
+for a message, and the task that it waits for. The seven codes differ from
+each other in four bits. -/
 def stored : TaskState → Stored
   | .Runnable => { kind := 15#u8, time := 0#u64, partner := 0#usize }
   | .Sleeping wakeAt => { kind := 51#u8, time := wakeAt, partner := 0#usize }
   | .Faulted => { kind := 85#u8, time := 0#u64, partner := 0#usize }
-  | .Receiving => { kind := 60#u8, time := 0#u64, partner := 0#usize }
+  | .Receiving none => { kind := 60#u8, time := 0#u64, partner := 0#usize }
+  | .Receiving (some limit) => { kind := 105#u8, time := limit, partner := 0#usize }
   | .Sending partner => { kind := 90#u8, time := 0#u64, partner := partner }
   | .Awaiting partner => { kind := 102#u8, time := 0#u64, partner := partner }
 
@@ -342,10 +348,10 @@ def WaitsPermitted (tasks : List Task) (channels : List Channel) : Prop :=
 /-- No task that waits for a message has a notification that it has not
 taken. -/
 def Attentive (tasks : List Task) : Prop :=
-  ∀ t ∈ tasks, t.state = .Receiving → t.pending = 0#u32
+  ∀ t ∈ tasks, Listens t → t.pending = 0#u32
 
 /-- A state in which a kernel entry at time `last` can have left the kernel:
-no task sleeps until a time before `last`, every task that waits for a task
+no task waits for a time before `last`, every task that waits for a task
 has a channel to it, no task that waits for a message has a notification
 that it has not taken, and `current` is the scheduler's answer for the task
 table. -/

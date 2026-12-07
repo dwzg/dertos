@@ -28,16 +28,17 @@ pub mod exhaustive;
 
 use dertos_core::config::{Budget, Channel, Interrupt, OnFault, Signal, SleepState};
 use dertos_core::kernel::{
-    self, Decision, Effect, Event, SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_RESTART,
-    SYS_SEND, SYS_SLEEP_UNTIL,
+    self, Decision, Effect, Event, SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_RECEIVE_UNTIL,
+    SYS_REPLY, SYS_RESTART, SYS_SEND, SYS_SLEEP_UNTIL,
 };
 use dertos_core::task::{self, Stored, Task, TaskState};
 use dertos_core::{budget, idle, sched, timer};
 
-/// The time at which `task` wants to be woken, if it sleeps.
+/// The time at which `task` runs again by itself: when it sleeps, and when
+/// it waits for a message with a time limit.
 fn wake_time(task: &Task) -> Option<u64> {
     match task.state {
-        TaskState::Sleeping(wake_at) => Some(wake_at),
+        TaskState::Sleeping(time) | TaskState::Receiving(Some(time)) => Some(time),
         _ => None,
     }
 }
@@ -112,7 +113,11 @@ pub fn syscall(tid: usize, number: u32, partner: usize, word: u32, time: u64) ->
     match number {
         SYS_SLEEP_UNTIL => Event::Sleep { tid, wake_at: time },
         SYS_SEND => Event::Send { tid, to },
-        SYS_RECEIVE => Event::Receive { tid },
+        SYS_RECEIVE => Event::Receive { tid, until: None },
+        SYS_RECEIVE_UNTIL => Event::Receive {
+            tid,
+            until: Some(time),
+        },
         SYS_REPLY => Event::Reply { tid, to },
         SYS_NOTIFY => Event::Notify { tid, to, bits },
         SYS_ENABLE => Event::Enable { tid, line },
@@ -146,7 +151,7 @@ pub fn waits_permitted(tasks: &[Task], channels: &[Channel]) -> bool {
 /// Whether no task waits for a message although it has a notification that
 /// it has not taken.
 pub fn attentive(tasks: &[Task]) -> bool {
-    let waits = |task: &&Task| matches!(task.state, TaskState::Receiving);
+    let waits = |task: &&Task| matches!(task.state, TaskState::Receiving(_));
     tasks.iter().filter(waits).all(|task| task.pending == 0)
 }
 
@@ -164,7 +169,7 @@ fn source(event: &Event) -> Option<usize> {
         Event::Timer | Event::Interrupt { .. } => None,
         Event::Sleep { tid, .. }
         | Event::Send { tid, .. }
-        | Event::Receive { tid }
+        | Event::Receive { tid, .. }
         | Event::Reply { tid, .. }
         | Event::Notify { tid, .. }
         | Event::Enable { tid, .. }
@@ -199,7 +204,7 @@ fn signal(tasks: &mut [Task], to: usize, bits: u32) -> Effect {
         return Effect::Nothing;
     };
     match receiver.state {
-        TaskState::Receiving => {
+        TaskState::Receiving(_) => {
             receiver.state = TaskState::Runnable;
             Effect::Notification { to, bits }
         }
@@ -286,7 +291,7 @@ fn apply(tasks: &mut [Task], tables: Tables, tid: usize, event: Event) -> Effect
             let receiver = state(tasks, to).filter(|_| permitted(channels, tid, to));
             match receiver {
                 // A task that waits for a message gets it at once.
-                Some(TaskState::Receiving) => {
+                Some(TaskState::Receiving(_)) => {
                     set(tasks, to, TaskState::Runnable);
                     set(tasks, tid, TaskState::Awaiting(to));
                     Effect::Message { from: tid, to }
@@ -300,7 +305,7 @@ fn apply(tasks: &mut [Task], tables: Tables, tid: usize, event: Event) -> Effect
                 None => fault(tasks, tid),
             }
         }
-        Event::Receive { .. } => {
+        Event::Receive { until, .. } => {
             // Notifications come before messages, and all at once.
             let pending = tasks
                 .get_mut(tid)
@@ -323,7 +328,7 @@ fn apply(tasks: &mut [Task], tables: Tables, tid: usize, event: Event) -> Effect
                     Effect::Message { from, to: tid }
                 }
                 None => {
-                    set(tasks, tid, TaskState::Receiving);
+                    set(tasks, tid, TaskState::Receiving(until));
                     Effect::Nothing
                 }
             }
@@ -361,7 +366,7 @@ pub fn rest(
     due: Option<u64>,
     now: u64,
 ) -> (Option<usize>, Option<u64>) {
-    let waits = |task: &Task| matches!(task.state, TaskState::Receiving);
+    let waits = |task: &Task| matches!(task.state, TaskState::Receiving(_));
     let brings = |interrupt: &Interrupt| tasks.get(interrupt.owner).is_some_and(waits);
     if due.is_none() && !tables.interrupts.iter().any(brings) {
         return (None, None);
@@ -452,7 +457,8 @@ pub fn stored(state: TaskState) -> (u8, u64, usize) {
         TaskState::Runnable => (0x0F, 0, 0),
         TaskState::Sleeping(wake_at) => (0x33, wake_at, 0),
         TaskState::Faulted => (0x55, 0, 0),
-        TaskState::Receiving => (0x3C, 0, 0),
+        TaskState::Receiving(None) => (0x3C, 0, 0),
+        TaskState::Receiving(Some(until)) => (0x69, until, 0),
         TaskState::Sending(to) => (0x5A, 0, to),
         TaskState::Awaiting(to) => (0x66, 0, to),
     }
@@ -529,7 +535,10 @@ pub fn same_event(left: &Event, right: &Event) -> bool {
         Event::Timer => (0, 0, 0),
         Event::Sleep { wake_at, .. } => (1, 0, wake_at),
         Event::Send { to, .. } => (2, to, 0),
-        Event::Receive { .. } => (3, 0, 0),
+        Event::Receive { until: None, .. } => (3, 0, 0),
+        Event::Receive {
+            until: Some(time), ..
+        } => (10, 0, time),
         Event::Reply { to, .. } => (4, to, 0),
         Event::Fault { .. } => (5, 0, 0),
         Event::Notify { to, bits, .. } => (6, to, u64::from(bits)),
@@ -754,7 +763,7 @@ mod proofs {
         match kani::any::<u8>() {
             0 => TaskState::Runnable,
             1 => TaskState::Faulted,
-            2 => TaskState::Receiving,
+            2 => TaskState::Receiving(kani::any()),
             3 => TaskState::Sending(kani::any()),
             4 => TaskState::Awaiting(kani::any()),
             _ => TaskState::Sleeping(kani::any()),
@@ -871,8 +880,12 @@ mod proofs {
             2 => Event::Sleep { tid, wake_at: time },
             3 => Event::Fault { tid },
             4 => Event::Send { tid, to },
-            5 => Event::Receive { tid },
+            5 => Event::Receive { tid, until: None },
             6 => Event::Reply { tid, to },
+            9 => Event::Receive {
+                tid,
+                until: Some(time),
+            },
             7 => Event::Notify {
                 tid,
                 to,
@@ -977,6 +990,7 @@ mod proofs {
     // MODEL-CHECKS: REQ-SLP-001
     // MODEL-CHECKS: REQ-SLP-002
     // MODEL-CHECKS: REQ-SLP-003
+    // MODEL-CHECKS: REQ-IPC-006
     #[kani::proof]
     #[kani::unwind(5)]
     fn decide_agrees_with_model_on_the_timer() {
@@ -1015,11 +1029,17 @@ mod proofs {
     // MODEL-CHECKS: REQ-KRN-002
     // MODEL-CHECKS: REQ-FLT-001
     // MODEL-CHECKS: REQ-IPC-001
+    // MODEL-CHECKS: REQ-IPC-006
     // MODEL-CHECKS: REQ-NTF-002
     #[kani::proof]
     #[kani::unwind(5)]
     fn decide_agrees_with_model_on_a_message_asked_for() {
-        decide_agrees(|tid, _, _, _| Event::Receive { tid });
+        // With a time limit, and without.
+        let limited: bool = kani::any();
+        decide_agrees(move |tid, _, _, time| Event::Receive {
+            tid,
+            until: limited.then_some(time),
+        });
     }
 
     // MODEL-CHECKS: REQ-KRN-002

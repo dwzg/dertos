@@ -84,7 +84,7 @@ enum StateRecipe {
     Runnable,
     Faulted,
     Sleeping(u64),
-    Receiving,
+    Receiving(Option<u64>),
     Sending(usize),
     Awaiting(usize),
 }
@@ -95,7 +95,7 @@ impl TaskRecipe {
             StateRecipe::Runnable => TaskState::Runnable,
             StateRecipe::Faulted => TaskState::Faulted,
             StateRecipe::Sleeping(wake_at) => TaskState::Sleeping(wake_at),
-            StateRecipe::Receiving => TaskState::Receiving,
+            StateRecipe::Receiving(until) => TaskState::Receiving(until),
             StateRecipe::Sending(to) => TaskState::Sending(to),
             StateRecipe::Awaiting(to) => TaskState::Awaiting(to),
         };
@@ -118,7 +118,8 @@ fn any_task() -> impl Strategy<Value = TaskRecipe> {
         Just(StateRecipe::Faulted),
         any::<u64>().prop_map(StateRecipe::Sleeping),
         (0..100u64).prop_map(StateRecipe::Sleeping),
-        Just(StateRecipe::Receiving),
+        Just(StateRecipe::Receiving(None)),
+        (0..100u64).prop_map(|until| StateRecipe::Receiving(Some(until))),
         (0..TASKS + 1).prop_map(StateRecipe::Sending),
         (0..TASKS + 1).prop_map(StateRecipe::Awaiting),
     ];
@@ -157,7 +158,7 @@ enum Recipe {
     Fault(usize),
     Sleep(usize, u64),
     Send(usize, usize),
-    Receive(usize),
+    Receive(usize, Option<u64>),
     Reply(usize, usize),
     Notify(usize, usize, u32),
     Enable(usize, u32),
@@ -172,7 +173,7 @@ impl Recipe {
             Recipe::Fault(tid) => Event::Fault { tid },
             Recipe::Sleep(tid, wake_at) => Event::Sleep { tid, wake_at },
             Recipe::Send(tid, to) => Event::Send { tid, to },
-            Recipe::Receive(tid) => Event::Receive { tid },
+            Recipe::Receive(tid, until) => Event::Receive { tid, until },
             Recipe::Reply(tid, to) => Event::Reply { tid, to },
             Recipe::Notify(tid, to, bits) => Event::Notify { tid, to, bits },
             Recipe::Enable(tid, line) => Event::Enable { tid, line },
@@ -226,9 +227,10 @@ fn any_recipe() -> impl Strategy<Value = Recipe> {
     prop_oneof![
         Just(Recipe::Timer),
         tid.clone().prop_map(Recipe::Fault),
-        (tid.clone(), wake_at).prop_map(|(tid, wake_at)| Recipe::Sleep(tid, wake_at)),
+        (tid.clone(), wake_at.clone()).prop_map(|(tid, wake_at)| Recipe::Sleep(tid, wake_at)),
         (tid.clone(), to.clone()).prop_map(|(tid, to)| Recipe::Send(tid, to)),
-        tid.clone().prop_map(Recipe::Receive),
+        tid.clone().prop_map(|tid| Recipe::Receive(tid, None)),
+        (tid.clone(), wake_at).prop_map(|(tid, until)| Recipe::Receive(tid, Some(until))),
         (tid.clone(), to.clone()).prop_map(|(tid, to)| Recipe::Reply(tid, to)),
         (tid.clone(), to.clone(), 0..8u32)
             .prop_map(|(tid, to, bits)| Recipe::Notify(tid, to, bits)),
@@ -247,6 +249,7 @@ proptest! {
     // TESTS: REQ-IPC-001
     // TESTS: REQ-IPC-002
     // TESTS: REQ-IPC-003
+    // TESTS: REQ-IPC-006
     // TESTS: REQ-NTF-001
     // TESTS: REQ-NTF-002
     // TESTS: REQ-IRQ-001

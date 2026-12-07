@@ -26,6 +26,7 @@ IMPLEMENTS = "crates/dertos-core/src/task.rs: fn store"
 IMPLEMENTS = "crates/dertos-core/src/timer.rs: fn next_deadline"
 IMPLEMENTS = "crates/dertos-core/src/timer.rs: fn span"
 IMPLEMENTS = "crates/dertos-core/src/timer.rs: fn wake_expired"
+IMPLEMENTS = "crates/dertos-core/src/timer.rs: fn wake_time"
 PROVES = "proofs/DeRTOS/Proofs/Budget.lean: theorem charge_spec 5f7fe1d98736df62"
 PROVES = "proofs/DeRTOS/Proofs/Budget.lean: theorem expiry_spec ab80a88fbbab425d"
 PROVES = "proofs/DeRTOS/Proofs/Budget.lean: theorem overdrawn_spec 294e71d011a32197"
@@ -47,6 +48,7 @@ PROVES = "proofs/DeRTOS/Proofs/Sched.lean: theorem pick_next_spec 6f39457b906a6a
 PROVES = "proofs/DeRTOS/Proofs/Timer.lean: theorem next_deadline_spec f25c5528404551cd"
 PROVES = "proofs/DeRTOS/Proofs/Timer.lean: theorem span_spec 97c10baa483930da"
 PROVES = "proofs/DeRTOS/Proofs/Timer.lean: theorem wake_expired_spec ff4ba6ccfbf212b7"
+PROVES = "proofs/DeRTOS/Proofs/Timer.lean: theorem wake_time_spec 21854a354254ca2b"
 
 [REQ-SCHED-001]
 requirement = "07259321eb42317a"
@@ -67,20 +69,24 @@ TESTS = "crates/dertos-core/src/sched.rs: fn nothing_runnable_idles"
 TESTS = "crates/dertos-model/tests/random.rs: fn core_follows_the_model_through_a_sequence_of_events"
 
 [REQ-TIME-001]
-requirement = "6d153cba73e6ea80"
+requirement = "f8094bc04fe892f2"
 IMPLEMENTS = "crates/dertos-core/src/timer.rs: fn next_deadline"
+IMPLEMENTS = "crates/dertos-core/src/timer.rs: fn wake_time"
 PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem step_wakes_in_time 35d46f7bd0882b41"
 PROVES = "proofs/DeRTOS/Proofs/Timer.lean: theorem next_deadline_spec f25c5528404551cd"
+PROVES = "proofs/DeRTOS/Proofs/Timer.lean: theorem wake_time_spec 21854a354254ca2b"
 MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn next_deadline_agrees_with_model"
+TESTS = "crates/dertos-core/src/timer.rs: fn a_wait_for_a_message_until_a_time_is_a_deadline_too"
 TESTS = "crates/dertos-core/src/timer.rs: fn earliest_deadline_is_reported"
 TESTS = "crates/dertos-core/src/timer.rs: fn no_sleepers_no_deadline"
 TESTS = "crates/dertos-model/tests/random.rs: fn core_follows_the_model_through_a_sequence_of_events"
 
 [REQ-TIME-002]
-requirement = "8e60756cc8024ff8"
+requirement = "35f6c8f7e8e8b2cb"
 IMPLEMENTS = "crates/dertos-core/src/timer.rs: fn wake_expired"
 PROVES = "proofs/DeRTOS/Proofs/Timer.lean: theorem wake_expired_spec ff4ba6ccfbf212b7"
 MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn wake_expired_agrees_with_model"
+TESTS = "crates/dertos-core/src/timer.rs: fn a_wait_for_a_message_until_a_time_is_a_deadline_too"
 TESTS = "crates/dertos-core/src/timer.rs: fn only_expired_sleepers_wake"
 TESTS = "crates/dertos-model/tests/random.rs: fn core_follows_the_model_through_a_sequence_of_events"
 
@@ -143,7 +149,7 @@ TESTS = "crates/dertos-arch-riscv32/src/pmp.rs: fn regions_that_the_entries_cann
 TESTS = "crates/dertos-kernel/src/lib.rs: fn the_regions_of_a_task_are_those_it_owns"
 
 [REQ-KRN-002]
-requirement = "dbe2b97f889b5041"
+requirement = "129dcf58cf9c2274"
 IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn decide"
 IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn step"
 PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem step_spec de6a8b58f55ab7e3"
@@ -168,7 +174,7 @@ TESTS = "crates/dertos-model/src/exhaustive.rs: fn core_agrees_with_model_on_eve
 TESTS = "crates/dertos-model/tests/random.rs: fn core_follows_the_model_through_a_sequence_of_events"
 
 [REQ-KRN-003]
-requirement = "e653b38031ca6e90"
+requirement = "eb844cc6a5eab569"
 IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn consistent"
 IMPLEMENTS = "crates/dertos-core/src/task.rs: fn restore"
 IMPLEMENTS = "crates/dertos-core/src/task.rs: fn store"
@@ -185,6 +191,7 @@ TESTS = "crates/dertos-core/src/kernel.rs: fn a_state_that_no_step_leaves_is_not
 TESTS = "crates/dertos-core/src/kernel.rs: fn a_step_leaves_a_consistent_state"
 TESTS = "crates/dertos-core/src/kernel.rs: fn a_task_that_waits_although_it_has_a_notification_is_not_consistent"
 TESTS = "crates/dertos-core/src/kernel.rs: fn a_task_that_waits_where_it_has_no_channel_is_not_consistent"
+TESTS = "crates/dertos-core/src/kernel.rs: fn a_wait_whose_time_had_passed_or_with_a_notification_is_not_consistent"
 TESTS = "crates/dertos-core/src/kernel.rs: fn faults_and_restarts_leave_a_consistent_state"
 TESTS = "crates/dertos-core/src/kernel.rs: fn interrupts_leave_a_consistent_state"
 TESTS = "crates/dertos-core/src/kernel.rs: fn messages_leave_a_consistent_state"
@@ -203,7 +210,7 @@ TESTS = "crates/dertos-kernel/src/lib.rs: fn a_time_that_the_kernel_would_not_ha
 TESTS = "crates/dertos-model/src/exhaustive.rs: fn core_agrees_with_model_on_every_enumerated_case"
 
 [REQ-SYS-001]
-requirement = "9e83de5efdcc273f"
+requirement = "cba7244c58070d14"
 IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn syscall"
 PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem syscall_spec 8bf3985c2edc9d1e"
 MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn syscall_agrees_with_model"
@@ -287,6 +294,34 @@ TESTS = "crates/dertos-kernel/src/lib.rs: fn a_message_waits_in_the_registers_of
 TESTS = "crates/dertos-kernel/src/lib.rs: fn a_task_whose_message_failed_finds_its_registers_as_they_were"
 TESTS = "crates/dertos-model/tests/random.rs: fn kernel_glue_carries_out_what_the_model_decides"
 
+[REQ-IPC-006]
+requirement = "8c384d9e2bbbc4c2"
+IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn decide"
+PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem step_ends_waits_in_time b4c7b8b27c2f1630"
+MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn decide_agrees_with_model_on_a_message_asked_for"
+MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn decide_agrees_with_model_on_the_timer"
+TESTS = "boards/qemu/tasks/src/bin/timeout-client.rs: fn main"
+TESTS = "boards/qemu/tasks/src/bin/timeout-monitor.rs: fn main"
+TESTS = "boards/qemu/tasks/src/bin/timeout-sensor.rs: fn main"
+TESTS = "crates/dertos-core/src/kernel.rs: fn a_message_ends_a_wait_before_its_time"
+TESTS = "crates/dertos-core/src/kernel.rs: fn a_message_that_waits_is_taken_whatever_the_time_limit"
+TESTS = "crates/dertos-core/src/kernel.rs: fn a_task_that_waits_for_a_message_until_a_time_runs_again_at_that_time"
+TESTS = "crates/dertos-core/src/kernel.rs: fn a_wait_until_a_time_that_has_come_does_not_wait"
+TESTS = "crates/dertos-core/src/kernel.rs: fn a_wait_whose_time_had_passed_or_with_a_notification_is_not_consistent"
+TESTS = "crates/dertos-core/src/kernel.rs: fn notifications_end_a_wait_before_its_time_and_are_taken_first"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn a_message_and_notifications_reach_a_task_that_waits_until_a_time"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn a_wait_that_ends_at_its_time_leaves_the_registers_as_they_were"
+TESTS = "crates/dertos-model/src/exhaustive.rs: fn core_agrees_with_model_on_every_enumerated_case"
+TESTS = "crates/dertos-model/tests/random.rs: fn core_follows_the_model_through_a_sequence_of_events"
+
+[REQ-IPC-007]
+requirement = "6e50612b6f3cb988"
+IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn perform"
+IMPLEMENTS = "crates/dertos-user/src/lib.rs: fn receive_until"
+TESTS = "boards/qemu/tasks/src/bin/timeout-monitor.rs: fn main"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn a_message_and_notifications_reach_a_task_that_waits_until_a_time"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn a_wait_that_ends_at_its_time_leaves_the_registers_as_they_were"
+
 [REQ-NTF-001]
 requirement = "a0be96680b9a7e34"
 IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn decide"
@@ -302,6 +337,7 @@ TESTS = "crates/dertos-core/src/kernel.rs: fn a_notification_goes_at_once_to_a_t
 TESTS = "crates/dertos-core/src/kernel.rs: fn a_notification_is_kept_until_the_task_asks_for_a_message"
 TESTS = "crates/dertos-core/src/kernel.rs: fn a_notification_wakes_no_task_that_waits_for_something_else"
 TESTS = "crates/dertos-core/src/kernel.rs: fn a_task_that_notifies_as_no_signal_lets_it_is_stopped"
+TESTS = "crates/dertos-core/src/kernel.rs: fn notifications_end_a_wait_before_its_time_and_are_taken_first"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn a_task_that_notifies_as_no_signal_lets_it_is_stopped"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn notifications_are_kept_by_the_kernel_until_the_task_asks_for_a_message"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn notifications_reach_the_registers_of_a_task_that_waits_for_a_message"
@@ -316,6 +352,7 @@ TESTS = "boards/qemu/tasks/src/bin/notify-collector.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/notify-sensor.rs: fn main"
 TESTS = "crates/dertos-core/src/kernel.rs: fn a_notification_is_kept_until_the_task_asks_for_a_message"
 TESTS = "crates/dertos-core/src/kernel.rs: fn notifications_are_taken_before_a_message"
+TESTS = "crates/dertos-core/src/kernel.rs: fn notifications_end_a_wait_before_its_time_and_are_taken_first"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn notifications_are_kept_by_the_kernel_until_the_task_asks_for_a_message"
 TESTS = "crates/dertos-model/tests/random.rs: fn core_follows_the_model_through_a_sequence_of_events"
 
@@ -326,6 +363,7 @@ PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem consistent_spec 6f638877737b
 PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem step_leaves_consistent 75997c00ca8624a2"
 MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn consistent_agrees_with_model"
 TESTS = "crates/dertos-core/src/kernel.rs: fn a_task_that_waits_although_it_has_a_notification_is_not_consistent"
+TESTS = "crates/dertos-core/src/kernel.rs: fn a_wait_whose_time_had_passed_or_with_a_notification_is_not_consistent"
 TESTS = "crates/dertos-core/src/kernel.rs: fn interrupts_leave_a_consistent_state"
 TESTS = "crates/dertos-core/src/kernel.rs: fn notifications_leave_a_consistent_state"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn a_task_that_waits_for_a_message_although_it_has_a_notification_halts_the_system"
@@ -810,7 +848,7 @@ TESTS = "crates/dertos-model/tests/random.rs: fn kernel_glue_carries_out_what_th
 [specification]
 "proofs/DeRTOS/Spec/Budget.lean" = "4b8015162a854a61"
 "proofs/DeRTOS/Spec/Config.lean" = "94f4ed8859b5e685"
-"proofs/DeRTOS/Spec/Idle.lean" = "e08ce9616ffa08b9"
-"proofs/DeRTOS/Spec/Kernel.lean" = "08616e305077ff4c"
+"proofs/DeRTOS/Spec/Idle.lean" = "4a717a31c434f767"
+"proofs/DeRTOS/Spec/Kernel.lean" = "8b723144a333f3ba"
 "proofs/DeRTOS/Spec/Sched.lean" = "01ac61897cc58aeb"
-"proofs/DeRTOS/Spec/Timer.lean" = "1e4b93a9b4df7895"
+"proofs/DeRTOS/Spec/Timer.lean" = "0370bc050451086b"

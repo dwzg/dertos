@@ -16,8 +16,23 @@ pub fn span(from: u64, to: u64) -> u64 {
     if from < to { to - from } else { 0 }
 }
 
-/// Returns the earliest wake-up time among all sleeping tasks, or `None` when
-/// no task is sleeping.
+/// The time at which a task in this state runs again by itself, if there is
+/// one: the end of its sleep, or the time until which it waits for a
+/// message.
+///
+/// Proven in `proofs/DeRTOS/Proofs/Timer.lean`.
+// IMPLEMENTS: REQ-TIME-001
+// IMPLEMENTS: REQ-KRN-001
+pub fn wake_time(state: TaskState) -> Option<u64> {
+    match state {
+        TaskState::Sleeping(wake_at) => Some(wake_at),
+        TaskState::Receiving(until) => until,
+        _ => None,
+    }
+}
+
+/// Returns the earliest wake-up time among all tasks that wait for a time, or
+/// `None` when no task does.
 ///
 /// The shell must not sleep past this time.
 ///
@@ -29,7 +44,7 @@ pub fn next_deadline(tasks: &[Task]) -> Option<u64> {
     let mut i: usize = 0;
     while i < tasks.len() {
         let state = tasks[i].state;
-        if let TaskState::Sleeping(wake_at) = state {
+        if let Some(wake_at) = wake_time(state) {
             match earliest {
                 None => earliest = Some(wake_at),
                 Some(e) => {
@@ -44,8 +59,8 @@ pub fn next_deadline(tasks: &[Task]) -> Option<u64> {
     earliest
 }
 
-/// Makes every sleeping task whose wake-up time is at or before `now`
-/// runnable. All other tasks are left unchanged.
+/// Makes every task runnable that waits for a time which is at or before
+/// `now`. All other tasks are left unchanged.
 ///
 /// Proven in `proofs/DeRTOS/Proofs/Timer.lean`.
 // IMPLEMENTS: REQ-TIME-002
@@ -54,7 +69,7 @@ pub fn wake_expired(tasks: &mut [Task], now: u64) {
     let mut i: usize = 0;
     while i < tasks.len() {
         let state = tasks[i].state;
-        if let TaskState::Sleeping(wake_at) = state
+        if let Some(wake_at) = wake_time(state)
             && wake_at <= now
         {
             tasks[i].state = TaskState::Runnable;
@@ -116,5 +131,25 @@ mod tests {
         assert!(matches!(tasks[2].state, TaskState::Faulted));
         assert!(matches!(tasks[3].state, TaskState::Runnable));
         assert_eq!(next_deadline(&tasks), Some(101));
+    }
+
+    // TESTS: REQ-TIME-001
+    // TESTS: REQ-TIME-002
+    #[test]
+    fn a_wait_for_a_message_until_a_time_is_a_deadline_too() {
+        let mut tasks = [
+            task(0, TaskState::Sleeping(300)),
+            task(1, TaskState::Receiving(None)),
+            task(2, TaskState::Receiving(Some(100))),
+            task(3, TaskState::Receiving(Some(101))),
+        ];
+        assert_eq!(next_deadline(&tasks), Some(100));
+        wake_expired(&mut tasks, 100);
+        assert!(matches!(tasks[0].state, TaskState::Sleeping(300)));
+        assert!(matches!(tasks[1].state, TaskState::Receiving(None)));
+        assert!(matches!(tasks[2].state, TaskState::Runnable));
+        assert!(matches!(tasks[3].state, TaskState::Receiving(Some(101))));
+        assert_eq!(next_deadline(&tasks), Some(101));
+        assert_eq!(next_deadline(&tasks[1..2]), None);
     }
 }

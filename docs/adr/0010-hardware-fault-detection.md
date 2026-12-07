@@ -54,9 +54,10 @@ or the clock on purpose.
   safe to examine. A value that Rust could not represent is recognised as
   raw data before it is used as a task state.
 - What the check of Phase 2 covers (REQ-KRN-003). The state of each task
-  is kept as a code, a time and the number of a task; the six codes
-  differ in four bits, so up to three changed bits in a code are always
-  noticed, and a time or a task where the state has none is noticed too.
+  is kept as a code, a time and the number of a task; the codes, seven
+  since ADR 0021, differ in four bits, so up to three changed bits in a
+  code are always noticed, and a time or a task where the state has none
+  is noticed too.
   The task that runs must be the one that the scheduler selects from the
   table, so any change to it is noticed, and so is a change of state that
   alters the choice. No task may sleep until a time before the last entry,

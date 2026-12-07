@@ -42,7 +42,9 @@ theorem syscall_spec (tid : Usize) (number : U32) (partner : Usize) (word : U32)
     simp only [global_simps]; scalar_tac
   have h6 : number = kernel.SYS_RESTART ↔ number.val = 6 := by
     simp only [global_simps]; scalar_tac
-  simp only [h0, h1, h2, h3, h4, h5, h6]
+  have h7 : number = kernel.SYS_RECEIVE_UNTIL ↔ number.val = 7 := by
+    simp only [global_simps]; scalar_tac
+  simp only [h0, h1, h2, h3, h4, h5, h6, h7]
   split_ifs <;> simp
 
 /-! ## The parts of a kernel entry -/
@@ -306,7 +308,7 @@ theorem set_spec (tasks : Slice Task) (receiver : Usize) (bits : U32)
       intro u h
       simp [hget u h, hs, setBits]
     simpa using this
-  case Receiving =>
+  case Receiving limit =>
     step as ⟨t1, back, ht1, hback⟩
     intro u h
     simp [hget u h, hs, setBits, hback, set_state_eq hlt ht1]
@@ -504,7 +506,7 @@ theorem send_spec (tasks : Slice Task) (channels : Slice Channel) (tid partner :
       simp only [hget, hp, ite_true]
       cases hs : receiver.state <;> simp only []
       case Faulted => simp
-      case Receiving =>
+      case Receiving limit =>
         step as ⟨t1, back, ht1, hback⟩
         subst hback
         step as ⟨t2, back2, ht2, hback2⟩
@@ -527,9 +529,10 @@ theorem send_spec (tasks : Slice Task) (channels : Slice Channel) (tid partner :
 /-- `receive` never fails for a receiver in the table, and does what
 receiving is specified to do. -/
 @[step]
-theorem receive_spec (tasks : Slice Task) (tid : Usize) (h : tid.val < tasks.val.length) :
-    kernel.receive tasks tid ⦃ effect tasks' =>
-      Received tasks.val tid (tasks'.val, effect) ⦄ := by
+theorem receive_spec (tasks : Slice Task) (tid : Usize) (limit : Option U64)
+    (h : tid.val < tasks.val.length) :
+    kernel.receive tasks tid limit ⦃ effect tasks' =>
+      Received tasks.val tid limit (tasks'.val, effect) ⦄ := by
   unfold kernel.receive
   step as ⟨t, ht⟩
   have hget : tasks.val[tid.val]? = some t := by rw [List.getElem?_eq_getElem h, ht]
@@ -773,7 +776,7 @@ theorem apply_spec (tasks : Slice Task) (channels : Slice Channel) (signals : Sl
       simp [Applied, Caused, source, hrun, h]
     · have hrun : ¬ Runs tasks.val tid.val := fun h => ‹¬ b = true› (hb.mpr h)
       simp [Applied, source, hrun]
-  case Receive tid =>
+  case Receive tid limit =>
     step as ⟨b, hb⟩
     split
     · have hrun := hb.mp ‹b = true›
@@ -1086,7 +1089,7 @@ theorem Applied.faulted {tasks applied : List Task} {channels : List Channel}
           exact modify_faulted _ hi hs hu hune
       · exact faulted_keeps h hi hs
     · exact faulted_keeps h hi hs
-  case Receive tid =>
+  case Receive tid limit =>
     obtain ⟨u, hu, hune⟩ := running tid.val rfl
     obtain ⟨t0, -, h⟩ := h
     split at h
@@ -1223,8 +1226,9 @@ theorem Billed.attentive {tasks charged : List Task} {ran : Option Nat} {last no
   intro t' hmem hs
   obtain ⟨i, hi⟩ := List.getElem?_of_mem hmem
   obtain ⟨t, ht, hstate, hpending⟩ := Billed.before h hi
+  obtain ⟨limit, hs⟩ := hs
   rw [hpending]
-  exact ha t (List.mem_of_getElem? ht) (by rw [← hstate]; exact hs)
+  exact ha t (List.mem_of_getElem? ht) ⟨limit, by rw [← hstate]; exact hs⟩
 
 /-- An event that the kernel takes for a restart is one. -/
 theorem Overrun.restart {tasks : List Task} {ran : Option Nat} {event taken : kernel.Event}
@@ -1280,7 +1284,7 @@ theorem step_contains_faults (tasks : Slice Task) (channels : Slice Channel)
 theorem store_spec (state : TaskState) :
     task.store state ⦃ s => s = stored state ⦄ := by
   unfold task.store stored
-  cases state <;> simp [global_simps, task.kept]
+  rcases state with _ | _ | _ | (_ | _) | _ | _ <;> simp [global_simps, task.kept]
 
 -- PROVES: REQ-KRN-001
 -- PROVES: REQ-KRN-003
@@ -1292,11 +1296,11 @@ theorem restore_spec (s : Stored) :
   unfold task.restore
   obtain ⟨kind, time, partner⟩ := s
   simp only [global_simps]
-  split_ifs <;> simp only [WP.spec_ok] <;> intro state <;> cases state <;>
-    simp_all [stored]
+  split_ifs <;> simp only [WP.spec_ok] <;> intro state <;>
+    rcases state with _ | _ | _ | (_ | _) | _ | _ <;> simp_all [stored]
 
 /-- The loop of `settled`. Invariant: `ok1` says whether none of the first
-`i` tasks sleeps until a time before `last`. -/
+`i` tasks waits for a time before `last`. -/
 theorem settled_loop_spec (tasks : Slice Task) (last : U64) (ok1 : Bool) (i : Usize)
     (h : ok1 = true ↔ ∀ t ∈ tasks.val.take i.val, ∀ w, wakeTime t = some w → last.val ≤ w) :
     kernel.settled_loop tasks last ok1 i
@@ -1315,14 +1319,21 @@ theorem settled_loop_spec (tasks : Slice Task) (last : U64) (ok1 : Bool) (i : Us
   case isTrue =>
     have hlt : i.val < tasks.val.length := by scalar_tac
     step as ⟨t, ht⟩
-    cases hs : t.state <;> simp only []
-    case Sleeping wakeAt =>
-      split <;> step as ⟨i2, hi2⟩ <;> refine ⟨?_, by scalar_tac⟩ <;>
-        simp_all [forall_take_succ hlt, wakeTime]
-    all_goals
+    step as ⟨o, ho⟩
+    cases o with
+    | none =>
+      have hw : wakeTime t = none := by simpa using ho.symm
+      clear ho
+      simp only []
       step as ⟨i2, hi2⟩
       refine ⟨?_, by scalar_tac⟩
-      simp_all [forall_take_succ hlt, wakeTime]
+      simp_all [forall_take_succ hlt]
+    | some wakeAt =>
+      have hw : wakeTime t = some wakeAt.val := by simpa using ho.symm
+      clear ho
+      simp only []
+      split <;> step as ⟨i2, hi2⟩ <;> refine ⟨?_, by scalar_tac⟩ <;>
+        simp_all [forall_take_succ hlt]
 
 @[step]
 theorem settled_spec (tasks : Slice Task) (last : U64) :
@@ -1427,15 +1438,15 @@ theorem attentive_loop_spec (tasks : Slice Task) (ok1 : Bool) (i : Usize)
     have hlt : i.val < tasks.val.length := by scalar_tac
     step as ⟨t, ht⟩
     cases hs : t.state <;> simp only []
-    case Receiving =>
+    case Receiving limit =>
       split <;> step as ⟨i2, hi2⟩ <;> refine ⟨?_, by scalar_tac⟩ <;>
-        simp_all [Attentive, forall_take_succ hlt]
+        simp_all [Attentive, Listens, forall_take_succ hlt]
       intros
       scalar_tac
     all_goals
       step as ⟨i2, hi2⟩
       refine ⟨?_, by scalar_tac⟩
-      simp_all [Attentive, forall_take_succ hlt]
+      simp_all [Attentive, Listens, forall_take_succ hlt]
 
 @[step]
 theorem attentive_spec (tasks : Slice Task) :
@@ -1491,24 +1502,33 @@ theorem consistent_spec (tasks : Slice Task) (channels : Slice Channel)
 
 /-! ## What a kernel entry leaves -/
 
-/-- A task that still sleeps after a timer expiry at `now` sleeps until
-later than `now`. -/
+/-- A task that still waits for a time after a timer expiry at `now` waits
+until later than `now`. -/
 theorem wakeTime_wake {now w : Nat} {t : Task} (h : wakeTime (wake now t) = some w) :
     now < w := by
-  unfold wake at h
-  cases hs : t.state
-  case Sleeping time =>
-    simp only [hs] at h
-    split at h
-    · simp [wakeTime] at h
-    · simp [wakeTime, hs] at h
+  cases hw : wakeTime t with
+  | none =>
+    rw [wake_awake hw, hw] at h
+    cases h
+  | some time =>
+    by_cases hle : time ≤ now
+    · rw [wake_due hw hle] at h
+      simp [wakeTime] at h
+    · rw [wake_not_due hw hle, hw] at h
+      cases h
       omega
-  all_goals simp [hs, wakeTime] at h
 
 /-- A task that waits after a timer expiry waited before it. -/
 theorem waitsFor_wake {now : Nat} {t : Task} : waitsFor (wake now t) = waitsFor t := by
-  cases hs : t.state <;> simp only [wake, waitsFor, hs]
-  case Sleeping time => split <;> simp [partnerOf, hs]
+  cases hw : wakeTime t with
+  | none => rw [wake_awake hw]
+  | some time =>
+    by_cases hle : time ≤ now
+    · rw [wake_due hw hle]
+      unfold wakeTime at hw
+      unfold waitsFor
+      cases hs : t.state <;> simp_all [partnerOf]
+    · rw [wake_not_due hw hle]
 
 /-- Changing tasks in a way that makes none wait keeps the channels
 respected. -/
@@ -1664,7 +1684,7 @@ theorem Applied.permitted {tasks applied : List Task} {channels : List Channel}
           simp [partnerOf, hpermitted]
       · exact WaitsPermitted.fault hw h
     · exact WaitsPermitted.fault hw h
-  case Receive tid =>
+  case Receive tid limit =>
     obtain ⟨t0, -, h⟩ := h
     split at h
     · obtain ⟨sender, hsender, h⟩ := h
@@ -1719,7 +1739,7 @@ theorem Applied.permitted {tasks applied : List Task} {channels : List Channel}
 /-- Changing every task in a way that makes none wait for a message, and
 leaves the notifications of those that do, keeps the tasks attentive. -/
 theorem Attentive.map {tasks : List Task} (h : Attentive tasks) {f : Task → Task}
-    (hf : ∀ t, (f t).state = .Receiving → t.state = .Receiving ∧ (f t).pending = t.pending) :
+    (hf : ∀ t, Listens (f t) → Listens t ∧ (f t).pending = t.pending) :
     Attentive (tasks.map f) := by
   intro t ht hs
   obtain ⟨u, hu, rfl⟩ := List.mem_map.mp ht
@@ -1730,7 +1750,7 @@ theorem Attentive.map {tasks : List Task} (h : Attentive tasks) {f : Task → Ta
 /-- Changing one task keeps the tasks attentive, if afterwards it does not
 wait for a message with a notification. -/
 theorem Attentive.modify {tasks : List Task} (h : Attentive tasks) {j : Nat} {f : Task → Task}
-    (hf : ∀ u, tasks[j]? = some u → (f u).state = .Receiving → (f u).pending = 0#u32) :
+    (hf : ∀ u, tasks[j]? = some u → Listens (f u) → (f u).pending = 0#u32) :
     Attentive (tasks.modify j f) := by
   intro t ht hs
   obtain ⟨i, hi⟩ := List.getElem?_of_mem ht
@@ -1746,10 +1766,10 @@ theorem Attentive.modify {tasks : List Task} (h : Attentive tasks) {j : Nat} {f 
 /-- Stopping a task keeps the tasks attentive. -/
 theorem Attentive.stop {tasks : List Task} (h : Attentive tasks) (tid : Nat) :
     Attentive (stop tasks tid) := by
-  refine Attentive.map (Attentive.modify h (by intro u _ hs; simp [setState] at hs)) ?_
+  refine Attentive.map (Attentive.modify h (by intro u _ hs; simp [setState, Listens] at hs)) ?_
   intro t hs
   by_cases hw : waitsFor t = some tid
-  · simp [release, hw, setState] at hs
+  · simp [release, hw, setState, Listens] at hs
   · simpa [release, hw] using hs
 
 /-- Setting notifications keeps the tasks attentive. -/
@@ -1760,7 +1780,7 @@ theorem Attentive.setBits {tasks applied : List Task} (ha : Attentive tasks)
   unfold Spec.setBits at h
   split at h
   · obtain ⟨rfl, -⟩ := Prod.mk.inj h
-    exact Attentive.modify ha (by intro u _ hs; simp [setState] at hs)
+    exact Attentive.modify ha (by intro u _ hs; simp [setState, Listens] at hs)
   · obtain ⟨rfl, -⟩ := Prod.mk.inj h
     exact ha
   · obtain ⟨rfl, -⟩ := Prod.mk.inj h
@@ -1768,7 +1788,7 @@ theorem Attentive.setBits {tasks applied : List Task} (ha : Attentive tasks)
     intro u hu hs
     rw [hr] at hu
     cases hu
-    simp_all [notified]
+    simp_all [notified, Listens]
 
 /-- The fault of a task keeps the tasks attentive. -/
 theorem Attentive.fault {tasks applied : List Task} (ha : Attentive tasks)
@@ -1811,7 +1831,7 @@ theorem Applied.attentive {tasks applied : List Task} {channels : List Channel}
     exact ha
   case Sleep tid wakeAt =>
     obtain ⟨rfl, -⟩ := Prod.mk.inj h
-    exact Attentive.modify ha (by intro u _ hs; simp [setState] at hs)
+    exact Attentive.modify ha (by intro u _ hs; simp [setState, Listens] at hs)
   case Fault tid =>
     exact Attentive.fault ha h
   case Restart tid partner =>
@@ -1822,6 +1842,7 @@ theorem Applied.attentive {tasks applied : List Task} {channels : List Channel}
         · obtain ⟨rfl, -⟩ := Prod.mk.inj h
           exact Attentive.modify ha (by
             intro u _ hs
+            obtain ⟨limit, hs⟩ := hs
             simp only [restarted] at hs
             split_ifs at hs)
         · obtain ⟨rfl, -⟩ := Prod.mk.inj h
@@ -1835,15 +1856,15 @@ theorem Applied.attentive {tasks applied : List Task} {channels : List Channel}
       · split at h
         · obtain ⟨rfl, -⟩ := Prod.mk.inj h
           exact Attentive.modify
-            (Attentive.modify ha (by intro u _ hs; simp [setState] at hs))
-            (by intro u _ hs; simp [setState] at hs)
+            (Attentive.modify ha (by intro u _ hs; simp [setState, Listens] at hs))
+            (by intro u _ hs; simp [setState, Listens] at hs)
         · obtain ⟨rfl, -⟩ := Prod.mk.inj h
           exact ha
         · obtain ⟨rfl, -⟩ := Prod.mk.inj h
-          exact Attentive.modify ha (by intro u _ hs; simp [setState] at hs)
+          exact Attentive.modify ha (by intro u _ hs; simp [setState, Listens] at hs)
       · exact Attentive.fault ha h
     · exact Attentive.fault ha h
-  case Receive tid =>
+  case Receive tid limit =>
     obtain ⟨t, ht, h⟩ := h
     split at h
     · rename_i hz
@@ -1858,7 +1879,7 @@ theorem Applied.attentive {tasks applied : List Task} {channels : List Channel}
         simpa [setState] using hz
       | some sender =>
         obtain ⟨rfl, -⟩ := Prod.mk.inj h
-        exact Attentive.modify ha (by intro u _ hs; simp [setState] at hs)
+        exact Attentive.modify ha (by intro u _ hs; simp [setState, Listens] at hs)
     · obtain ⟨rfl, -⟩ := Prod.mk.inj h
       exact Attentive.modify ha (by intro u _ _; simp [heard])
   case Reply tid partner =>
@@ -1866,7 +1887,7 @@ theorem Applied.attentive {tasks applied : List Task} {channels : List Channel}
     split at h
     · split at h
       · obtain ⟨rfl, -⟩ := Prod.mk.inj h
-        exact Attentive.modify ha (by intro u _ hs; simp [setState] at hs)
+        exact Attentive.modify ha (by intro u _ hs; simp [setState, Listens] at hs)
       · exact Attentive.fault ha h
     · exact Attentive.fault ha h
   case Notify tid partner bits =>
@@ -1901,14 +1922,14 @@ theorem Applied.attentive {tasks applied : List Task} {channels : List Channel}
 
 /-- A task that waits for a message after a timer expiry waited for one
 before it, with the same notifications. -/
-theorem wake_receiving {now : Nat} {t : Task} (h : (wake now t).state = .Receiving) :
-    t.state = .Receiving ∧ (wake now t).pending = t.pending := by
-  unfold wake at h ⊢
-  cases hs : t.state
-  case Sleeping time =>
-    simp only [hs] at h
-    split at h <;> simp [hs] at h
-  all_goals simp_all
+theorem wake_receiving {now : Nat} {t : Task} (h : Listens (wake now t)) :
+    Listens t ∧ (wake now t).pending = t.pending := by
+  cases hw : wakeTime t with
+  | none => simpa [wake, hw] using h
+  | some time =>
+    by_cases hle : time ≤ now
+    · simp [wake, hw, hle, Listens] at h
+    · simpa [wake, hw, hle] using h
 
 /-- What `Step` specifies leaves a consistent state, if in the state before
 it every task that waited for a task had a channel to it, and none waited
@@ -1945,6 +1966,25 @@ theorem step_leaves_consistent (tasks : Slice Task) (channels : Slice Channel)
   apply WP.spec_mono (step_spec tasks channels signals interrupts sleeps event last now)
   rintro ⟨d, tasks'⟩ hstep
   exact Step.consistent hstep h.permitted h.attentive
+
+-- PROVES: REQ-IPC-006
+/-- After a kernel entry at time `now`, a task that waits for a message with
+a time limit waits until later than `now`: one whose time has come has been
+made runnable. Until then it waits like any task that waits for a message,
+which is what `Step` says of messages and notifications. -/
+theorem step_ends_waits_in_time (tasks : Slice Task) (channels : Slice Channel)
+    (signals : Slice Signal) (interrupts : Slice Interrupt) (sleeps : Slice SleepState)
+    (event : kernel.Event) (last now : U64) :
+    kernel.step tasks channels signals interrupts sleeps event last now ⦃ _ tasks' =>
+      ∀ t ∈ tasks'.val, ∀ limit, t.state = .Receiving (some limit) → now.val < limit.val ⦄ := by
+  apply WP.spec_mono (step_spec tasks channels signals interrupts sleeps event last now)
+  rintro ⟨d, tasks'⟩ hstep
+  obtain ⟨_, _, _, applied, -, -, -, -, htable⟩ := hstep.table
+  intro t ht limit hs
+  have hw : wakeTime t = some limit.val := by simp only [wakeTime, hs]
+  rw [htable] at ht
+  obtain ⟨u, _, rfl⟩ := List.mem_map.mp ht
+  exact wakeTime_wake hw
 
 /-! ## The processor is awake when a task is due -/
 
@@ -2148,7 +2188,7 @@ theorem Consistent.initial {tasks : List Task} {channels : List Channel}
   · intro i t p hi hp
     simp [waitsFor, partnerOf, h t (List.mem_of_getElem? hi)] at hp
   · intro t ht hs
-    simp [h t ht] at hs
+    simp [Listens, h t ht] at hs
   · intro t ht hr
     simp [Runnable, h t ht] at hr
 

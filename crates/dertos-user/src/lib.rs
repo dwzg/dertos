@@ -33,7 +33,8 @@ use core::arch::asm;
 use core::panic::PanicInfo;
 
 use dertos_core::kernel::{
-    SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_RESTART, SYS_SEND, SYS_SLEEP_UNTIL,
+    SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_RECEIVE_UNTIL, SYS_REPLY, SYS_RESTART, SYS_SEND,
+    SYS_SLEEP_UNTIL,
 };
 
 /// What a task sends to another, and what it gets as an answer: four words,
@@ -109,6 +110,24 @@ pub fn receive() -> Received {
         Received::Notifications(message[0])
     } else {
         Received::Message { from, message }
+    }
+}
+
+/// Waits for a message or for notifications, but no longer than until kernel
+/// time reaches `until` ticks. Returns what has come, or `None` if nothing
+/// has by then. With a time that has passed it does not wait, and returns
+/// what is there.
+///
+/// The kernel leaves the registers of a task whose wait has ended as they
+/// were, so the first word still holds the number of the call.
+// IMPLEMENTS: REQ-IPC-007
+pub fn receive_until(until: u64) -> Option<Received> {
+    let time = [until as u32, (until >> 32) as u32, 0, 0];
+    let (status, from, message) = syscall(SYS_RECEIVE_UNTIL, 0, time);
+    match status {
+        OK => Some(Received::Message { from, message }),
+        NOTIFIED => Some(Received::Notifications(message[0])),
+        _ => None,
     }
 }
 

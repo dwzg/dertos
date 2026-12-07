@@ -100,8 +100,9 @@ The shell now takes the six tables as one value (`Tables`).
   validator does not check this.
 - A driver that sleeps until a time does not keep its device working. If
   the device must work meanwhile, the driver has to wait for a message.
-  Waiting for a message and for a time at once is still not possible
-  (ADR 0016), so such a driver needs a second task for the time.
+  Waiting for a message and for a time at once was not possible when
+  this was written, so such a driver needed a second task for the time;
+  since ADR 0021 it waits for a message until its time.
 - Reaching a deadline through a deep sleep takes more kernel entries: the
   early timer, and one for each lighter state that the rest of the time is
   spent in. On the emulator, where waking takes no time, a wait of ten

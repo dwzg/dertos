@@ -33,7 +33,7 @@ theorem span_spec (a b : U64) : timer.span a b ⦃ r => r.val = b.val - a.val �
 
 /-! ## The deadline specification, one task at a time -/
 
-/-- A task that is not sleeping does not change the answer. -/
+/-- A task that waits for no time does not change the answer. -/
 theorem NextDeadline.skip {l : List Task} {t : Task} {d : Option Nat}
     (h : NextDeadline l d) (ht : wakeTime t = none) : NextDeadline (l ++ [t]) d := by
   cases d <;> grind [NextDeadline]
@@ -57,20 +57,18 @@ theorem NextDeadline.keep {l : List Task} {t : Task} {e w : Nat}
 
 /-! ## Waking, one task at a time -/
 
-theorem wake_due {now : Nat} {t : Task} {w : U64}
-    (hs : t.state = .Sleeping w) (hw : w.val ≤ now) :
+theorem wake_due {now w : Nat} {t : Task}
+    (hs : wakeTime t = some w) (hw : w ≤ now) :
     wake now t = { t with state := .Runnable } := by
   simp [wake, hs, hw]
 
-theorem wake_not_due {now : Nat} {t : Task} {w : U64}
-    (hs : t.state = .Sleeping w) (hw : ¬ w.val ≤ now) : wake now t = t := by
+theorem wake_not_due {now w : Nat} {t : Task}
+    (hs : wakeTime t = some w) (hw : ¬ w ≤ now) : wake now t = t := by
   simp [wake, hs, hw]
 
-/-- Only a sleeper is woken. -/
+/-- Only a task that waits for a time is woken. -/
 theorem wake_awake {now : Nat} {t : Task} (hs : wakeTime t = none) : wake now t = t := by
-  unfold wakeTime at hs
-  unfold wake
-  split <;> simp_all
+  simp [wake, hs]
 
 theorem wake_faulted {now : Nat} {t : Task} (hs : t.state = .Faulted) : wake now t = t :=
   wake_awake (by simp [wakeTime, hs])
@@ -79,6 +77,16 @@ theorem wake_faulted {now : Nat} {t : Task} (hs : t.state = .Faulted) : wake now
 
 /-- The kernel's answer, as a plain number. -/
 abbrev deadline (r : Option U64) : Option Nat := r.map (·.val)
+
+-- PROVES: REQ-KRN-001
+-- PROVES: REQ-TIME-001
+/-- `wake_time` never fails, and gives the time for which a task in that
+state waits. -/
+@[step]
+theorem wake_time_spec (t : Task) :
+    timer.wake_time t.state ⦃ r => deadline r = wakeTime t ⦄ := by
+  unfold timer.wake_time wakeTime
+  rcases t.state with _ | _ | _ | (_ | _) | _ | _ <;> simp
 
 /-- The loop of `next_deadline`. Invariant: `earliest` is the right answer for
 the first `i` tasks. -/
@@ -107,11 +115,17 @@ theorem next_deadline_loop_spec (tasks : Slice Task) (earliest : Option U64) (i 
       refine ⟨?_, by scalar_tac⟩
       rw [hi2, List.take_succ_eq_append_getElem hlt, ← ht]
       exact h'
-    cases hs : t.state <;> simp only []
-    case Sleeping w =>
-      have hw : wakeTime t = some w.val := by simp [wakeTime, hs]
+    step as ⟨o, ho⟩
+    cases o with
+    | none =>
+      simp only []
+      step as ⟨i2, hi2⟩
+      exact next hi2 (NextDeadline.skip h (by simpa using ho.symm))
+    | some w =>
+      have hw : wakeTime t = some w.val := by simpa using ho.symm
       cases earliest with
       | none =>
+        simp only []
         step as ⟨i2, hi2⟩
         exact next hi2 (NextDeadline.first h hw)
       | some e =>
@@ -121,9 +135,6 @@ theorem next_deadline_loop_spec (tasks : Slice Task) (earliest : Option U64) (i 
           exact next hi2 (NextDeadline.earlier h hw (by scalar_tac))
         · step as ⟨i2, hi2⟩
           exact next hi2 (NextDeadline.keep h hw (by scalar_tac))
-    all_goals
-      step as ⟨i2, hi2⟩
-      exact next hi2 (NextDeadline.skip h (by simp [wakeTime, hs]))
 
 -- PROVES: REQ-KRN-001
 -- PROVES: REQ-TIME-001
@@ -163,8 +174,15 @@ theorem wake_expired_loop_spec (orig cur : Slice Task) (now : U64) (i : Usize)
       refine ⟨hlen', ?_, by scalar_tac⟩
       rw [hi2]
       exact h'
-    cases hs : t.state <;> simp only []
-    case Sleeping w =>
+    step as ⟨o, ho⟩
+    cases o with
+    | none =>
+      simp only []
+      step as ⟨i2, hi2⟩
+      exact next hi2 hlen (h.same hcur (wake_awake (by simpa using ho.symm)))
+    | some w =>
+      have hs : wakeTime t = some w.val := by simpa using ho.symm
+      simp only []
       split
       · step as ⟨t1, back, ht1, hback⟩
         step as ⟨i2, hi2⟩
@@ -174,14 +192,12 @@ theorem wake_expired_loop_spec (orig cur : Slice Task) (now : U64) (i : Usize)
         exact next hi2 (by simp [hlen]) (by simpa [hwake] using h.set hcur)
       · step as ⟨i2, hi2⟩
         exact next hi2 hlen (h.same hcur (wake_not_due hs (by scalar_tac)))
-    all_goals
-      step as ⟨i2, hi2⟩
-      exact next hi2 hlen (h.same hcur (wake_awake (by simp [wakeTime, hs])))
 
 -- PROVES: REQ-KRN-001
 -- PROVES: REQ-TIME-002
 /-- `wake_expired` never fails, wakes exactly the sleepers whose time has
-come, and leaves every other task unchanged. -/
+come, and leaves every other task unchanged. A task that waits for a message
+until a time is such a sleeper. -/
 @[step]
 theorem wake_expired_spec (tasks : Slice Task) (now : U64) :
     timer.wake_expired tasks now ⦃ r => r.val = tasks.val.map (wake now.val) ⦄ := by

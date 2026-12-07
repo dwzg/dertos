@@ -18,7 +18,7 @@ fn bound(tasks: &[Task], deepest: usize) -> usize {
     let mut i: usize = 0;
     while i < tasks.len() {
         let entry = tasks[i];
-        if let TaskState::Receiving = entry.state
+        if let TaskState::Receiving(_) = entry.state
             && entry.depth < least
         {
             least = entry.depth;
@@ -58,7 +58,7 @@ fn deepest(sleeps: &[SleepState], bound: usize, spare: Option<u64>) -> (usize, u
 /// Whether task `tid` exists and waits for a message.
 fn receiving(tasks: &[Task], tid: usize) -> bool {
     if tid < tasks.len() {
-        matches!(tasks[tid].state, TaskState::Receiving)
+        matches!(tasks[tid].state, TaskState::Receiving(_))
     } else {
         false
     }
@@ -189,9 +189,9 @@ mod tests {
         // The task that sleeps would allow no sleep state, but does not
         // wait for a message; of the two that do, the stricter counts.
         let tasks = [
-            task(2, TaskState::Receiving),
+            task(2, TaskState::Receiving(None)),
             task(0, TaskState::Sleeping(1000)),
-            task(1, TaskState::Receiving),
+            task(1, TaskState::Receiving(None)),
             task(0, TaskState::Faulted),
             task(0, TaskState::Awaiting(0)),
         ];
@@ -199,9 +199,12 @@ mod tests {
             rest(&tasks, &[], &SLEEPS, Some(1000), 0),
             (Some(1), Some(998))
         );
-        let tasks = [task(2, TaskState::Receiving), task(7, TaskState::Receiving)];
+        let tasks = [
+            task(2, TaskState::Receiving(None)),
+            task(7, TaskState::Receiving(None)),
+        ];
         assert_eq!(rest(&tasks, &INTERRUPTS, &SLEEPS, None, 0), (Some(2), None));
-        let tasks = [task(0, TaskState::Receiving)];
+        let tasks = [task(0, TaskState::Receiving(None))];
         assert_eq!(rest(&tasks, &INTERRUPTS, &SLEEPS, None, 0), (Some(0), None));
     }
 
@@ -217,7 +220,10 @@ mod tests {
     fn nothing_can_run_again_unless_a_task_waits_for_a_time_or_for_its_device() {
         // Task 0 has an interrupt and waits for a message: no timer, and
         // as deep as it allows.
-        let waits = [task(9, TaskState::Receiving), task(0, TaskState::Faulted)];
+        let waits = [
+            task(9, TaskState::Receiving(None)),
+            task(0, TaskState::Faulted),
+        ];
         assert_eq!(rest(&waits, &INTERRUPTS, &SLEEPS, None, 0), (Some(3), None));
         // Without the interrupt nothing brings it a message.
         assert_eq!(rest(&waits, &[], &SLEEPS, None, 0), (None, None));
@@ -225,7 +231,7 @@ mod tests {
         // that waits for task 1 depends on it.
         let other = [
             task(9, TaskState::Faulted),
-            task(9, TaskState::Receiving),
+            task(9, TaskState::Receiving(None)),
             task(9, TaskState::Sending(1)),
         ];
         assert_eq!(rest(&other, &INTERRUPTS, &SLEEPS, None, 0), (None, None));

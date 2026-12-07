@@ -94,4 +94,5 @@ when it can.
   judges three.
 - Interrupts are notifications that the kernel sets for the task that
   the interrupt belongs to (ADR 0017); timers can follow the same way if
-  a task ever needs to wait for a message and a time at once.
+  a task ever needs to wait for a message and a time at once. (It does,
+  and ADR 0021 gives the wait a time limit instead.)

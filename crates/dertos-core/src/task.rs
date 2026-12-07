@@ -12,8 +12,9 @@ pub enum TaskState {
     Sleeping(u64),
     /// Stopped after a fault; only its supervisor can restart it.
     Faulted,
-    /// Waiting for a message from any task that may send it one.
-    Receiving,
+    /// Waiting for a message from any task that may send it one, and for
+    /// no longer than until the given time, if one is given.
+    Receiving(Option<u64>),
     /// Has sent a message to the given task, which has not taken it yet.
     Sending(usize),
     /// Waiting for the answer of the given task, which has taken its
@@ -49,9 +50,10 @@ pub struct Task {
 /// numbers then hold can be examined, which is not true of a [`TaskState`].
 #[derive(Clone, Copy)]
 pub struct Stored {
-    /// Which state it is: one of six codes.
+    /// Which state it is: one of seven codes.
     pub kind: u8,
-    /// The time until which the task sleeps; zero if it does not sleep.
+    /// The time until which the task sleeps, or waits for a message; zero
+    /// if it does neither until a time.
     pub time: u64,
     /// The task that the task waits for; zero if it waits for none.
     pub partner: usize,
@@ -63,6 +65,7 @@ const RUNNABLE: u8 = 0x0F;
 const SLEEPING: u8 = 0x33;
 const FAULTED: u8 = 0x55;
 const RECEIVING: u8 = 0x3C;
+const LISTENING: u8 = 0x69;
 const SENDING: u8 = 0x5A;
 const AWAITING: u8 = 0x66;
 
@@ -76,7 +79,8 @@ pub fn store(state: TaskState) -> Stored {
         TaskState::Runnable => kept(RUNNABLE, 0, 0),
         TaskState::Sleeping(wake_at) => kept(SLEEPING, wake_at, 0),
         TaskState::Faulted => kept(FAULTED, 0, 0),
-        TaskState::Receiving => kept(RECEIVING, 0, 0),
+        TaskState::Receiving(None) => kept(RECEIVING, 0, 0),
+        TaskState::Receiving(Some(until)) => kept(LISTENING, until, 0),
         TaskState::Sending(to) => kept(SENDING, 0, to),
         TaskState::Awaiting(to) => kept(AWAITING, 0, to),
     }
@@ -103,6 +107,12 @@ pub fn restore(stored: Stored) -> Option<TaskState> {
         } else {
             None
         }
+    } else if stored.kind == LISTENING {
+        if stored.partner == 0 {
+            Some(TaskState::Receiving(Some(stored.time)))
+        } else {
+            None
+        }
     } else if stored.time == 0 {
         if stored.kind == SENDING {
             Some(TaskState::Sending(stored.partner))
@@ -114,7 +124,7 @@ pub fn restore(stored: Stored) -> Option<TaskState> {
             } else if stored.kind == FAULTED {
                 Some(TaskState::Faulted)
             } else if stored.kind == RECEIVING {
-                Some(TaskState::Receiving)
+                Some(TaskState::Receiving(None))
             } else {
                 None
             }
@@ -136,19 +146,23 @@ mod tests {
             TaskState::Runnable => (0, 0),
             TaskState::Sleeping(wake_at) => (1, wake_at),
             TaskState::Faulted => (2, 0),
-            TaskState::Receiving => (3, 0),
+            TaskState::Receiving(None) => (3, 0),
             TaskState::Sending(to) => (4, to as u64),
             TaskState::Awaiting(to) => (5, to as u64),
+            TaskState::Receiving(Some(until)) => (6, until),
         })
     }
 
-    const STATES: [TaskState; 10] = [
+    const STATES: [TaskState; 13] = [
         TaskState::Runnable,
         TaskState::Sleeping(0),
         TaskState::Sleeping(77),
         TaskState::Sleeping(u64::MAX),
         TaskState::Faulted,
-        TaskState::Receiving,
+        TaskState::Receiving(None),
+        TaskState::Receiving(Some(0)),
+        TaskState::Receiving(Some(77)),
+        TaskState::Receiving(Some(u64::MAX)),
         TaskState::Sending(0),
         TaskState::Sending(usize::MAX),
         TaskState::Awaiting(0),
@@ -183,7 +197,10 @@ mod tests {
     #[test]
     fn a_time_where_none_belongs_is_noticed() {
         for state in STATES {
-            if matches!(state, TaskState::Sleeping(_)) {
+            if matches!(
+                state,
+                TaskState::Sleeping(_) | TaskState::Receiving(Some(_))
+            ) {
                 continue;
             }
             for bit in 0..64 {

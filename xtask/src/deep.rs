@@ -289,8 +289,8 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "A task takes every message to be from the first task",
             file: USER,
-            original: "Received::Message { from, message }",
-            seeded: "Received::Message { from: from.saturating_sub(from), message }",
+            original: "        Received::Message { from, message }\n",
+            seeded: "        Received::Message { from: from.saturating_sub(from), message }\n",
         },
         "riscv32-virt",
     ),
@@ -484,6 +484,15 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
             seeded: "ticks: ticks(budget.period),",
         },
         "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "The library for tasks passes the halves of a time limit the wrong way round",
+            file: "crates/dertos-user/src/lib.rs",
+            original: "let time = [until as u32, (until >> 32) as u32, 0, 0];",
+            seeded: "let time = [(until >> 32) as u32, until as u32, 0, 0];",
+        },
+        "mps2-an505",
     ),
 ];
 

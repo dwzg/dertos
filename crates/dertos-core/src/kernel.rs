@@ -9,7 +9,7 @@ use crate::config::{Channel, Interrupt, OnFault, Signal, SleepState};
 use crate::idle::rest;
 use crate::sched::{most_urgent, pick_next};
 use crate::task::{Task, TaskState};
-use crate::timer::{next_deadline, wake_expired};
+use crate::timer::{next_deadline, wake_expired, wake_time};
 
 /// System call number: sleep until the time given as argument.
 pub const SYS_SLEEP_UNTIL: u32 = 0;
@@ -25,6 +25,8 @@ pub const SYS_NOTIFY: u32 = 4;
 pub const SYS_ENABLE: u32 = 5;
 /// System call number: restart a task that has faulted.
 pub const SYS_RESTART: u32 = 6;
+/// System call number: wait for a message, but no longer than until a time.
+pub const SYS_RECEIVE_UNTIL: u32 = 7;
 
 /// Something the kernel must react to.
 ///
@@ -45,10 +47,13 @@ pub enum Event {
         /// The task that is to receive and answer.
         to: usize,
     },
-    /// A task waits for a message.
+    /// A task waits for a message, and for no longer than until the time
+    /// `until`, if that is one.
     Receive {
         /// The task that waits.
         tid: usize,
+        /// When to make it runnable again without a message.
+        until: Option<u64>,
     },
     /// A task answers the message of task `to`.
     Reply {
@@ -168,7 +173,12 @@ pub fn syscall(tid: usize, number: u32, partner: usize, word: u32, time: u64) ->
     } else if number == SYS_SEND {
         Event::Send { tid, to: partner }
     } else if number == SYS_RECEIVE {
-        Event::Receive { tid }
+        Event::Receive { tid, until: None }
+    } else if number == SYS_RECEIVE_UNTIL {
+        Event::Receive {
+            tid,
+            until: Some(time),
+        }
     } else if number == SYS_REPLY {
         Event::Reply { tid, to: partner }
     } else if number == SYS_NOTIFY {
@@ -251,8 +261,8 @@ pub fn bill(tasks: &mut [Task], event: Event, last: u64, now: u64) -> Event {
     overrun(tasks, ran, event)
 }
 
-/// Applies `event` to the task table, wakes every sleeper whose time has
-/// come at `now`, and decides which task runs next, when the timer must
+/// Applies `event` to the task table, wakes every task that waits for a
+/// time which has come at `now`, and decides which task runs next, when the timer must
 /// fire for a task that sleeps, how deep the processor sleeps if no task
 /// runs, and what else the shell does.
 ///
@@ -265,6 +275,7 @@ pub fn bill(tasks: &mut [Task], event: Event, last: u64, now: u64) -> Event {
 // IMPLEMENTS: REQ-IPC-001
 // IMPLEMENTS: REQ-IPC-002
 // IMPLEMENTS: REQ-IPC-003
+// IMPLEMENTS: REQ-IPC-006
 // IMPLEMENTS: REQ-NTF-001
 // IMPLEMENTS: REQ-NTF-002
 // IMPLEMENTS: REQ-IRQ-001
@@ -352,9 +363,9 @@ fn apply(
                 Effect::Nothing
             }
         }
-        Event::Receive { tid } => {
+        Event::Receive { tid, until } => {
             if runnable(tasks, tid) {
-                receive(tasks, tid)
+                receive(tasks, tid, until)
             } else {
                 Effect::Nothing
             }
@@ -515,7 +526,7 @@ fn send(tasks: &mut [Task], channels: &[Channel], tid: usize, to: usize) -> Effe
     if to < tasks.len() && permitted(channels, tid, to) {
         let state = tasks[to].state;
         match state {
-            TaskState::Receiving => {
+            TaskState::Receiving(_) => {
                 tasks[to].state = TaskState::Runnable;
                 tasks[tid].state = TaskState::Awaiting(to);
                 Effect::Message { from: tid, to }
@@ -534,8 +545,8 @@ fn send(tasks: &mut [Task], channels: &[Channel], tid: usize, to: usize) -> Effe
 /// The runnable task `tid` asks for a message. If it has notifications
 /// that it has not taken, it gets those, all at once. If not, it gets the
 /// message of the most urgent task that has sent it one, and waits if
-/// there is none.
-fn receive(tasks: &mut [Task], tid: usize) -> Effect {
+/// there is none: until the time `until`, if that is one.
+fn receive(tasks: &mut [Task], tid: usize, until: Option<u64>) -> Effect {
     let bits = tasks[tid].pending;
     if bits != 0 {
         tasks[tid].pending = 0;
@@ -547,7 +558,7 @@ fn receive(tasks: &mut [Task], tid: usize) -> Effect {
                 Effect::Message { from, to: tid }
             }
             None => {
-                tasks[tid].state = TaskState::Receiving;
+                tasks[tid].state = TaskState::Receiving(until);
                 Effect::Nothing
             }
         }
@@ -585,7 +596,7 @@ fn notify(tasks: &mut [Task], signals: &[Signal], tid: usize, to: usize, bits: u
 fn set(tasks: &mut [Task], to: usize, bits: u32) -> Effect {
     let state = tasks[to].state;
     match state {
-        TaskState::Receiving => {
+        TaskState::Receiving(_) => {
             tasks[to].state = TaskState::Runnable;
             Effect::Notification { to, bits }
         }
@@ -690,7 +701,7 @@ fn settled(tasks: &[Task], last: u64) -> bool {
     let mut i: usize = 0;
     while i < tasks.len() {
         let state = tasks[i].state;
-        if let TaskState::Sleeping(wake_at) = state
+        if let Some(wake_at) = wake_time(state)
             && wake_at < last
         {
             ok = false;
@@ -723,7 +734,7 @@ fn attentive(tasks: &[Task]) -> bool {
     let mut i: usize = 0;
     while i < tasks.len() {
         let entry = tasks[i];
-        if let TaskState::Receiving = entry.state
+        if let TaskState::Receiving(_) = entry.state
             && entry.pending != 0
         {
             ok = false;
@@ -895,7 +906,7 @@ mod tests {
     #[test]
     fn unknown_call_is_a_fault() {
         assert!(matches!(syscall(1, 99, 0, 0, 0), Event::Fault { tid: 1 }));
-        assert!(matches!(syscall(1, 7, 0, 0, 0), Event::Fault { tid: 1 }));
+        assert!(matches!(syscall(1, 8, 0, 0, 0), Event::Fault { tid: 1 }));
     }
 
     // TESTS: REQ-SYS-001
@@ -911,7 +922,21 @@ mod tests {
         let send = syscall(1, SYS_SEND, 7, 3, 500);
         assert!(matches!(send, Event::Send { tid: 1, to: 7 }));
         let receive = syscall(1, SYS_RECEIVE, 7, 3, 500);
-        assert!(matches!(receive, Event::Receive { tid: 1 }));
+        assert!(matches!(
+            receive,
+            Event::Receive {
+                tid: 1,
+                until: None
+            }
+        ));
+        let limited = syscall(1, SYS_RECEIVE_UNTIL, 7, 3, 500);
+        assert!(matches!(
+            limited,
+            Event::Receive {
+                tid: 1,
+                until: Some(500)
+            }
+        ));
         let reply = syscall(1, SYS_REPLY, 7, 3, 500);
         assert!(matches!(reply, Event::Reply { tid: 1, to: 7 }));
         let notify = syscall(1, SYS_NOTIFY, 7, 3, 500);
@@ -930,8 +955,15 @@ mod tests {
     #[test]
     fn a_message_goes_to_a_receiver_that_waits_and_the_answer_comes_back() {
         let mut tasks = table();
-        let waits = step(&mut tasks, Event::Receive { tid: 0 }, 0);
-        assert!(matches!(tasks[0].state, TaskState::Receiving));
+        let waits = step(
+            &mut tasks,
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
+            0,
+        );
+        assert!(matches!(tasks[0].state, TaskState::Receiving(None)));
         assert_eq!((waits.run, waits.effect), (Some(1), Effect::Nothing));
 
         let sent = step(&mut tasks, Event::Send { tid: 1, to: 0 }, 0);
@@ -968,7 +1000,14 @@ mod tests {
         assert_eq!(sent.wake_at, Some(100));
 
         step(&mut tasks, Event::Timer, 100);
-        let taken = step(&mut tasks, Event::Receive { tid: 0 }, 100);
+        let taken = step(
+            &mut tasks,
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
+            100,
+        );
         assert!(matches!(tasks[0].state, TaskState::Runnable));
         assert!(matches!(tasks[1].state, TaskState::Awaiting(0)));
         assert_eq!(
@@ -976,8 +1015,15 @@ mod tests {
             (Some(0), Effect::Message { from: 1, to: 0 })
         );
         // There was one message: the receiver now waits for the next.
-        let waits = step(&mut tasks, Event::Receive { tid: 0 }, 100);
-        assert!(matches!(tasks[0].state, TaskState::Receiving));
+        let waits = step(
+            &mut tasks,
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
+            100,
+        );
+        assert!(matches!(tasks[0].state, TaskState::Receiving(None)));
         assert_eq!((waits.run, waits.effect), (None, Effect::Nothing));
     }
 
@@ -989,9 +1035,23 @@ mod tests {
         step(&mut tasks, Event::Send { tid: 2, to: 0 }, 0);
         step(&mut tasks, Event::Send { tid: 1, to: 0 }, 0);
         step(&mut tasks, Event::Timer, 100);
-        let first = step(&mut tasks, Event::Receive { tid: 0 }, 100);
+        let first = step(
+            &mut tasks,
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
+            100,
+        );
         assert_eq!(first.effect, Effect::Message { from: 2, to: 0 });
-        let second = step(&mut tasks, Event::Receive { tid: 0 }, 100);
+        let second = step(
+            &mut tasks,
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
+            100,
+        );
         assert_eq!(second.effect, Effect::Message { from: 1, to: 0 });
         // Among equally urgent senders, the first in the table.
         let mut tasks = [
@@ -999,7 +1059,14 @@ mod tests {
             task(1, TaskState::Sending(0)),
             task(1, TaskState::Sending(0)),
         ];
-        let taken = step(&mut tasks, Event::Receive { tid: 0 }, 0);
+        let taken = step(
+            &mut tasks,
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
+            0,
+        );
         assert_eq!(taken.effect, Effect::Message { from: 1, to: 0 });
         // A message to another task is not taken.
         let mut tasks = [
@@ -1007,9 +1074,16 @@ mod tests {
             task(1, TaskState::Sending(2)),
             task(1, TaskState::Awaiting(0)),
         ];
-        let taken = step(&mut tasks, Event::Receive { tid: 0 }, 0);
+        let taken = step(
+            &mut tasks,
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
+            0,
+        );
         assert_eq!(taken.effect, Effect::Nothing);
-        assert!(matches!(tasks[0].state, TaskState::Receiving));
+        assert!(matches!(tasks[0].state, TaskState::Receiving(None)));
     }
 
     // TESTS: REQ-IPC-001
@@ -1073,14 +1147,14 @@ mod tests {
             task(1, TaskState::Sending(0)),
             task(2, TaskState::Awaiting(0)),
             task(3, TaskState::Sending(1)),
-            task(4, TaskState::Receiving),
+            task(4, TaskState::Receiving(None)),
         ];
         let faulted = step(&mut tasks, Event::Fault { tid: 0 }, 0);
         assert!(matches!(tasks[0].state, TaskState::Faulted));
         assert!(matches!(tasks[1].state, TaskState::Runnable));
         assert!(matches!(tasks[2].state, TaskState::Runnable));
         assert!(matches!(tasks[3].state, TaskState::Sending(1)));
-        assert!(matches!(tasks[4].state, TaskState::Receiving));
+        assert!(matches!(tasks[4].state, TaskState::Receiving(None)));
         assert_eq!((faulted.run, faulted.effect), (Some(1), Effect::Nothing));
         // So does a fault that the kernel finds in a call.
         let mut tasks = [
@@ -1096,7 +1170,10 @@ mod tests {
     fn a_call_in_the_name_of_a_task_that_waits_is_ignored() {
         for event in [
             || Event::Send { tid: 1, to: 0 },
-            || Event::Receive { tid: 1 },
+            || Event::Receive {
+                tid: 1,
+                until: None,
+            },
             || Event::Reply { tid: 1, to: 0 },
             || Event::Fault { tid: 1 },
         ] {
@@ -1335,7 +1412,14 @@ mod tests {
         // Task 1 has line 7 and allows the first sleep state while it
         // waits for a message. The timer is set earlier by the 3 ticks.
         tasks[1].depth = 1;
-        let waits = step(&mut tasks, Event::Receive { tid: 1 }, 10);
+        let waits = step(
+            &mut tasks,
+            Event::Receive {
+                tid: 1,
+                until: None,
+            },
+            10,
+        );
         assert_eq!(
             (waits.run, waits.wake_at, waits.sleep),
             (None, Some(97), Some(1))
@@ -1445,8 +1529,15 @@ mod tests {
     #[test]
     fn a_notification_goes_at_once_to_a_task_that_waits_for_a_message() {
         let mut tasks = clients();
-        step(&mut tasks, Event::Receive { tid: 1 }, 0);
-        assert!(matches!(tasks[1].state, TaskState::Receiving));
+        step(
+            &mut tasks,
+            Event::Receive {
+                tid: 1,
+                until: None,
+            },
+            0,
+        );
+        assert!(matches!(tasks[1].state, TaskState::Receiving(None)));
 
         let notified = notify(&mut tasks, 0, 1, 0b01);
         assert_eq!(notified.effect, Effect::Notification { to: 1, bits: 0b01 });
@@ -1468,15 +1559,29 @@ mod tests {
         assert_eq!(tasks[1].pending, 0b101);
 
         // It gets all of them at once, and does not wait.
-        let taken = step(&mut tasks, Event::Receive { tid: 1 }, 0);
+        let taken = step(
+            &mut tasks,
+            Event::Receive {
+                tid: 1,
+                until: None,
+            },
+            0,
+        );
         let all = Effect::Notification { to: 1, bits: 0b101 };
         assert_eq!(taken.effect, all);
         assert!(matches!(tasks[1].state, TaskState::Runnable));
         assert_eq!(tasks[1].pending, 0);
         // The next time there is nothing, and it waits.
-        let waits = step(&mut tasks, Event::Receive { tid: 1 }, 0);
+        let waits = step(
+            &mut tasks,
+            Event::Receive {
+                tid: 1,
+                until: None,
+            },
+            0,
+        );
         assert_eq!(waits.effect, Effect::Nothing);
-        assert!(matches!(tasks[1].state, TaskState::Receiving));
+        assert!(matches!(tasks[1].state, TaskState::Receiving(None)));
     }
 
     // TESTS: REQ-NTF-002
@@ -1486,7 +1591,14 @@ mod tests {
         step(&mut tasks, Event::Send { tid: 2, to: 0 }, 0);
         notify(&mut tasks, 1, 0, 0b1000);
 
-        let first = step(&mut tasks, Event::Receive { tid: 0 }, 0);
+        let first = step(
+            &mut tasks,
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
+            0,
+        );
         let notification = Effect::Notification {
             to: 0,
             bits: 0b1000,
@@ -1494,7 +1606,14 @@ mod tests {
         assert_eq!(first.effect, notification);
         // The message still waits.
         assert!(matches!(tasks[2].state, TaskState::Sending(0)));
-        let second = step(&mut tasks, Event::Receive { tid: 0 }, 0);
+        let second = step(
+            &mut tasks,
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
+            0,
+        );
         assert_eq!(second.effect, Effect::Message { from: 2, to: 0 });
     }
 
@@ -1561,9 +1680,9 @@ mod tests {
             };
             consistent(&[task(0, TaskState::Runnable), other], Some(0), 0)
         };
-        assert!(with(TaskState::Receiving, 0));
-        assert!(!with(TaskState::Receiving, 1));
-        assert!(!with(TaskState::Receiving, 1 << 31));
+        assert!(with(TaskState::Receiving(None), 0));
+        assert!(!with(TaskState::Receiving(None), 1));
+        assert!(!with(TaskState::Receiving(None), 1 << 31));
         // Any other task may have one.
         assert!(with(TaskState::Sleeping(5), 1));
         assert!(with(TaskState::Faulted, 1));
@@ -1575,7 +1694,14 @@ mod tests {
         // At once, if the task waits for a message: whatever runs, or
         // nothing.
         let mut tasks = clients();
-        step(&mut tasks, Event::Receive { tid: 1 }, 0);
+        step(
+            &mut tasks,
+            Event::Receive {
+                tid: 1,
+                until: None,
+            },
+            0,
+        );
         let raised = step(&mut tasks, Event::Interrupt { line: 7 }, 0);
         let notification = || Effect::Notification {
             to: 1,
@@ -1585,8 +1711,22 @@ mod tests {
         assert!(matches!(tasks[1].state, TaskState::Runnable));
 
         let mut tasks = table();
-        step(&mut tasks, Event::Receive { tid: 0 }, 0);
-        step(&mut tasks, Event::Receive { tid: 1 }, 0);
+        step(
+            &mut tasks,
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
+            0,
+        );
+        step(
+            &mut tasks,
+            Event::Receive {
+                tid: 1,
+                until: None,
+            },
+            0,
+        );
         let raised = step(&mut tasks, Event::Interrupt { line: 7 }, 0);
         assert_eq!((raised.run, raised.effect), (Some(1), notification()));
 
@@ -1612,12 +1752,19 @@ mod tests {
         for line in [8, 11, 12, 9] {
             let mut tasks = clients();
             step(&mut tasks, Event::Fault { tid: 0 }, 0);
-            step(&mut tasks, Event::Receive { tid: 2 }, 0);
+            step(
+                &mut tasks,
+                Event::Receive {
+                    tid: 2,
+                    until: None,
+                },
+                0,
+            );
             let raised = step(&mut tasks, Event::Interrupt { line }, 0);
             assert_eq!((raised.run, raised.effect), (Some(1), Effect::Nothing));
             assert!(matches!(tasks[0].state, TaskState::Faulted));
             assert!(matches!(tasks[1].state, TaskState::Runnable));
-            assert!(matches!(tasks[2].state, TaskState::Receiving));
+            assert!(matches!(tasks[2].state, TaskState::Receiving(None)));
             assert!(tasks.iter().all(|task| task.pending == 0));
         }
     }
@@ -1637,10 +1784,17 @@ mod tests {
                 .all(|task| matches!(task.state, TaskState::Runnable))
         );
         // A task that does not run asks for nothing.
-        step(&mut tasks, Event::Receive { tid: 0 }, 0);
+        step(
+            &mut tasks,
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
+            0,
+        );
         let ignored = step(&mut tasks, Event::Enable { tid: 0, line: 9 }, 0);
         assert_eq!(ignored.effect, Effect::Nothing);
-        assert!(matches!(tasks[0].state, TaskState::Receiving));
+        assert!(matches!(tasks[0].state, TaskState::Receiving(None)));
     }
 
     // TESTS: REQ-IRQ-002
@@ -1693,7 +1847,14 @@ mod tests {
     fn a_fault_notifies_the_supervisor_of_the_task() {
         // At once, if the supervisor waits for a message.
         let mut tasks = supervised();
-        step(&mut tasks, Event::Receive { tid: 0 }, 0);
+        step(
+            &mut tasks,
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
+            0,
+        );
         let faulted = step(&mut tasks, Event::Fault { tid: 1 }, 0);
         let notification = Effect::Notification { to: 0, bits: 0b100 };
         assert_eq!((faulted.run, faulted.effect), (Some(0), notification));
@@ -1770,7 +1931,14 @@ mod tests {
         }
         // A fault in the name of a task that does not run is none.
         let mut tasks = supervised();
-        step(&mut tasks, Event::Receive { tid: 0 }, 0);
+        step(
+            &mut tasks,
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
+            0,
+        );
         let ignored = step(&mut tasks, Event::Fault { tid: 0 }, 0);
         assert_eq!(ignored.effect, Effect::Nothing);
     }
@@ -1803,7 +1971,7 @@ mod tests {
         for state in [
             TaskState::Runnable,
             TaskState::Sleeping(9),
-            TaskState::Receiving,
+            TaskState::Receiving(None),
             TaskState::Sending(0),
             TaskState::Awaiting(0),
         ] {
@@ -1852,10 +2020,16 @@ mod tests {
     fn faults_and_restarts_leave_a_consistent_state() {
         let mut tasks = supervised();
         let events = [
-            Event::Receive { tid: 0 },
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
             Event::Fault { tid: 1 },
             Event::Restart { tid: 0, task: 1 },
-            Event::Receive { tid: 0 },
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
             Event::Restart { tid: 2, task: 1 },
             Event::Send { tid: 1, to: 2 },
             Event::Restart { tid: 0, task: 1 },
@@ -1874,11 +2048,20 @@ mod tests {
         let mut tasks = clients();
         let events = [
             Event::Interrupt { line: 7 },
-            Event::Receive { tid: 1 },
-            Event::Receive { tid: 1 },
+            Event::Receive {
+                tid: 1,
+                until: None,
+            },
+            Event::Receive {
+                tid: 1,
+                until: None,
+            },
             Event::Interrupt { line: 7 },
             Event::Enable { tid: 1, line: 7 },
-            Event::Receive { tid: 0 },
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
             Event::Interrupt { line: 9 },
             Event::Enable { tid: 0, line: 7 },
             Event::Interrupt { line: 9 },
@@ -1900,14 +2083,23 @@ mod tests {
                 to: 1,
                 bits: 0b01,
             },
-            Event::Receive { tid: 1 },
-            Event::Receive { tid: 1 },
+            Event::Receive {
+                tid: 1,
+                until: None,
+            },
+            Event::Receive {
+                tid: 1,
+                until: None,
+            },
             Event::Notify {
                 tid: 0,
                 to: 1,
                 bits: 0b10,
             },
-            Event::Receive { tid: 0 },
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
             Event::Notify {
                 tid: 1,
                 to: 0,
@@ -1935,7 +2127,7 @@ mod tests {
         let waits = |state| consistent(&[server, task(1, state)], Some(0), 0);
         assert!(waits(TaskState::Sending(0)));
         assert!(waits(TaskState::Awaiting(0)));
-        assert!(waits(TaskState::Receiving));
+        assert!(waits(TaskState::Receiving(None)));
         assert!(!waits(TaskState::Sending(1)));
         assert!(!waits(TaskState::Awaiting(2)));
         // The channel leads from the task that waits, not to it.
@@ -1953,11 +2145,17 @@ mod tests {
     fn messages_leave_a_consistent_state() {
         let mut tasks = clients();
         let events = [
-            Event::Receive { tid: 0 },
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
             Event::Send { tid: 2, to: 0 },
             Event::Send { tid: 1, to: 0 },
             Event::Reply { tid: 0, to: 2 },
-            Event::Receive { tid: 0 },
+            Event::Receive {
+                tid: 0,
+                until: None,
+            },
             Event::Send { tid: 2, to: 1 },
             Event::Fault { tid: 0 },
         ];
@@ -1965,5 +2163,126 @@ mod tests {
             let decision = step(&mut tasks, event, now);
             assert!(consistent(&tasks, decision.run, now));
         }
+    }
+
+    /// Task 0 asks at time `now` for a message until the time `until`.
+    fn receive_until(tasks: &mut [Task], until: u64, now: u64) -> Decision {
+        let event = Event::Receive {
+            tid: 0,
+            until: Some(until),
+        };
+        step(tasks, event, now)
+    }
+
+    // TESTS: REQ-IPC-006
+    #[test]
+    fn a_task_that_waits_for_a_message_until_a_time_runs_again_at_that_time() {
+        let mut tasks = [task(0, TaskState::Runnable)];
+        let waits = receive_until(&mut tasks, 50, 10);
+        assert!(matches!(tasks[0].state, TaskState::Receiving(Some(50))));
+        assert_eq!((waits.run, waits.wake_at), (None, Some(50)));
+        assert!(consistent(&tasks, None, 10));
+
+        // Not before its time, whatever enters the kernel.
+        let early = step(&mut tasks, Event::Timer, 49);
+        assert!(matches!(tasks[0].state, TaskState::Receiving(Some(50))));
+        assert_eq!((early.run, early.wake_at), (None, Some(50)));
+
+        let ends = step(&mut tasks, Event::Timer, 50);
+        assert!(matches!(tasks[0].state, TaskState::Runnable));
+        assert_eq!(
+            (ends.run, ends.wake_at, ends.effect),
+            (Some(0), None, Effect::Nothing)
+        );
+    }
+
+    // TESTS: REQ-IPC-006
+    #[test]
+    fn a_wait_until_a_time_that_has_come_does_not_wait() {
+        for until in [0, 9, 10] {
+            let mut tasks = [task(0, TaskState::Runnable)];
+            let returns = receive_until(&mut tasks, until, 10);
+            assert!(matches!(tasks[0].state, TaskState::Runnable));
+            assert_eq!((returns.run, returns.effect), (Some(0), Effect::Nothing));
+            assert!(consistent(&tasks, Some(0), 10));
+        }
+    }
+
+    // TESTS: REQ-IPC-006
+    #[test]
+    fn a_message_ends_a_wait_before_its_time() {
+        let mut tasks = clients();
+        receive_until(&mut tasks, 50, 10);
+        let sent = step(&mut tasks, Event::Send { tid: 1, to: 0 }, 20);
+        assert!(matches!(tasks[0].state, TaskState::Runnable));
+        assert!(matches!(tasks[1].state, TaskState::Awaiting(0)));
+        assert_eq!(
+            (sent.run, sent.wake_at, sent.effect),
+            (Some(0), None, Effect::Message { from: 1, to: 0 })
+        );
+        // The time then means nothing any more.
+        let later = step(&mut tasks, Event::Timer, 50);
+        assert_eq!((later.run, later.effect), (Some(0), Effect::Nothing));
+    }
+
+    // TESTS: REQ-IPC-006
+    #[test]
+    fn a_message_that_waits_is_taken_whatever_the_time_limit() {
+        let mut tasks = clients();
+        step(&mut tasks, Event::Send { tid: 2, to: 0 }, 10);
+        // Even with a time that has passed.
+        let taken = receive_until(&mut tasks, 5, 10);
+        assert!(matches!(tasks[0].state, TaskState::Runnable));
+        assert!(matches!(tasks[2].state, TaskState::Awaiting(0)));
+        assert_eq!(taken.effect, Effect::Message { from: 2, to: 0 });
+    }
+
+    // TESTS: REQ-IPC-006
+    // TESTS: REQ-NTF-001
+    // TESTS: REQ-NTF-002
+    #[test]
+    fn notifications_end_a_wait_before_its_time_and_are_taken_first() {
+        let mut tasks = clients();
+        receive_until(&mut tasks, 50, 10);
+        let notified = notify(&mut tasks, 1, 0, 0b1000);
+        assert!(matches!(tasks[0].state, TaskState::Runnable));
+        assert_eq!(
+            (notified.run, notified.wake_at, notified.effect),
+            (
+                Some(0),
+                None,
+                Effect::Notification {
+                    to: 0,
+                    bits: 0b1000
+                }
+            )
+        );
+
+        // One that is kept is handed over at once.
+        let mut tasks = clients();
+        tasks[0].pending = 0b1000;
+        let taken = receive_until(&mut tasks, 50, 10);
+        assert!(matches!(tasks[0].state, TaskState::Runnable));
+        assert_eq!(tasks[0].pending, 0);
+        assert_eq!(
+            taken.effect,
+            Effect::Notification {
+                to: 0,
+                bits: 0b1000
+            }
+        );
+    }
+
+    // TESTS: REQ-IPC-006
+    // TESTS: REQ-KRN-003
+    // TESTS: REQ-NTF-003
+    #[test]
+    fn a_wait_whose_time_had_passed_or_with_a_notification_is_not_consistent() {
+        let waiting = |until| task(0, TaskState::Receiving(Some(until)));
+        assert!(consistent(&[waiting(6)], None, 6));
+        assert!(!consistent(&[waiting(5)], None, 6));
+        let mut kept = waiting(9);
+        kept.pending = 1;
+        assert!(!consistent(&[kept], None, 6));
     }
 }

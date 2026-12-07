@@ -26,7 +26,7 @@ pub const MAX_TASKS: usize = 3;
 const PRIORITIES: [u8; 2] = [0, u8::MAX];
 const TIMES: [u64; 2] = [0, u64::MAX];
 const TIDS: [usize; 5] = [0, 1, 2, MAX_TASKS, usize::MAX];
-const NUMBERS: [u32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, u32::MAX];
+const NUMBERS: [u32; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 8, u32::MAX];
 
 /// The tasks that a task is made to wait for, and that a message or an
 /// answer is addressed to: two that can exist, and one that cannot.
@@ -140,9 +140,10 @@ const TABLES: Tables = Tables {
 };
 
 /// The states a task can be given: runnable, faulted, waiting for a
-/// message, sleeping until each of [`TIMES`], and waiting for each of
-/// [`PARTNERS`] to take its message or to answer it.
-const STATES: usize = 3 + TIMES.len() + 2 * PARTNERS.len();
+/// message, sleeping until each of [`TIMES`], waiting for a message until
+/// each of them, and waiting for each of [`PARTNERS`] to take its message
+/// or to answer it.
+const STATES: usize = 3 + 2 * TIMES.len() + 2 * PARTNERS.len();
 
 /// The number of different tasks that are enumerated.
 const VARIANTS: usize = PRIORITIES.len() * PENDING.len() * STATES;
@@ -160,10 +161,11 @@ fn task(variant: usize) -> Task {
     let state = match rest / PENDING.len() {
         0 => TaskState::Runnable,
         1 => TaskState::Faulted,
-        2 => TaskState::Receiving,
+        2 => TaskState::Receiving(None),
         sleeping @ 3..=4 => TaskState::Sleeping(TIMES[sleeping - 3]),
-        sending @ 5..=7 => TaskState::Sending(PARTNERS[sending - 5]),
-        waiting => TaskState::Awaiting(PARTNERS[(waiting - 8) % PARTNERS.len()]),
+        receiving @ 5..=6 => TaskState::Receiving(Some(TIMES[receiving - 5])),
+        sending @ 7..=9 => TaskState::Sending(PARTNERS[sending - 7]),
+        waiting => TaskState::Awaiting(PARTNERS[(waiting - 10) % PARTNERS.len()]),
     };
     Task {
         priority,
@@ -190,9 +192,11 @@ fn for_each_event(
         for task in PARTNERS {
             visit(&|| Event::Restart { tid, task })?;
         }
-        visit(&|| Event::Receive { tid })?;
-        for wake_at in TIMES {
-            visit(&|| Event::Sleep { tid, wake_at })?;
+        visit(&|| Event::Receive { tid, until: None })?;
+        for time in TIMES {
+            visit(&|| Event::Sleep { tid, wake_at: time })?;
+            let until = Some(time);
+            visit(&|| Event::Receive { tid, until })?;
         }
         for to in PARTNERS {
             visit(&|| Event::Send { tid, to })?;
@@ -291,18 +295,19 @@ mod tests {
     // TESTS: REQ-BUD-002
     // TESTS: REQ-BUD-003
     // TESTS: REQ-BUD-004
+    // TESTS: REQ-IPC-006
     #[test]
     fn core_agrees_with_model_on_every_enumerated_case() {
         assert_eq!(check(), Ok(CASES));
     }
 
-    /// What `check` returns, worked out by hand: 405 system calls, 44 states
+    /// What `check` returns, worked out by hand: 450 system calls, 52 states
     /// and 256 times 6 contents of what is kept of one, and for each of
-    /// 1 + 44 + 1936 + 1608 tables, 2 ways to deal with faults, to let the
+    /// 1 + 52 + 2704 + 2653 tables, 2 ways to deal with faults, to let the
     /// machine sleep and to limit the time of the tasks, 2 pairs of times
-    /// and 129 events. The `selftest` scenario prints the same number on
+    /// and 139 events. The `selftest` scenario prints the same number on
     /// every target.
-    const CASES: u32 = 405 + 44 + 256 * 6 + 3589 * 2 * 2 * 129;
+    const CASES: u32 = 450 + 52 + 256 * 6 + 5410 * 2 * 2 * 139;
 
     #[test]
     fn every_kind_of_task_is_enumerated() {
@@ -312,9 +317,13 @@ mod tests {
         let each = PRIORITIES.len() * PENDING.len();
         assert_eq!(count(|s| matches!(s, TaskState::Runnable)), each);
         assert_eq!(count(|s| matches!(s, TaskState::Faulted)), each);
-        assert_eq!(count(|s| matches!(s, TaskState::Receiving)), each);
+        assert_eq!(count(|s| matches!(s, TaskState::Receiving(None))), each);
         let (times, partners) = (TIMES.len(), PARTNERS.len());
         assert_eq!(count(|s| matches!(s, TaskState::Sleeping(_))), each * times);
+        assert_eq!(
+            count(|s| matches!(s, TaskState::Receiving(Some(_)))),
+            each * times
+        );
         assert_eq!(
             count(|s| matches!(s, TaskState::Sending(_))),
             each * partners

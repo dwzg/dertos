@@ -26,12 +26,12 @@ def BoundUpTo (tasks : List Task) (deepest least : Nat) : Prop :=
   ∀ k, k ≤ least ↔ k ≤ deepest ∧ Tolerated tasks k
 
 theorem Tolerated.append {l : List Task} {t : Task} {k : Nat} :
-    Tolerated (l ++ [t]) k ↔ Tolerated l k ∧ (t.state = .Receiving → k ≤ t.depth.val) := by
+    Tolerated (l ++ [t]) k ↔ Tolerated l k ∧ (Listens t → k ≤ t.depth.val) := by
   simp [Tolerated, List.mem_append, or_imp, forall_and]
 
 /-- A task that does not wait for a message does not change the answer. -/
 theorem BoundUpTo.skip {l : List Task} {t : Task} {d least : Nat}
-    (h : BoundUpTo l d least) (ht : t.state ≠ .Receiving) : BoundUpTo (l ++ [t]) d least := by
+    (h : BoundUpTo l d least) (ht : ¬ Listens t) : BoundUpTo (l ++ [t]) d least := by
   intro k
   rw [Tolerated.append, h k]
   simp [ht]
@@ -39,7 +39,7 @@ theorem BoundUpTo.skip {l : List Task} {t : Task} {d least : Nat}
 /-- A task that waits for a message and allows less than the answer so far
 replaces it. -/
 theorem BoundUpTo.lower {l : List Task} {t : Task} {d least : Nat}
-    (h : BoundUpTo l d least) (ht : t.state = .Receiving) (hlt : t.depth.val < least) :
+    (h : BoundUpTo l d least) (ht : Listens t) (hlt : t.depth.val < least) :
     BoundUpTo (l ++ [t]) d t.depth.val := by
   intro k
   rw [Tolerated.append]
@@ -91,15 +91,15 @@ theorem bound_loop_spec (tasks : Slice Task) (deepest least i : Usize)
       rw [hi2, List.take_succ_eq_append_getElem hlt, ← ht]
       exact h'
     cases hs : t.state <;> simp only []
-    case Receiving =>
+    case Receiving limit =>
       split
       · step as ⟨i2, hi2⟩
-        exact next hi2 (BoundUpTo.lower h hs (by scalar_tac))
+        exact next hi2 (BoundUpTo.lower h ⟨limit, hs⟩ (by scalar_tac))
       · step as ⟨i2, hi2⟩
         exact next hi2 (BoundUpTo.keep h (by scalar_tac))
     all_goals
       step as ⟨i2, hi2⟩
-      exact next hi2 (BoundUpTo.skip h (by simp [hs]))
+      exact next hi2 (BoundUpTo.skip h (by simp [Listens, hs]))
 
 @[step]
 theorem bound_spec (tasks : Slice Task) (deepest : Usize) :
@@ -228,14 +228,14 @@ theorem DeepestUpTo.deepest {tasks : List Task} {sleeps : List SleepState} {spar
 @[step]
 theorem receiving_spec (tasks : Slice Task) (tid : Usize) :
     idle.receiving tasks tid ⦃ b =>
-      b = true ↔ ∃ t, tasks.val[tid.val]? = some t ∧ t.state = .Receiving ⦄ := by
+      b = true ↔ ∃ t, tasks.val[tid.val]? = some t ∧ Listens t ⦄ := by
   unfold idle.receiving
   simp only []
   split
   · have hlt : tid.val < tasks.val.length := by scalar_tac
     step as ⟨t, ht⟩
     have hget : tasks.val[tid.val]? = some t := by rw [List.getElem?_eq_getElem hlt, ht]
-    cases hs : t.state <;> simp [hget, hs]
+    cases hs : t.state <;> simp [hget, hs, Listens]
   · have : tasks.val[tid.val]? = none := by simp; scalar_tac
     simp [this]
 
@@ -243,7 +243,7 @@ theorem receiving_spec (tasks : Slice Task) (tid : Usize) :
 theorem expected_take_succ {tasks : List Task} {l : List Interrupt} {i : Nat}
     (hlt : i < l.length) :
     Expected tasks (l.take (i + 1)) ↔
-      Expected tasks (l.take i) ∨ ∃ t, tasks[l[i].owner.val]? = some t ∧ t.state = .Receiving := by
+      Expected tasks (l.take i) ∨ ∃ t, tasks[l[i].owner.val]? = some t ∧ Listens t := by
   simp only [Expected, List.take_succ_eq_append_getElem hlt, List.mem_append,
     List.mem_singleton]
   constructor

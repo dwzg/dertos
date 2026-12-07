@@ -25,7 +25,7 @@ def wakeOf (sleeps : List SleepState) : Nat → Option Nat
 /-- Every task that waits for a message tolerates that the machine sleeps
 `depth` deep. -/
 def Tolerated (tasks : List Task) (depth : Nat) : Prop :=
-  ∀ t ∈ tasks, t.state = .Receiving → depth ≤ t.depth.val
+  ∀ t ∈ tasks, Listens t → depth ≤ t.depth.val
 
 /-- Waking that takes `wake` is over before the time that is left has
 passed. Without a wake-up time, all the time there is is left. -/
@@ -48,7 +48,7 @@ def Deepest (tasks : List Task) (sleeps : List SleepState) (spare : Option Nat)
 /-- A device can make a task runnable: a task that waits for a message has
 an interrupt. -/
 def Expected (tasks : List Task) (interrupts : List Interrupt) : Prop :=
-  ∃ e ∈ interrupts, ∃ t, tasks[e.owner.val]? = some t ∧ t.state = .Receiving
+  ∃ e ∈ interrupts, ∃ t, tasks[e.owner.val]? = some t ∧ Listens t
 
 /-- The timer is set early by the time that waking takes: for the time
 `alarm`, from which waking is over exactly at the wake-up time `due`. Without

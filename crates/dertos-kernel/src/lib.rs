@@ -362,6 +362,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     }
 
     // IMPLEMENTS: REQ-IPC-005
+    // IMPLEMENTS: REQ-IPC-007
     // IMPLEMENTS: REQ-NTF-004
     // IMPLEMENTS: REQ-IRQ-003
     // IMPLEMENTS: REQ-SUP-003
@@ -371,7 +372,9 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     /// into the registers of the task that gets them, which also finds
     /// there that they are notifications. An interrupt is let through
     /// again. A task that is restarted gets the registers that it started
-    /// with. The system stops when the fault of a task means that.
+    /// with. The system stops when the fault of a task means that. Nothing
+    /// else changes a register of a task: one whose wait for a message has
+    /// ended at its time finds them as they were.
     fn perform(&mut self, effect: Effect) {
         let (to, words) = match effect {
             Effect::Nothing => return,
@@ -414,7 +417,8 @@ mod tests {
     use super::*;
     use dertos_core::config::{Budget, OnFault};
     use dertos_core::kernel::{
-        SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_RESTART, SYS_SLEEP_UNTIL,
+        SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_RECEIVE_UNTIL, SYS_REPLY, SYS_RESTART,
+        SYS_SLEEP_UNTIL,
     };
     use std::cell::Cell;
     use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -802,6 +806,67 @@ mod tests {
         assert_eq!(
             (resumes, context),
             (Some(1), client([SYS_SEND, 0, 11, 22, 33, 44]))
+        );
+    }
+
+    /// The words of the call "wait for a message until `until`": the time
+    /// is where "sleep until" has it.
+    const fn receive_until(until: u64) -> [u32; 6] {
+        [
+            SYS_RECEIVE_UNTIL,
+            0,
+            until as u32,
+            (until >> 32) as u32,
+            0,
+            0,
+        ]
+    }
+
+    // TESTS: REQ-IPC-007
+    // TESTS: REQ-IPC-006
+    #[test]
+    fn a_wait_that_ends_at_its_time_leaves_the_registers_as_they_were() {
+        let mut board = TestBoard::default();
+        let mut kernel = messages(&mut board);
+        let waits = server(receive_until(50));
+        assert_eq!(call(&mut kernel, waits).0, Some(1));
+        // Nothing runs until time 50: the client sleeps for longer. Waking
+        // takes 20 ticks.
+        assert_eq!(sleep(&mut kernel, 0x200, 80), None);
+        assert_eq!(kernel.board.alarm, Some(30));
+
+        kernel.board.now = 50;
+        let mut context = at(0);
+        let resumes = kernel.enter(Trap::Timer, &mut context, 0..8);
+        assert_eq!((resumes, context), (Some(0), waits));
+        // Neither a message nor notifications have come.
+        assert!(![OK, NOTIFIED].contains(&context.words[0]));
+    }
+
+    // TESTS: REQ-IPC-007
+    // TESTS: REQ-IPC-006
+    #[test]
+    fn a_message_and_notifications_reach_a_task_that_waits_until_a_time() {
+        // The time is all 64 bits: this one is far off.
+        let waits = server(receive_until(1 << 32));
+        let mut board = TestBoard::default();
+        let mut kernel = messages(&mut board);
+        assert_eq!(call(&mut kernel, waits).0, Some(1));
+        kernel.board.now = 50;
+        let (resumes, context) = call(&mut kernel, client([SYS_SEND, 0, 11, 22, 33, 44]));
+        assert_eq!(
+            (resumes, context),
+            (Some(0), server([OK, 1, 11, 22, 33, 44]))
+        );
+
+        let mut board = TestBoard::default();
+        let mut kernel = messages(&mut board);
+        assert_eq!(call(&mut kernel, waits).0, Some(1));
+        kernel.board.now = 50;
+        let (resumes, context) = call(&mut kernel, client([SYS_NOTIFY, 0, 0b10, 0, 0, 0]));
+        assert_eq!(
+            (resumes, context),
+            (Some(0), server([NOTIFIED, 0, 0b10, 0, 0, 0]))
         );
     }
 
@@ -1453,7 +1518,7 @@ mod tests {
     // TESTS: REQ-NTF-003
     #[test]
     fn a_task_that_waits_for_a_message_although_it_has_a_notification_halts_the_system() {
-        let waits = store(TaskState::Receiving);
+        let waits = store(TaskState::Receiving(None));
         assert!(!notices(true, |kernel| kernel.states[0] = waits));
         for bit in 0..u32::BITS {
             assert!(notices(true, |kernel| {

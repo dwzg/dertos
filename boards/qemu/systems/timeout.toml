@@ -1,0 +1,26 @@
+# The tasks of the `timeout` scenario (tasks/src/bin/timeout-*.rs).
+# `monitor` waits for the sign of life of `sensor`, each time until a time
+# by which it must have come, and also answers `client`.
+
+[[task]]
+name = "monitor"
+priority = 0
+criticality = 0
+stack = 1024
+code = 4096
+
+[[task]]
+name = "sensor"
+priority = 1
+criticality = 0
+stack = 1024
+code = 4096
+notifies = [{ task = "monitor", bits = 0b1 }]
+
+[[task]]
+name = "client"
+priority = 2
+criticality = 0
+stack = 1024
+code = 4096
+sends = ["monitor"]

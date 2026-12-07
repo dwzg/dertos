@@ -9,7 +9,7 @@
 #![forbid(unsafe_code)]
 #![cfg(any(target_arch = "arm", target_arch = "riscv32"))]
 
-use dertos_user::{Message, sleep_until, stop};
+use dertos_user::{Message, Received, receive_until, sleep_until, stop};
 
 /// The tasks of the scenario `ipc`, as its system numbers them.
 pub mod ipc {
@@ -52,6 +52,15 @@ pub mod budget {
     pub const HOG_FAULTED: u32 = 0b1;
 }
 
+/// The tasks of the scenario `timeout`, as its system numbers them, and
+/// the notification that is the sign of life of `sensor`.
+pub mod timeout {
+    include!(concat!(env!("OUT_DIR"), "/timeout.rs"));
+
+    /// `sensor` is alive.
+    pub const BEAT: u32 = 0b1;
+}
+
 /// The tasks of the scenario `notify`, as its system numbers them.
 pub mod notify {
     include!(concat!(env!("OUT_DIR"), "/notify.rs"));
@@ -66,6 +75,12 @@ const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
 /// Sleeps until the kernel's time reaches `ms` milliseconds.
 pub fn sleep_until_ms(ms: u64) {
     sleep_until(ms.saturating_mul(TICKS_PER_MS));
+}
+
+/// Waits for a message or for notifications, but no longer than until the
+/// kernel's time reaches `ms` milliseconds.
+pub fn receive_until_ms(ms: u64) -> Option<Received> {
+    receive_until(ms.saturating_mul(TICKS_PER_MS))
 }
 
 /// Sleeps until the end of each of `rounds` periods of `period_ms`

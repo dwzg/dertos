@@ -136,6 +136,7 @@ const SCENARIOS: &[&str] = &[
     "supervisor",
     "sleep",
     "budget",
+    "timeout",
     "selftest",
 ];
 const EXPECTED_DIR: &str = "boards/qemu/expected";
