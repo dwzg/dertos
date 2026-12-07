@@ -8,9 +8,9 @@ using only open-source tools.
 **Status: Phase 3 (communication between tasks) is complete. Of Phase 4
 (energy) the decision how deep to sleep is built and proven, and of
 Phase 5 (safety mechanisms) time budgets, waiting with a time limit, the
-checksum of every image at start-up, faults injected into running systems
-and a second copy of what the kernel keeps; a real board and measurements
-come later.** DeRTOS boots on three emulated boards and schedules
+checksum of every image at start-up, faults injected into running systems,
+a second copy of what the kernel keeps and a bound on the kernel's stack;
+a real board and measurements come later.** DeRTOS boots on three emulated boards and schedules
 unprivileged tasks by priority and time, without a periodic tick. A system
 is generated from a description of its tasks; the check that the result
 keeps tasks apart is proven and runs again at boot, and memory protection
@@ -38,7 +38,8 @@ task runs, the kernel checks a checksum of its own image and of every
 task's, and does not start a system whose program has changed in flash.
 At every entry the kernel checks that its own state
 is one the proofs say is possible, and halts if a hardware fault has
-changed it. The same scenarios produce the same trace on all three
+changed it. The most stack that the kernel can use is read from every
+image and fits the memory it has. The same scenarios produce the same trace on all three
 architectures. Requirements, code, proofs and tests are tied together by
 checks that fail when one changes without the others, and the checks are
 themselves tested with planted faults.

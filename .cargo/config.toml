@@ -1,2 +1,8 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# What runs on a device has no jump tables: a `match` becomes comparisons.
+# The only jumps to an address that is computed are then returns, so the
+# check of the kernel's stack can follow every call (ADR 0025).
+[target.'cfg(target_os = "none")']
+rustflags = ["-C", "jump-tables=no"]

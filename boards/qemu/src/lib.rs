@@ -18,7 +18,6 @@
 )]
 
 use core::cell::UnsafeCell;
-use core::fmt::Write;
 use core::mem::MaybeUninit;
 use core::panic::PanicInfo;
 use core::slice;
@@ -112,7 +111,7 @@ macro_rules! scenario {
 ///
 /// Before `init` it is uninitialised, so it takes up no space in the image.
 pub struct System<const N: usize> {
-    kernel: UnsafeCell<MaybeUninit<Kernel<'static, Qemu, Context, N>>>,
+    kernel: UnsafeCell<MaybeUninit<Kernel<'static, Qemu, N>>>,
     protection: UnsafeCell<MaybeUninit<[Twice<Protection>; N]>>,
 }
 
@@ -161,7 +160,7 @@ impl<const N: usize> System<N> {
                 None => stop(Halt::BadConfig, None),
             }
         }));
-        kernel.write(Kernel::boot(board, tables, start));
+        kernel.write(Kernel::boot(board, tables));
         // Kernel time begins when the kernel has started, as it does on
         // the Cortex-M machines, whose clock stands still until then.
         #[cfg(target_arch = "riscv32")]
@@ -252,17 +251,19 @@ fn read<T: Mirror>(kept: Twice<T>) -> T {
 /// state, after `entries` kernel entries; anything else is a failure, and
 /// so is an end whose count of entries has been lost.
 fn stop(reason: Halt, entries: Option<u32>) -> ! {
-    let _ = match (reason, entries) {
-        (Halt::KernelFault, _) => writeln!(Console, "kernel fault"),
-        (Halt::BadConfig, _) => writeln!(Console, "bad configuration"),
-        (Halt::BadImage, _) => writeln!(Console, "bad image"),
-        (Halt::NothingToRun, Some(entries)) => {
-            writeln!(Console, "done after {entries} kernel entries")
-        }
-        (Halt::TaskFault, Some(entries)) => {
-            writeln!(Console, "safe state after {entries} kernel entries")
-        }
-        (Halt::StateCorrupt, _) | (_, None) => writeln!(Console, "kernel state corrupt"),
+    let after = |what, entries: u32| {
+        Console
+            .text(what)
+            .number(entries.into())
+            .text(" kernel entries\n")
+    };
+    match (reason, entries) {
+        (Halt::KernelFault, _) => Console.text("kernel fault\n"),
+        (Halt::BadConfig, _) => Console.text("bad configuration\n"),
+        (Halt::BadImage, _) => Console.text("bad image\n"),
+        (Halt::NothingToRun, Some(entries)) => after("done after ", entries),
+        (Halt::TaskFault, Some(entries)) => after("safe state after ", entries),
+        (Halt::StateCorrupt, _) | (_, None) => Console.text("kernel state corrupt\n"),
     };
     exit(matches!(
         (reason, entries),
@@ -271,6 +272,12 @@ fn stop(reason: Halt, entries: Option<u32>) -> ! {
 }
 
 impl Board for Qemu {
+    type Registers = Context;
+
+    fn start(&mut self, regions: &[Region], tid: usize, stack: Region) -> Option<Context> {
+        start(regions, tid, stack)
+    }
+
     /// The kernel asks for the time once per entry, so this also counts the
     /// entries. A tickless kernel is entered only when there is something to
     /// do; a wake-up too many shows up in the count.
@@ -307,18 +314,25 @@ impl Board for Qemu {
         unsafe { (address as *const u8).read_volatile() }
     }
 
-    /// Prints the time in milliseconds and the task that now runs. Console
-    /// output cannot fail.
+    /// Prints the time in milliseconds and the task that now runs.
     fn switched(&mut self, now: u64, run: Option<usize>) {
         if let Some(tid) = run {
-            let _ = writeln!(Console, "{} {tid}", now / TICKS_PER_MS);
+            Console
+                .number(now / TICKS_PER_MS)
+                .text(" ")
+                .number(tid as u64)
+                .text("\n");
         }
     }
 
     /// Prints the time in milliseconds, `-` for no task, and how deep the
     /// machine may sleep. The emulator only ever waits.
     fn idle(&mut self, depth: usize) {
-        let _ = writeln!(Console, "{} - {depth}", read(self.time) / TICKS_PER_MS);
+        Console
+            .number(read(self.time) / TICKS_PER_MS)
+            .text(" - ")
+            .number(depth as u64)
+            .text("\n");
     }
 
     fn halt(&mut self, reason: Halt) -> ! {

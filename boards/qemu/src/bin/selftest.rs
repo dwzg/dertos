@@ -12,8 +12,6 @@
     reason = "The entry points that the reset code and the trap handler call"
 )]
 
-use core::fmt::Write;
-
 // Linked for the reset code and the panic handler.
 use dertos_board_qemu as _;
 use dertos_semihosting::{Console, exit};
@@ -24,10 +22,11 @@ extern "C" fn dertos_init() {
     let kernel = dertos_model::exhaustive::check();
     let configurations = dertos_model::config::check().map(|(cases, _)| cases);
     let result = kernel.and_then(|cases| Ok(cases.saturating_add(configurations?)));
-    // Console output cannot fail.
-    let _ = match result {
-        Ok(cases) => writeln!(Console, "{cases} cases agree with the model"),
-        Err(function) => writeln!(Console, "{function} disagrees with the model"),
+    match result {
+        Ok(cases) => Console
+            .number(cases.into())
+            .text(" cases agree with the model\n"),
+        Err(function) => Console.text(function).text(" disagrees with the model\n"),
     };
     exit(result.is_ok())
 }

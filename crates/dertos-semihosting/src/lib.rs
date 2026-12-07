@@ -11,7 +11,6 @@
 )]
 
 use core::arch::asm;
-use core::fmt;
 
 const SYS_WRITEC: u32 = 0x03;
 const SYS_EXIT: u32 = 0x18;
@@ -52,15 +51,51 @@ fn call(operation: u32, parameter: u32) {
     }
 }
 
-/// Writes text to the host's console.
+/// Writes to the host's console: text, and numbers in decimal. One call
+/// after the other makes a line: `Console.number(3).text(" tasks\n")`.
+///
+/// It does without the formatting of the standard library, which calls
+/// through tables of functions: every call here is one that the bound on
+/// the kernel's stack can follow (ADR 0025).
+#[derive(Clone, Copy)]
 pub struct Console;
 
-impl fmt::Write for Console {
-    fn write_str(&mut self, text: &str) -> fmt::Result {
+impl Console {
+    /// Writes `text`.
+    #[expect(
+        clippy::return_self_not_must_use,
+        reason = "the last call ends the line"
+    )]
+    pub fn text(self, text: &str) -> Self {
         for byte in text.bytes() {
             call(SYS_WRITEC, (&raw const byte) as u32);
         }
-        Ok(())
+        self
+    }
+
+    /// Writes `number` in decimal.
+    #[expect(
+        clippy::return_self_not_must_use,
+        reason = "the last call ends the line"
+    )]
+    pub fn number(self, number: u64) -> Self {
+        // Room for the digits of the largest number. They are written from
+        // the last one; where none is written, a zero stays, which is no
+        // digit.
+        let mut digits = [0_u8; 20];
+        let mut rest = number;
+        for digit in digits.iter_mut().rev() {
+            // The remainder is less than ten.
+            *digit = b'0'.wrapping_add((rest % 10) as u8);
+            rest /= 10;
+            if rest == 0 {
+                break;
+            }
+        }
+        for digit in digits.iter().filter(|digit| **digit != 0) {
+            call(SYS_WRITEC, core::ptr::from_ref(digit) as u32);
+        }
+        self
     }
 }
 

@@ -157,14 +157,14 @@ text = """
 Everything that the kernel keeps of a task from one entry to the next (its \
 state, its notifications, what is left of its budget and until when, and \
 its saved registers), the task that runs, the time of the last entry, and \
-where the tables of the system and the function that starts a task are, \
+where the tables of the system are, \
 are kept twice: the second copy has every bit inverted. Both copies are \
 written together. Before a value is used, the kernel compares them, and \
 the system halts if they do not fit each other: the places of the tables, \
 the state and the notifications of every task, its budget, the task that \
 runs and the time at every entry, the registers of a task when the task is \
-resumed or a message is handed over from or to them, the start function \
-when a task is restarted. A board keeps what it keeps between two entries \
+resumed or a message is handed over from or to them. \
+A board keeps what it keeps between two entries \
 in the same way; the emulated boards do so for their clock, their count \
 of entries and what they load into the memory protection unit for each \
 task. A change to one of the two copies is therefore never used, however \

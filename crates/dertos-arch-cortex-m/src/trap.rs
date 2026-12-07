@@ -177,6 +177,9 @@ core::arch::global_asm!(
     .type dertos_reset, %function
     .thumb_func
 dertos_reset:
+    @ No interrupt is taken while the kernel starts: the trap handler would
+    @ find a kernel that is not there yet.
+    cpsid i
     @ Zero .bss.
     ldr r0, =__sbss
     ldr r1, =__ebss
@@ -212,6 +215,7 @@ dertos_reset:
     ldr r0, =0xE000ED04         @ interrupt control and state register
     mov r1, #0x04000000         @ PENDSTSET
     str r1, [r0]
+    cpsie i
 dertos_idle:
     wfi
     b dertos_idle
@@ -238,6 +242,10 @@ dertos_interrupt:
     .type dertos_fault, %function
     .thumb_func
 dertos_fault:
+    @ A fault while the kernel starts, when interrupts are still held back,
+    @ is a failure of the kernel itself.
+    mrs r0, primask
+    cbnz r0, kernel_failure
     @ A fault while the processor saved registers for a system call leaves
     @ the call pending. Forget it: the task that made it is stopped, and the
     @ call must not be taken for one of the task that runs next.

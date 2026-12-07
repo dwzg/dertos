@@ -4,8 +4,11 @@
 //! - A gap or a new axiom in a proof must fail the Lean build.
 //! - A fault in the code that only runs on a board (assembly, timer
 //!   registers) must fail a scenario.
+//! - A kernel that takes much more stack, or whose stack has no bound,
+//!   must fail the check of the stack (`cargo xtask stack`).
 //! - A fault that only a changed bit in memory brings out must fail the
-//!   injection of faults (`cargo xtask inject`).
+//!   injection of faults (`cargo xtask inject`), and so must a stack bound
+//!   that is too small.
 //! - A fault in the Rust code that runs on the development machine must
 //!   fail a test (`cargo-mutants` seeds these).
 //!
@@ -528,16 +531,52 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
 ];
 
 /// Faults that no scenario brings out, because a scenario changes no
-/// memory: each with a board on which `cargo xtask inject` must fail.
-const INJECTED_FAULTS: &[(Fault, &str)] = &[(
-    Fault {
-        about: "The two copies of what the kernel keeps are not compared",
-        file: TWICE,
-        original: "(self.not == self.is.mirror()).then_some(self.is)",
-        seeded: "Some(self.is)",
-    },
-    "mps2-an386",
-)];
+/// memory: each with a board on which `cargo xtask inject` must fail. The
+/// second is a fault of the check of the kernel's stack: its bound is then
+/// less than what a run uses.
+const INJECTED_FAULTS: &[(Fault, &str)] = &[
+    (
+        Fault {
+            about: "The two copies of what the kernel keeps are not compared",
+            file: TWICE,
+            original: "(self.not == self.is.mirror()).then_some(self.is)",
+            seeded: "Some(self.is)",
+        },
+        "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "The stack bound leaves out what `sub` takes from the stack pointer",
+            file: "xtask/src/stack.rs",
+            original: r#""sub" | "subw" | "subs" => lowered(by().and_then(i64::checked_neg)),"#,
+            seeded: r#""sub" | "subw" | "subs" => Ok(0),"#,
+        },
+        "mps2-an386",
+    ),
+];
+
+/// Faults that take the bound from the kernel's stack: each with a board,
+/// and `cargo xtask stack` must fail.
+const STACK_FAULTS: &[(Fault, &str)] = &[
+    (
+        Fault {
+            about: "A function of the kernel takes 4 KiB more stack",
+            file: "crates/dertos-semihosting/src/lib.rs",
+            original: "let mut digits = [0_u8; 20];",
+            seeded: "let mut digits = [0_u8; 4096];",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "The compiler may jump through tables",
+            file: ".cargo/config.toml",
+            original: r#"rustflags = ["-C", "jump-tables=no"]"#,
+            seeded: "rustflags = []",
+        },
+        "riscv32-virt",
+    ),
+];
 
 /// What `cargo-mutants` does not seed, as patterns for the names it gives
 /// its faults.
@@ -624,6 +663,7 @@ fn seeded_shell_faults() -> Result {
         }
     }
     caught_all(&workspace, SHELL_FAULTS, "qemu", "the scenarios")?;
+    caught_all(&workspace, STACK_FAULTS, "stack", "the stack bound")?;
     caught_all(&workspace, INJECTED_FAULTS, "inject", "the injected faults")
 }
 
@@ -681,8 +721,15 @@ fn seeded_rust_faults() -> Result {
 
 /// Seeds `fault` below `dir` and returns the original content of its file.
 fn seed(dir: &Path, fault: &Fault) -> Result<String> {
-    let path = dir.join(fault.file);
-    let content = fs::read_to_string(&path)?;
+    let (content, seeded) = seeded(dir, fault)?;
+    fs::write(dir.join(fault.file), seeded)?;
+    Ok(content)
+}
+
+/// The content of the file of `fault` below `dir`, as it is and with the
+/// fault.
+fn seeded(dir: &Path, fault: &Fault) -> Result<(String, String)> {
+    let content = fs::read_to_string(dir.join(fault.file))?;
     let seeded = match fault.original {
         "" => format!("{content}{}", fault.seeded),
         original if content.matches(original).count() == 1 => {
@@ -695,8 +742,30 @@ fn seed(dir: &Path, fault: &Fault) -> Result<String> {
             );
         }
     };
-    fs::write(path, seeded)?;
-    Ok(content)
+    Ok((content, seeded))
+}
+
+/// Every fault can still be seeded: the text that it replaces is in the
+/// code exactly once. The faults quote the code, so a change to the code
+/// can leave one behind, which `cargo xtask deep` would find only after
+/// many minutes.
+pub fn apply() -> Result {
+    let proofs = root().join("proofs");
+    let in_proofs = PROOF_FAULTS.iter().map(|(fault, _)| (&proofs, fault));
+    let workspace = root();
+    let in_shell = [SHELL_FAULTS, STACK_FAULTS, INJECTED_FAULTS];
+    let in_shell = in_shell.into_iter().flatten();
+    let in_shell = in_shell.map(|(fault, _)| (&workspace, fault));
+    let stale: Vec<_> = in_proofs
+        .chain(in_shell)
+        .filter_map(|(dir, fault)| seeded(dir, fault).err())
+        .map(|error| error.to_string())
+        .collect();
+    if stale.is_empty() {
+        Ok(())
+    } else {
+        Err(stale.join("\n").into())
+    }
 }
 
 /// Makes `to` a copy of `from`, leaving out, and leaving alone, the entries

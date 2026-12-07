@@ -102,12 +102,14 @@ impl fmt::Display for Flip {
 }
 
 /// What a scenario did: what it printed, whether it reported success (or
-/// nothing, because it did not end), and how often the processor waited
-/// while the waits were counted.
+/// nothing, because it did not end), and, while the waits were counted, how
+/// often the processor waited and the most stack that the kernel had used
+/// at one of them.
 struct Run {
     printed: String,
     success: Option<bool>,
     waits: usize,
+    stack: u32,
 }
 
 /// A range of addresses to change bits in.
@@ -142,10 +144,19 @@ fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
     )?;
     let idle = symbol(&symbols, "dertos_idle")?.base;
     let memory = symbol(&symbols, &format!("{scenario}::SYSTEM"))?;
+    // The kernel's stack is watched over twice the bytes that it needs at
+    // most (ADR 0025), from its top downwards.
+    let needed = u32::try_from(crate::stack::needed(board, path_str(kernel)?)?)?;
+    let watched = needed.saturating_mul(2);
+    let top = symbol(&symbols, "__stack_top")?.base;
     let system = System {
         board,
         programs: &programs,
         idle,
+        stack: Span {
+            base: top.saturating_sub(watched),
+            bytes: watched,
+        },
     };
 
     // Without a change, the scenario prints what is expected, although the
@@ -156,6 +167,13 @@ fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
     }
 
     let name = format!("{} {scenario}", board.name);
+    println!(
+        "{name}: the kernel used {} bytes of stack, of {needed} that it needs at most",
+        clean.stack
+    );
+    if clean.stack > needed {
+        return Err(format!("{name}: more stack used than the bound allows").into());
+    }
     let mut dice = Dice::new(&name);
     let mut failures = Vec::new();
     let mut report = |what: &str, spans: &[Span], waits: usize, allowed: Allowed| -> Result {
@@ -293,6 +311,9 @@ struct System<'a> {
     board: &'a Board,
     programs: &'a [PathBuf],
     idle: u32,
+    /// The memory in which the use of the kernel's stack is looked for: it
+    /// ends at the top of the stack.
+    stack: Span,
 }
 
 impl System<'_> {
@@ -320,14 +341,14 @@ impl System<'_> {
 
         let driven = self.drive(&socket, flip, count);
         let success = match &driven {
-            Ok((true, _)) => Some(emulator.wait()?.success()),
-            Ok((false, _)) | Err(_) => {
+            Ok((true, ..)) => Some(emulator.wait()?.success()),
+            Ok((false, ..)) | Err(_) => {
                 emulator.kill()?;
                 emulator.wait()?;
                 None
             }
         };
-        let (_, waits) = driven?;
+        let (_, waits, stack) = driven?;
         // The emulator complains that nothing waits while its clock does
         // not; that is not what the scenario prints.
         let printed = fs::read_to_string(&output)?;
@@ -339,23 +360,28 @@ impl System<'_> {
             printed,
             success,
             waits,
+            stack,
         })
     }
 
     /// Does through the debug port what `run` is asked. Returns whether the
-    /// scenario ended, and how many waits were seen.
-    fn drive(&self, socket: &Path, flip: Option<Flip>, count: bool) -> Result<(bool, usize)> {
+    /// scenario ended, how many waits were seen, and, if they were counted
+    /// all the way, the most stack that the kernel had used at one of them.
+    fn drive(&self, socket: &Path, flip: Option<Flip>, count: bool) -> Result<(bool, usize, u32)> {
         let mut port = Port::open(socket)?;
         let stops_at = flip.map_or(0, |flip| flip.wait);
-        let mut waits = 0;
+        let (mut waits, mut stack) = (0, 0);
         if count || stops_at > 0 {
             // The machine stops whenever the processor is about to wait.
             port.ask(&format!("Z1,{:x},2", self.idle))?;
             while count || waits < stops_at {
                 match port.resume()? {
                     Stop::Breakpoint => waits = waits.saturating_add(1),
-                    Stop::Ended => return Ok((true, waits)),
-                    Stop::Never => return Ok((false, waits)),
+                    Stop::Ended => return Ok((true, waits, stack)),
+                    Stop::Never => return Ok((false, waits, stack)),
+                }
+                if count {
+                    stack = stack.max(self.used(&mut port)?);
                 }
             }
             port.ask(&format!("z1,{:x},2", self.idle))?;
@@ -370,7 +396,29 @@ impl System<'_> {
                 return Err(format!("cannot write the byte at {address:#x}: {answer}").into());
             }
         }
-        Ok((port.resume()? == Stop::Ended, waits))
+        Ok((port.resume()? == Stop::Ended, waits, stack))
+    }
+
+    /// How many bytes of the kernel's stack have been written to, as far as
+    /// it is watched: from the lowest byte that is not zero, which is what
+    /// the memory of the emulator holds before, to the top.
+    fn used(&self, port: &mut Port) -> Result<u32> {
+        // As many bytes as an answer of the debug port holds.
+        const AT_ONCE: u32 = 1024;
+        let Span { base, bytes } = self.stack;
+        for offset in (0..bytes).step_by(AT_ONCE as usize) {
+            let length = AT_ONCE.min(bytes.saturating_sub(offset));
+            let address = base.saturating_add(offset);
+            let held = port.ask(&format!("m{address:x},{length:x}"))?;
+            if held.len() != length.saturating_mul(2) as usize {
+                return Err(format!("cannot read the stack at {address:#x}: {held}").into());
+            }
+            if let Some(first) = held.as_bytes().chunks(2).position(|byte| byte != b"00") {
+                let below = offset.saturating_add(u32::try_from(first)?);
+                return Ok(bytes.saturating_sub(below));
+            }
+        }
+        Ok(0)
     }
 }
 

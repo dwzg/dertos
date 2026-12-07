@@ -12,6 +12,7 @@ mod assurance;
 mod deep;
 mod documents;
 mod inject;
+mod stack;
 mod tasks;
 mod trace;
 
@@ -53,6 +54,11 @@ const CHECKS: &[Check] = &[
         assurance::size,
     ),
     (
+        "stack",
+        "check that the kernel's stack has a bound that fits",
+        || stack::check(None),
+    ),
+    (
         "reproducible",
         "check that two builds give identical images",
         assurance::reproducible,
@@ -83,6 +89,11 @@ const CHECKS: &[Check] = &[
     ("lean", "check all Lean proofs and audit their axioms", lean),
     ("qemu", "run every scenario on every board", qemu_all),
     ("trace", "check requirements traceability", trace::check),
+    (
+        "seeds",
+        "check that every seeded fault of `deep` still applies to the code",
+        deep::apply,
+    ),
     (
         "documents",
         "check that every document has a TL;DR and an ELI5",
@@ -186,6 +197,7 @@ fn main() {
         ("extract", _) => extract(&root().join(EXTRACTED_DIR)),
         ("qemu", Some(board)) if board != "--all" => qemu(&board),
         ("inject", board) => inject::check(board.as_deref()),
+        ("stack", Some(board)) => stack::check(Some(&board)),
         ("trace", Some(accept)) if accept == "accept" => trace::accept(),
         (name, _) => match CHECKS.iter().find(|(check, ..)| *check == name) {
             Some((_, _, run)) => run(),

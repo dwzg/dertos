@@ -53,6 +53,12 @@ These are the house rules for writing DeRTOS: keep everything small, tidy and un
 - Code that only runs on a processor (register access) lives in a file of
   its own, apart from the arithmetic it uses, so that the arithmetic can be
   tested on the development machine.
+- Every call in a kernel image goes to a function that is known when the
+  image is built, and none comes back to where it began: no function
+  pointer, no `dyn`, no `core::fmt`, no recursion, in the kernel, its
+  architecture and its board. Otherwise the kernel's stack has no bound;
+  `cargo xtask stack` reads the bound from the image and refuses an image
+  without one (ADR 0025). Tasks are free of this rule.
 
 ## Documents
 

@@ -123,18 +123,15 @@ pub enum Halt {
     TaskFault,
 }
 
-/// Prepares a task for a run from its start: given the regions of the
-/// system, the task's index and its stack region, returns the registers to
-/// start the task with, or `None` if the region cannot hold a stack. The
-/// kernel calls it only for a configuration that is valid, in which the
-/// region is private, writable memory of that task, and only while the
-/// task does not run: before its first run, and when it is restarted.
-pub type Start<C> = fn(&[Region], usize, Region) -> Option<C>;
-
 /// The registers with which task `tid` starts.
-fn started<C>(config: &[TaskConfig], regions: &[Region], start: Start<C>, tid: usize) -> Option<C> {
+fn started<B: Board>(
+    board: &mut B,
+    config: &[TaskConfig],
+    regions: &[Region],
+    tid: usize,
+) -> Option<B::Registers> {
     let stack = regions.get(config.get(tid)?.stack)?;
-    start(regions, tid, *stack)
+    board.start(regions, tid, *stack)
 }
 
 /// Whether the code region `code` holds an image and its trailer: the last
@@ -164,6 +161,19 @@ const IDLE: usize = usize::MAX;
 /// A board does the same with what it keeps: the kernel cannot do it for
 /// the board (REQ-KRN-004).
 pub trait Board {
+    /// The registers of a task, as the architecture of the board saves
+    /// them.
+    type Registers: Registers;
+
+    /// Prepares a task for a run from its start: given the regions of the
+    /// system, the task's index and its stack region, returns the registers
+    /// to start the task with, or `None` if the region cannot hold a stack.
+    /// The kernel calls it only for a configuration that is valid, in which
+    /// the region is private, writable memory of that task, and only while
+    /// the task does not run: before its first run, and when it is
+    /// restarted.
+    fn start(&mut self, regions: &[Region], tid: usize, stack: Region) -> Option<Self::Registers>;
+
     /// Returns the current kernel time in clock ticks. Never goes backwards.
     fn now(&mut self) -> u64;
 
@@ -300,32 +310,22 @@ impl<const N: usize> Mirror for Tables<'_, N> {
     }
 }
 
-/// The address of the function, inverted.
-impl<C: Copy> Mirror for Start<C> {
-    type Image = usize;
-
-    fn mirror(self) -> usize {
-        !(self as usize)
-    }
-}
-
 /// The kernel: the configuration, the state of each task, the saved
-/// registers of each task (a `C`, which the architecture defines), and the
-/// board it runs on. Everything but the board is kept twice; a board sees
-/// to what it keeps itself.
-pub struct Kernel<'a, B: Board, C: Registers, const N: usize> {
+/// registers of each task (which the architecture of the board defines),
+/// and the board it runs on. Everything but the board is kept twice; a
+/// board sees to what it keeps itself.
+pub struct Kernel<'a, B: Board, const N: usize> {
     board: B,
     tables: Twice<Tables<'a, N>>,
-    start: Twice<Start<C>>,
     tasks: [Twice<Kept>; N],
-    contexts: [Twice<C>; N],
+    contexts: [Twice<B::Registers>; N],
     /// The task that runs, or [`IDLE`].
     current: Twice<usize>,
     /// When the kernel was last entered.
     last: Twice<u64>,
 }
 
-impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
+impl<'a, B: Board, const N: usize> Kernel<'a, B, N> {
     /// Creates the kernel of the system that `tables` describe, or halts
     /// if the validator does not accept them, or if a region that can be
     /// executed does not hold an intact image: the code of the kernel and
@@ -334,7 +334,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     // IMPLEMENTS: REQ-CFG-004
     // IMPLEMENTS: REQ-IMG-004
     // IMPLEMENTS: REQ-IRQ-003
-    pub fn boot(mut board: B, tables: Tables<'a, N>, start: Start<C>) -> Self {
+    pub fn boot(mut board: B, tables: Tables<'a, N>) -> Self {
         let Tables { tasks, regions, .. } = tables;
         if !validate(tasks, regions, tables.channels) {
             board.halt(Halt::BadConfig);
@@ -343,7 +343,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
         if !regions.iter().filter(code).all(|code| intact(&board, code)) {
             board.halt(Halt::BadImage);
         }
-        let contexts = core::array::from_fn(|tid| match started(tasks, regions, start, tid) {
+        let contexts = core::array::from_fn(|tid| match started(&mut board, tasks, regions, tid) {
             Some(context) => Twice::new(context),
             None => board.halt(Halt::BadConfig),
         });
@@ -358,7 +358,6 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
         Self {
             board,
             tables: Twice::new(tables),
-            start: Twice::new(start),
             tasks: [Twice::new(due); N],
             contexts,
             current: Twice::new(IDLE),
@@ -416,13 +415,13 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
 
     /// The registers of task `tid` as they were last saved, or `None` if
     /// there is no such task. Halts if they have changed since.
-    fn saved(&mut self, tid: usize) -> Option<C> {
+    fn saved(&mut self, tid: usize) -> Option<B::Registers> {
         let saved = *self.contexts.get(tid)?;
         Some(self.read(saved))
     }
 
     /// Keeps `context` as the registers of task `tid`.
-    fn save(&mut self, tid: usize, context: C) {
+    fn save(&mut self, tid: usize, context: B::Registers) {
         if let Some(saved) = self.contexts.get_mut(tid) {
             saved.set(context);
         }
@@ -449,7 +448,12 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     // IMPLEMENTS: REQ-SUP-003
     // IMPLEMENTS: REQ-SLP-004
     // IMPLEMENTS: REQ-BUD-005
-    pub fn enter(&mut self, trap: Trap, context: &mut C, stack: Range<u64>) -> Option<usize> {
+    pub fn enter(
+        &mut self,
+        trap: Trap,
+        context: &mut B::Registers,
+        stack: Range<u64>,
+    ) -> Option<usize> {
         let tables = self.read(self.tables);
         let Tables {
             tasks: config,
@@ -539,8 +543,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
             Effect::Enable { line } => return self.board.enable(line),
             Effect::Halt => self.board.halt(Halt::TaskFault),
             Effect::Restart { task } => {
-                let start = self.read(self.start);
-                match started(tables.tasks, tables.regions, start, task) {
+                match started(&mut self.board, tables.tasks, tables.regions, task) {
                     Some(context) => self.save(task, context),
                     // The task started on this stack before, so the
                     // configuration is not what it was then.
@@ -599,12 +602,25 @@ mod tests {
         idles: Vec<usize>,
         /// What the memory from the address `FLASH` holds. Zero after it.
         flash: Vec<u8>,
+        /// How a task is started, if not at the top of its stack.
+        start: Option<Start>,
     }
+
+    /// How a board of these tests starts a task.
+    type Start = fn(&[Region], usize, Region) -> Option<Context>;
 
     /// Where the memory for code begins in these tests.
     const FLASH: u32 = 0x8000;
 
     impl Board for &mut TestBoard {
+        type Registers = Context;
+
+        fn start(&mut self, regions: &[Region], tid: usize, stack: Region) -> Option<Context> {
+            match self.start {
+                Some(start) => start(regions, tid, stack),
+                None => Some(at(u64::from(stack.base) + u64::from(stack.size))),
+            }
+        }
         fn now(&mut self) -> u64 {
             self.now
         }
@@ -720,13 +736,22 @@ mod tests {
         ]
     }
 
-    type TestKernel<'a> = Kernel<'a, &'a mut TestBoard, Context, 2>;
+    type TestKernel<'a> = Kernel<'a, &'a mut TestBoard, 2>;
 
     /// A kernel for `TASKS`, each starting at the top of its stack.
     fn boot(board: &mut TestBoard) -> TestKernel<'_> {
-        Kernel::boot(board, tables(&TASKS, &REGIONS), |_, _, stack| {
-            Some(at(u64::from(stack.base) + u64::from(stack.size)))
-        })
+        Kernel::boot(board, tables(&TASKS, &REGIONS))
+    }
+
+    /// A kernel on `board` for the system that `tables` describe, whose
+    /// tasks start as `start` says.
+    fn starting<'a>(
+        board: &'a mut TestBoard,
+        tables: Tables<'a, 2>,
+        start: Start,
+    ) -> TestKernel<'a> {
+        board.start = Some(start);
+        Kernel::boot(board, tables)
     }
 
     /// What the kernel keeps of task `tid`.
@@ -906,7 +931,7 @@ mod tests {
             ..tables(&TASKS, &REGIONS)
         };
         let mut kernel: TestKernel =
-            Kernel::boot(board, tables, |_, _, stack| Some(at(u64::from(stack.base))));
+            starting(board, tables, |_, _, stack| Some(at(u64::from(stack.base))));
         enter(&mut kernel, Trap::Timer, at(0));
         kernel
     }
@@ -1270,10 +1295,9 @@ mod tests {
         });
         let tasks = [TASKS[0], TaskConfig { budget, ..TASKS[1] }];
         let mut board = TestBoard::default();
-        let mut kernel: TestKernel =
-            Kernel::boot(&mut board, tables(&tasks, &REGIONS), |_, _, s| {
-                Some(at(u64::from(s.base) + u64::from(s.size)))
-            });
+        let mut kernel: TestKernel = starting(&mut board, tables(&tasks, &REGIONS), |_, _, s| {
+            Some(at(u64::from(s.base) + u64::from(s.size)))
+        });
         assert_eq!(enter(&mut kernel, Trap::Timer, at(0)), Some(0x200));
         // It begins to run at 200: the timer is set for the end of its
         // budget, not for when the other task wakes.
@@ -1451,12 +1475,12 @@ mod tests {
     #[test]
     fn each_task_starts_on_the_stack_of_its_own_region() {
         let mut board = TestBoard::default();
-        let start: Start<Context> = |regions, tid, stack| {
+        let start: Start = |regions, tid, stack| {
             // The region is the one that the configuration names.
             assert_eq!((regions[tid].base, stack.size), (stack.base, 0x100));
             Some(at(u64::from(stack.base)))
         };
-        let mut kernel: TestKernel = Kernel::boot(&mut board, tables(&TASKS, &REGIONS), start);
+        let mut kernel: TestKernel = starting(&mut board, tables(&TASKS, &REGIONS), start);
         assert_eq!(enter(&mut kernel, Trap::Timer, at(0)), Some(0x100));
         assert_eq!(sleep(&mut kernel, 0x100, 50), Some(0x200));
     }
@@ -1468,7 +1492,7 @@ mod tests {
         // The second task's stack reaches into the first one's.
         let regions = [stack(0, 0x100), stack(1, 0x180)];
         let mut board = TestBoard::default();
-        let _: TestKernel = Kernel::boot(&mut board, tables(&TASKS, &regions), |_, _, _| {
+        let _: TestKernel = starting(&mut board, tables(&TASKS, &regions), |_, _, _| {
             unreachable!("no stack is touched before the configuration is known to be valid")
         });
     }
@@ -1484,7 +1508,7 @@ mod tests {
             channels: &channels,
             ..tables(&TASKS, &REGIONS)
         };
-        let _: TestKernel = Kernel::boot(&mut board, tables, |_, _, _| {
+        let _: TestKernel = starting(&mut board, tables, |_, _, _| {
             unreachable!("no stack is touched before the configuration is known to be valid")
         });
     }
@@ -1494,7 +1518,7 @@ mod tests {
     #[should_panic(expected = "halt: BadConfig")]
     fn halts_when_a_task_cannot_start_on_its_stack() {
         let mut board = TestBoard::default();
-        let _: TestKernel = Kernel::boot(&mut board, tables(&TASKS, &REGIONS), |_, tid, _| {
+        let _: TestKernel = starting(&mut board, tables(&TASKS, &REGIONS), |_, tid, _| {
             (tid == 0).then_some(at(0))
         });
     }
@@ -1574,7 +1598,7 @@ mod tests {
     fn boots_when_the_image_of_every_code_region_is_intact() {
         let regions = [stack(0, 0x100), stack(1, 0x200), CODE];
         let mut board = holding(flash(b"an image"));
-        let _: TestKernel = Kernel::boot(&mut board, tables(&TASKS, &regions), |_, _, stack| {
+        let _: TestKernel = starting(&mut board, tables(&TASKS, &regions), |_, _, stack| {
             Some(at(u64::from(stack.base)))
         });
     }
@@ -1587,7 +1611,7 @@ mod tests {
         let mut changed = flash(b"an image");
         changed[3] ^= 0x10;
         let mut board = holding(changed);
-        let _: TestKernel = Kernel::boot(&mut board, tables(&TASKS, &regions), |_, _, _| {
+        let _: TestKernel = starting(&mut board, tables(&TASKS, &regions), |_, _, _| {
             unreachable!("no stack is touched before the images are known to be intact")
         });
     }
@@ -1614,8 +1638,8 @@ mod tests {
     /// task 1 runs. Each starts at the base of its stack.
     fn supervised(board: &mut TestBoard) -> TestKernel<'_> {
         STARTS.set(true);
-        let start: Start<Context> = |_, _, stack| STARTS.get().then_some(at(u64::from(stack.base)));
-        let mut kernel: TestKernel = Kernel::boot(board, tables(&SUPERVISED, &REGIONS), start);
+        let start: Start = |_, _, stack| STARTS.get().then_some(at(u64::from(stack.base)));
+        let mut kernel: TestKernel = starting(board, tables(&SUPERVISED, &REGIONS), start);
         enter(&mut kernel, Trap::Timer, at(0));
         assert_eq!(
             call(&mut kernel, server([SYS_RECEIVE, 0, 0, 0, 0, 0])).0,
@@ -1939,13 +1963,6 @@ mod tests {
             assert!(other.mirror() != whole.mirror());
         }
         assert_eq!(whole.mirror()[0], !tasks.as_ptr().addr());
-    }
-
-    // TESTS: REQ-KRN-004
-    #[test]
-    fn the_mirror_of_the_start_function_is_its_address_inverted() {
-        let start: Start<Context> = |_, _, _| None;
-        assert_eq!(start.mirror(), !(start as usize));
     }
 
     // TESTS: REQ-KRN-004

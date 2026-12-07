@@ -364,6 +364,14 @@ struct TestBoard {
 }
 
 impl Board for &TestBoard {
+    type Registers = Saved;
+
+    fn start(&mut self, _: &[Region], tid: usize, _: Region) -> Option<Saved> {
+        Some(Saved {
+            id: 1000 * (tid + 1),
+            words: [0; 6],
+        })
+    }
     fn now(&mut self) -> u64 {
         self.now.get()
     }
@@ -525,9 +533,7 @@ proptest! {
             interrupts: &interrupts,
             sleeps: &sleeps,
         };
-        let mut kernel = Kernel::boot(&board, system, |_, tid, _| {
-            Some(Saved { id: 1000 * (tid + 1), words: [0; 6] })
-        });
+        let mut kernel = Kernel::boot(&board, system);
         prop_assert_eq!(board.enabled.get(), enabled);
         // A position in the stack of a task, and one in no stack.
         let in_stack = |tid: usize| {

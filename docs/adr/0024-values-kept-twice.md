@@ -58,6 +58,8 @@ changed what the system did and the kernel did not notice.
    the kernel to other tables. Safe Rust cannot invert a reference, so
    the mirror of a value may be of another type (`Mirror::Image`): for
    the tables it is their addresses and lengths as numbers, inverted.
+   (Since ADR 0025 the function that starts a task is a function of the
+   board that the compiler calls directly, and no value to keep.)
 8. **A board keeps what it keeps in the same way.** The kernel owns its
    board and cannot keep it twice for it: a board has registers of
    devices behind it. The emulated boards keep their clock (on Cortex-M
