@@ -26,6 +26,7 @@
 pub mod checksum;
 pub mod config;
 pub mod exhaustive;
+pub mod sha256;
 
 use dertos_core::config::{Budget, Channel, Interrupt, OnFault, Signal, SleepState};
 use dertos_core::kernel::{

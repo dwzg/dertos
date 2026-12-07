@@ -95,6 +95,7 @@ written in the subset Aeneas handles well.
   pointers, no floating point.
 - Functions take slices (`&[T]`, `&mut [T]`) rather than fixed-size arrays or
   const generics where possible: the proof then holds for every length.
+  SHA-256 has arrays, of the lengths that the standard fixes.
 - Loops are `while` loops over an index, with a single exit at the loop
   condition. No `return` or `break` out of a nested loop (Aeneas does not
   support it).
@@ -144,3 +145,10 @@ written in the subset Aeneas handles well.
 - Every file in `proofs/DeRTOS/Proofs/` is imported by `DeRTOS/Audit.lean`.
 - Do not use `name` as an identifier: it is a keyword once Aeneas is imported.
 - `-- PROVES: REQ-...` on the theorem that discharges a requirement.
+- No `bv_decide`: it proves with an axiom of its own, which the audit
+  refuses. Prove a fact about bit vectors bit by bit
+  (`BitVec.eq_of_getLsbD_eq`), or with `decide +kernel` if it has no
+  variables.
+- Do not let `simp` unfold a function that is applied many times over
+  (`f^[48]`): it does not come back. State what is needed of it as a lemma
+  and rewrite with that.

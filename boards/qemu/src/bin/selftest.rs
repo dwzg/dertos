@@ -1,6 +1,7 @@
 //! Scenario: the compiled core against its reference model.
 //!
-//! Runs the enumeration of `dertos_model::exhaustive` on the target and
+//! Runs the enumeration of `dertos_model::exhaustive` on the target, and
+//! the comparisons of the validator and of SHA-256 with their models, and
 //! prints the number of cases, or the function that disagrees. No task is
 //! started. This checks what the compiler made of the proven code, on the
 //! processor it was made for.
@@ -17,11 +18,15 @@ use dertos_board_qemu as _;
 use dertos_semihosting::{Console, exit};
 
 // TESTS: REQ-PORT-001
+// TESTS: REQ-SHA-001
 #[unsafe(no_mangle)]
 extern "C" fn dertos_init() {
     let kernel = dertos_model::exhaustive::check();
     let configurations = dertos_model::config::check().map(|(cases, _)| cases);
-    let result = kernel.and_then(|cases| Ok(cases.saturating_add(configurations?)));
+    let hashes = dertos_model::sha256::check();
+    let result = kernel
+        .and_then(|cases| Ok(cases.saturating_add(configurations?)))
+        .and_then(|cases| Ok(cases.saturating_add(hashes?)));
     match result {
         Ok(cases) => Console
             .number(cases.into())

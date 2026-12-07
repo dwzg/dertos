@@ -29,8 +29,16 @@ const LINE_COVERAGE: &str = "95";
 
 /// Everything from the standard library that the generated Lean code of the
 /// core may refer to. The fewer, the less the proofs rest on the model that
-/// Aeneas has of the standard library.
-const CORE_USES: &[&str] = &["core.clone.Clone", "core.marker.Copy"];
+/// Aeneas has of the standard library. The functions of numbers are for
+/// SHA-256, and Aeneas states each in one line: an addition or a rotation
+/// of bit vectors.
+const CORE_USES: &[&str] = &[
+    "core.clone.Clone",
+    "core.marker.Copy",
+    "core.num.U32.rotate_right",
+    "core.num.U32.wrapping_add",
+    "core.num.U64.wrapping_add",
+];
 
 const TOOLS_FILE: &str = "docs/verification/tools.md";
 

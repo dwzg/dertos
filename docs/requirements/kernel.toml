@@ -567,6 +567,17 @@ one more."""
 verification = ["proof", "model-check", "test"]
 
 [[requirement]]
+id = "REQ-SHA-001"
+title = "The hash of a sequence of bytes is SHA-256"
+text = """
+The core computes SHA-256 as FIPS 180-4 defines it, for every sequence of \
+fewer than 2^61 bytes. It takes a hash one byte further: from the \
+unfinished hash of some bytes it gives that of those bytes and one more, \
+and it finishes a hash into its 32 bytes. For longer sequences the number \
+of bits is taken modulo 2^64, where the standard defines nothing."""
+verification = ["proof", "test"]
+
+[[requirement]]
 id = "REQ-IMG-002"
 title = "A change within one byte of an image changes its checksum"
 text = """

@@ -10,8 +10,9 @@ using only open-source tools.
 Phase 5 (safety mechanisms) time budgets, waiting with a time limit, the
 checksum of every image at start-up, faults injected into running systems,
 a second copy of what the kernel keeps, a bound on the kernel's stack and
-checks that are repeated while the system runs; a real board and
-measurements come later.** DeRTOS boots on three emulated boards and schedules
+checks that are repeated while the system runs; of Phase 6 (security) the
+hash that signatures will stand on; a real board and measurements come
+later.** DeRTOS boots on three emulated boards and schedules
 unprivileged tasks by priority and time, without a periodic tick. A system
 is generated from a description of its tasks; the check that the result
 keeps tasks apart is proven and runs again at boot, and memory protection
@@ -43,13 +44,15 @@ names.
 At every entry the kernel checks that its own state
 is one the proofs say is possible, and halts if a hardware fault has
 changed it. The most stack that the kernel can use is read from every
-image and fits the memory it has. The same scenarios produce the same trace on all three
+image and fits the memory it has. The core computes SHA-256, proven
+against the standard; nothing on a device uses it yet. The same scenarios produce the same trace on all three
 architectures. Requirements, code, proofs and tests are tied together by
 checks that fail when one changes without the others, and the checks are
 themselves tested with planted faults.
 
 What is proven and what is tested: the scheduling logic, the validator of
-the configuration and the check of the kernel's state are proven in Lean.
+the configuration, the check of the kernel's state, the checksum and
+SHA-256 are proven in Lean.
 The step from the configuration to the registers of the protection unit
 is model-checked and tested on the emulators, not proven; and no real
 board has run DeRTOS yet (Phase 4).

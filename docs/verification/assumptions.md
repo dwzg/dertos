@@ -24,6 +24,7 @@ this in every build. No DeRTOS-specific axiom exists.
 | The Lean code in `proofs/DeRTOS/Extracted/` means the same as the Rust code in `dertos-core` | Charon and Aeneas | See `trusted-base.md`; the same functions are also exercised by host tests and Miri |
 | A slice has at most `usize::MAX` elements | Aeneas's model of `Slice` | Guaranteed by Rust |
 | Integer arithmetic fails on overflow instead of wrapping | Aeneas's model of `+` | The proofs show the failure never happens; release builds keep overflow checks on regardless |
+| `wrapping_add` adds modulo 2^32 or 2^64, and `rotate_right` rotates | Aeneas's model of these functions of the standard library, one line each | Only SHA-256 uses them (ADR 0027); what the compiler makes of it is compared with the examples of the standard and with the model on every board |
 
 ## Preconditions of proven functions
 

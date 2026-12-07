@@ -23,5 +23,6 @@ pub mod config;
 pub mod idle;
 pub mod kernel;
 pub mod sched;
+pub mod sha256;
 pub mod task;
 pub mod timer;
