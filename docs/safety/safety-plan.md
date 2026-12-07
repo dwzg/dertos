@@ -29,7 +29,7 @@ evidence that they work.
 | Systematic faults in hardware-facing code | Minimal shell, model checking, tests on three architectures |
 | Faults in one task spreading to others | Memory isolation, static configuration, and a declared meaning of each task's fault: stop, safe state, or a supervisor task that may restart it (ADR 0003, ADR 0018) |
 | Resource exhaustion | No dynamic allocation; all resources fixed and checked at build time |
-| Timing faults | Fixed-priority scheduling, proven wake-up behaviour, later per-task time budgets and a watchdog |
+| Timing faults | Fixed-priority scheduling, proven wake-up behaviour, per-task time budgets (ADR 0020), later a watchdog |
 | Random hardware faults | Detected and reacted to, since they cannot be prevented (ADR 0010): kernel state checked against its proven invariant at every kernel entry (REQ-KRN-003); watchdog, memory, clock and supply diagnostics (Phase 5) |
 | Faults introduced by tools | Pinned tool versions, checked against what is installed; trusted base documented and kept small; compiled core compared with a reference model on every target (ADR 0008) |
 | Parts of different criticality on one processor | Declared criticality per task; non-interference rules checked by a proven validator and enforced by memory protection (ADR 0009, ADR 0011, ADR 0013) |

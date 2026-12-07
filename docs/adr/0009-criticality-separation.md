@@ -2,7 +2,8 @@
 
 Date: 2026-12-06. Status: accepted. The rules about memory, urgency,
 dependencies and faults are in the validator (ADR 0011, ADR 0015,
-ADR 0018); time budgets follow in Phase 5.
+ADR 0018). Time budgets exist since ADR 0020; the rule about urgency
+makes no exception for them yet.
 
 ## TL;DR
 
@@ -38,8 +39,8 @@ task is wrong or hostile.
      the more critical one can use. Sharing in the other direction is
      read-only for the less critical side.
    - *Time.* The less critical task does not have a more urgent priority,
-     unless it has a time budget that the kernel enforces (budgets are
-     Phase 5; until then, no exceptions).
+     unless it has a time budget that the kernel enforces (budgets exist
+     since ADR 0020; the exception is not built, so there is none).
    - *Dependencies.* The more critical task never waits for the less
      critical one: it does not call it and does not block on it.
    - *Faults.* The fault of the less critical task never stops or restarts

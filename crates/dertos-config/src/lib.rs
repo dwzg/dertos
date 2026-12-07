@@ -30,6 +30,10 @@
 //! latency = 500       # the longest that waking the processor may take
 //!                     # while the task waits for a message, in
 //!                     # microseconds, or left out: then any time will do
+//! budget = { time = 300, period = 10000 }
+//!                     # how long the task may run in every period, both in
+//!                     # microseconds, or left out: then as long as it is
+//!                     # the most urgent task that can run
 //! ```
 //!
 //! Every task is a program of its own. It gets its stack and its data at
@@ -56,7 +60,8 @@
 use std::fmt::{self, Display, Formatter};
 
 use dertos_core::config::{
-    Access, Channel, Interrupt, OnFault, Owner, Region, Signal, SleepState, TaskConfig, validate,
+    Access, Budget, Channel, Interrupt, OnFault, Owner, Region, Signal, SleepState, TaskConfig,
+    validate,
 };
 use serde::Deserialize;
 
@@ -164,6 +169,15 @@ struct TaskDescription {
     #[serde(default)]
     fault: FaultDescription,
     latency: Option<u32>,
+    budget: Option<BudgetDescription>,
+}
+
+/// How long a task may run in every period, both in microseconds.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BudgetDescription {
+    time: u32,
+    period: u32,
 }
 
 /// What a fault of a task means: `"stop"`, `"halt"`, or its supervisor and
@@ -233,6 +247,7 @@ impl System {
     // IMPLEMENTS: REQ-CFG-005
     // IMPLEMENTS: REQ-CFG-008
     // IMPLEMENTS: REQ-CFG-011
+    // IMPLEMENTS: REQ-CFG-013
     pub fn new(description: &str, machine: &Machine) -> Result<Self, String> {
         let Machine {
             flash,
@@ -247,7 +262,9 @@ impl System {
             return Err("a sleep state of the machine wakes faster than a lighter one".to_owned());
         }
         let (mut channels, mut signals) = (vec![], vec![]);
-        let (mut policies, mut depths) = (vec![], vec![]);
+        let (mut policies, mut depths, mut budgets) = (vec![], vec![], vec![]);
+        // A whole number of ticks, and no fewer than the time takes.
+        let ticks = |micros: u32| (u64::from(micros) * u64::from(clock_hz)).div_ceil(1_000_000);
         // The devices that tasks have, each with its task.
         let mut owned: Vec<(usize, &Device)> = vec![];
         let mut interrupts = vec![];
@@ -336,6 +353,20 @@ impl System {
                 owned.push((tid, device));
             }
             depths.push(depth);
+            budgets.push(match &task.budget {
+                Some(budget) if budget.time == 0 => {
+                    return Err(format!("task `{}` has a budget of no time", task.name));
+                }
+                Some(budget) if budget.time > budget.period => {
+                    let name = &task.name;
+                    return Err(format!("task `{name}` has a budget longer than its period"));
+                }
+                Some(budget) => Some(Budget {
+                    ticks: ticks(budget.time),
+                    period: ticks(budget.period),
+                }),
+                None => None,
+            });
         }
         for (name, memory) in [("RAM", ram), ("flash", flash)] {
             let end = u64::from(memory.base) + u64::from(memory.size);
@@ -408,19 +439,17 @@ impl System {
         }
 
         let entries = described.iter().zip(first_stack..);
-        let tasks: Vec<_> = (entries.zip(policies).zip(depths))
-            .map(|(((task, stack), on_fault), depth)| TaskConfig {
+        let tasks: Vec<_> = (entries.zip(policies).zip(depths).zip(budgets))
+            .map(|((((task, stack), on_fault), depth), budget)| TaskConfig {
                 priority: task.priority,
                 criticality: task.criticality,
                 stack,
                 on_fault,
                 depth,
+                budget,
             })
             .collect();
-        // A whole number of ticks, and no fewer than waking takes.
-        let ticks = |wake: &u32| SleepState {
-            wake: (u64::from(*wake) * u64::from(clock_hz)).div_ceil(1_000_000),
-        };
+        let state = |wake: &u32| SleepState { wake: ticks(*wake) };
         assert!(
             validate(&tasks, &regions, &channels),
             "dertos-config made tables that the validator refuses"
@@ -433,7 +462,7 @@ impl System {
             channels,
             signals,
             interrupts,
-            sleeps: sleeps.iter().map(ticks).collect(),
+            sleeps: sleeps.iter().map(state).collect(),
             names: described.iter().map(|task| task.name.clone()).collect(),
             links: links
                 .map(|(flash, ram)| Link {
@@ -585,7 +614,18 @@ impl Display for System {
                 stack,
                 on_fault,
                 depth,
+                budget,
             } = task;
+            let budget = match budget {
+                Some(Budget { ticks, period }) => {
+                    // By its whole name: most systems have no budget, and
+                    // would import the name in vain.
+                    format!(
+                        "Some(dertos_kernel::config::Budget {{ ticks: {ticks}, period: {period} }})"
+                    )
+                }
+                None => "None".to_owned(),
+            };
             let on_fault = match on_fault {
                 OnFault::Stop => "OnFault::Stop".to_owned(),
                 OnFault::Halt => "OnFault::Halt".to_owned(),
@@ -595,7 +635,7 @@ impl Display for System {
             };
             writeln!(
                 f,
-                "    TaskConfig {{ priority: {priority}, criticality: {criticality}, stack: {stack}, on_fault: {on_fault}, depth: {depth} }},"
+                "    TaskConfig {{ priority: {priority}, criticality: {criticality}, stack: {stack}, on_fault: {on_fault}, depth: {depth}, budget: {budget} }},"
             )?;
         }
         writeln!(f, "];")?;
@@ -997,8 +1037,8 @@ mod tests {
     // TESTS: REQ-CFG-005
     #[test]
     fn a_description_with_anything_unknown_or_missing_is_refused() {
-        let unknown_key = task("measure", 0, 0, 256) + "budget = 5\n";
-        assert!(reason(&unknown_key, RAM).contains("unknown field `budget`"));
+        let unknown_key = task("measure", 0, 0, 256) + "deadline = 5\n";
+        assert!(reason(&unknown_key, RAM).contains("unknown field `deadline`"));
         assert!(reason("[kernel]\n", RAM).contains("unknown field `kernel`"));
         let missing = "[[task]]\nname = \"measure\"\npriority = 0\nstack = 256\ncode = 64\n";
         assert!(reason(missing, RAM).contains("missing field `criticality`"));
@@ -1202,7 +1242,8 @@ mod tests {
             + &task("report", 1, 0, 256)
             + "sends = [\"measure\"]\nnotifies = [{ task = \"measure\", bits = 6 }]\n"
             + "devices = [{ device = \"uart\", bits = 8 }]\n"
-            + "fault = { task = \"measure\", bits = 16 }\n";
+            + "fault = { task = \"measure\", bits = 16 }\n"
+            + "budget = { time = 300, period = 10000 }\n";
         let description =
             description.replacen("code = 1024\n", "code = 1024\nfault = \"halt\"\n", 1);
         let mut system = laid_out(&description, RAM).unwrap();
@@ -1217,8 +1258,8 @@ use dertos_kernel::config::{
 };
 
 const TASKS: [TaskConfig; 2] = [
-    TaskConfig { priority: 0, criticality: 1, stack: 2, on_fault: OnFault::Halt, depth: 3 },
-    TaskConfig { priority: 1, criticality: 0, stack: 3, on_fault: OnFault::Report { to: 0, bits: 0x10 }, depth: 2 },
+    TaskConfig { priority: 0, criticality: 1, stack: 2, on_fault: OnFault::Halt, depth: 3, budget: None },
+    TaskConfig { priority: 1, criticality: 0, stack: 3, on_fault: OnFault::Report { to: 0, bits: 0x10 }, depth: 2, budget: Some(dertos_kernel::config::Budget { ticks: 450, period: 15000 }) },
 ];
 
 const REGIONS: [Region; 7] = [
@@ -1296,6 +1337,31 @@ const SLEEPS: [SleepState; 3] = [
             System::new("", &unordered).err().as_deref(),
             Some("a sleep state of the machine wakes faster than a lighter one")
         );
+    }
+
+    // TESTS: REQ-CFG-013
+    #[test]
+    fn a_budget_is_in_ticks_and_one_that_cannot_be_kept_is_refused() {
+        let budget = |line: &str| {
+            let description = task("only", 0, 0, 256) + line;
+            let system = laid_out(&description, RAM)?;
+            Ok::<_, String>(system.tasks[0].budget.map(|b| (b.ticks, b.period)))
+        };
+        assert_eq!(budget(""), Ok(None));
+        // Three ticks in two microseconds, and no fewer than the time takes.
+        let both = |time, period| format!("budget = {{ time = {time}, period = {period} }}\n");
+        assert_eq!(budget(&both(300, 10_000)), Ok(Some((450, 15_000))));
+        assert_eq!(budget(&both(1, 1)), Ok(Some((2, 2))));
+        assert_eq!(
+            budget(&both(0, 100)),
+            Err("task `only` has a budget of no time".to_owned())
+        );
+        assert_eq!(
+            budget(&both(101, 100)),
+            Err("task `only` has a budget longer than its period".to_owned())
+        );
+        // Half a budget is none.
+        assert!(budget("budget = { time = 5 }\n").is_err());
     }
 
     // TESTS: REQ-CFG-005

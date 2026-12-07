@@ -313,14 +313,7 @@ theorem rest_spec (tasks : Slice Task) (interrupts : Slice Interrupt)
       simpa using hnone
   | some due =>
     simp only []
-    have spare_spec : (if now < due then due - now else ok 0#u64) ⦃ spare =>
-        spare.val = due.val - now.val ⦄ := by
-      split
-      · step as ⟨spare, hspare⟩
-        scalar_tac
-      · simp
-        scalar_tac
-    step with spare_spec as ⟨spare, hspare⟩
+    step as ⟨spare, hspare⟩
     step as ⟨bound, hbound⟩
     step as ⟨depth, wake, hdeepest⟩
     have hdeepest' : DeepestUpTo sleeps.val bound.val (some (due.val - now.val))

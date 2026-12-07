@@ -67,6 +67,16 @@ pub enum OnFault {
     },
 }
 
+/// How much processor time a task may use: `ticks` in every period of
+/// `period` ticks.
+#[derive(Clone, Copy)]
+pub struct Budget {
+    /// The time that the task may run in one period.
+    pub ticks: u64,
+    /// The length of a period.
+    pub period: u64,
+}
+
 /// One entry of the static task table.
 #[derive(Clone, Copy)]
 pub struct TaskConfig {
@@ -82,6 +92,9 @@ pub struct TaskConfig {
     /// 0 for not at all, and otherwise at most as deep as the sleep state
     /// of this number.
     pub depth: usize,
+    /// How much processor time the task may use, or `None` for as much as
+    /// it gets.
+    pub budget: Option<Budget>,
 }
 
 /// One entry of the static channel table: a task that may send messages,
@@ -312,11 +325,24 @@ fn fault_valid(tasks: &[TaskConfig], entry: TaskConfig) -> bool {
     }
 }
 
+/// Whether the budget of `entry`, if it has one, is more than nothing and
+/// no more than its period. So a period is never nothing either, and the
+/// time by which the task has used its budget up or its period ends is
+/// after the time at which the task begins to run.
+fn budget_valid(entry: TaskConfig) -> bool {
+    match entry.budget {
+        Some(budget) => 0 < budget.ticks && budget.ticks <= budget.period,
+        None => true,
+    }
+}
+
 /// Whether every task has a valid stack, yields to every more critical
-/// task, and stops or restarts none by its fault.
+/// task, stops or restarts none by its fault, and has a budget that it can
+/// keep.
 // IMPLEMENTS: REQ-CFG-002
 // IMPLEMENTS: REQ-CFG-003
 // IMPLEMENTS: REQ-CFG-009
+// IMPLEMENTS: REQ-CFG-012
 // IMPLEMENTS: REQ-KRN-001
 pub fn tasks_valid(tasks: &[TaskConfig], regions: &[Region]) -> bool {
     let mut ok = true;
@@ -325,7 +351,8 @@ pub fn tasks_valid(tasks: &[TaskConfig], regions: &[Region]) -> bool {
         let entry = tasks[i];
         if !(stack_valid(regions, i, entry)
             && yields_to_all(tasks, entry)
-            && fault_valid(tasks, entry))
+            && fault_valid(tasks, entry)
+            && budget_valid(entry))
         {
             ok = false;
         }
@@ -418,6 +445,7 @@ mod tests {
             stack,
             on_fault: OnFault::Stop,
             depth: 0,
+            budget: None,
         }
     }
 
@@ -599,11 +627,13 @@ mod tests {
                 TaskConfig {
                     on_fault: first,
                     depth: 0,
+                    budget: None,
                     ..task(0, 2, 1)
                 },
                 TaskConfig {
                     on_fault: second,
                     depth: 0,
+                    budget: None,
                     ..task(1, 1, 2)
                 },
             ];
@@ -630,11 +660,13 @@ mod tests {
                 TaskConfig {
                     on_fault: first,
                     depth: 0,
+                    budget: None,
                     ..task(0, 1, 1)
                 },
                 TaskConfig {
                     on_fault: second,
                     depth: 0,
+                    budget: None,
                     ..task(1, 1, 2)
                 },
             ];
@@ -642,6 +674,22 @@ mod tests {
         };
         assert!(equals(OnFault::Halt, OnFault::Halt));
         assert!(equals(report(1), report(0)));
+    }
+
+    // TESTS: REQ-CFG-012
+    #[test]
+    fn a_budget_is_more_than_nothing_and_no_more_than_its_period() {
+        let with = |ticks, period| {
+            let budget = Some(Budget { ticks, period });
+            let tasks = [TASKS[0], TaskConfig { budget, ..TASKS[1] }];
+            validate(&tasks, &REGIONS)
+        };
+        assert!(with(1, 1));
+        assert!(with(30, 100));
+        assert!(with(u64::MAX, u64::MAX));
+        assert!(!with(0, 100));
+        assert!(!with(0, 0));
+        assert!(!with(101, 100));
     }
 
     // TESTS: REQ-CFG-003

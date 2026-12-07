@@ -79,6 +79,11 @@ def FaultOk (tasks : List TaskConfig) (entry : TaskConfig) : Prop :=
   | .Report supervisor _ =>
     ∃ s, tasks[supervisor.val]? = some s ∧ entry.criticality.val ≤ s.criticality.val
 
+/-- The budget of the task, if it has one, is more than nothing and no more
+than its period. -/
+def BudgetOk (entry : TaskConfig) : Prop :=
+  ∀ b, entry.budget = some b → 0 < b.ticks.val ∧ b.ticks.val ≤ b.period.val
+
 /-- Both tasks of the channel exist, and the receiver is more urgent than
 the sender. A smaller number is a more urgent priority. -/
 def ChannelOk (tasks : List TaskConfig) (c : Channel) : Prop :=
@@ -100,6 +105,8 @@ structure Valid (tasks : List TaskConfig) (regions : List Region) (channels : Li
   yields : ∀ a ∈ tasks, ∀ b ∈ tasks, Yields a b
   -- The fault of a task stops or restarts no more critical task.
   faults : ∀ a ∈ tasks, FaultOk tasks a
+  -- Every budget is one that can be kept.
+  budgets : ∀ a ∈ tasks, BudgetOk a
   -- Every task sends only to more urgent tasks.
   channels : ∀ c ∈ channels, ChannelOk tasks c
 

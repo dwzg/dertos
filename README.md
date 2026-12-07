@@ -6,8 +6,9 @@ is built for low energy consumption, functional safety and cyber security,
 using only open-source tools.
 
 **Status: Phase 3 (communication between tasks) is complete. Of Phase 4
-(energy) the decision how deep to sleep is built and proven; a real board
-and measurements come later.** DeRTOS boots on three emulated boards and schedules
+(energy) the decision how deep to sleep is built and proven, and of
+Phase 5 (safety mechanisms) time budgets; a real board and measurements
+come later.** DeRTOS boots on three emulated boards and schedules
 unprivileged tasks by priority and time, without a periodic tick. A system
 is generated from a description of its tasks; the check that the result
 keeps tasks apart is proven and runs again at boot, and memory protection
@@ -27,7 +28,9 @@ safe state, or a supervisor task is told and may restart it; no fault
 and no restart reaches a more critical task. While no task runs, the kernel
 chooses the deepest sleep state that the waiting tasks allow and from
 which the processor is awake in time for the next one; the emulated
-boards show the choice and save nothing. At every entry the kernel checks that its own state
+boards show the choice and save nothing. A task can be given a time
+budget: one that still runs when it has used it up is stopped, as for any
+other fault. At every entry the kernel checks that its own state
 is one the proofs say is possible, and halts if a hardware fault has
 changed it. The same scenarios produce the same trace on all three
 architectures. Requirements, code, proofs and tests are tied together by
@@ -42,7 +45,7 @@ board has run DeRTOS yet (Phase 4).
 
 ## TL;DR
 
-DeRTOS is a small real-time operating system for industrial sensors, written in Rust. The part that makes decisions is mathematically proven; the part that touches hardware is small and tested on three processor types. Today it boots, schedules tasks, isolates them from each other and lets them work together (messages, notifications, device interrupts, and a supervisor for faults), all in an emulator. It also decides how deep the machine may sleep while nothing runs; what that saves is not measured yet, because there is no real board.
+DeRTOS is a small real-time operating system for industrial sensors, written in Rust. The part that makes decisions is mathematically proven; the part that touches hardware is small and tested on three processor types. Today it boots, schedules tasks, isolates them from each other and lets them work together (messages, notifications, device interrupts, and a supervisor for faults), all in an emulator. It also decides how deep the machine may sleep while nothing runs, and stops a task that runs for longer than its time budget; what the sleep saves is not measured yet, because there is no real board.
 
 ## ELI5
 

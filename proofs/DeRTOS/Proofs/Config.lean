@@ -317,10 +317,19 @@ theorem fault_valid_spec (tasks : Slice TaskConfig) (entry : TaskConfig) :
     · have : tasks.val[supervisor.val]? = none := by simp; scalar_tac
       simp [FaultOk, hp, this]
 
+@[step]
+theorem budget_valid_spec (entry : TaskConfig) :
+    config.budget_valid entry ⦃ r => r = true ↔ BudgetOk entry ⦄ := by
+  unfold config.budget_valid
+  cases hb : entry.budget <;> simp only []
+  · simp [BudgetOk, hb]
+  · split <;> simp [BudgetOk, hb] <;> scalar_tac
+
 /-- What `tasks_valid` checks for the task at position `tid`. -/
 abbrev TaskOk (tasks : List TaskConfig) (regions : List Region) (tid : Nat)
     (entry : TaskConfig) : Prop :=
-  HasStack regions tid entry ∧ (∀ b ∈ tasks, Yields entry b) ∧ FaultOk tasks entry
+  HasStack regions tid entry ∧ (∀ b ∈ tasks, Yields entry b) ∧ FaultOk tasks entry ∧
+    BudgetOk entry
 
 /-- The loop of `tasks_valid`. Invariant: `ok1` says whether the first `i`
 tasks are in order. -/
@@ -356,8 +365,13 @@ theorem tasks_valid_loop_spec (tasks : Slice TaskConfig) (regions : Slice Region
     · step as ⟨b1, hb1⟩
       split
       · step as ⟨b2, hb2⟩
-        split <;> step as ⟨i2, hi2⟩ <;>
-          refine ⟨?_, by scalar_tac⟩ <;>
+        split
+        · step as ⟨b3, hb3⟩
+          split <;> step as ⟨i2, hi2⟩ <;>
+            refine ⟨?_, by scalar_tac⟩ <;>
+            simp_all [forall_lt_succ hlt, TaskOk]
+        · step as ⟨i2, hi2⟩
+          refine ⟨?_, by scalar_tac⟩
           simp_all [forall_lt_succ hlt, TaskOk]
       · step as ⟨i2, hi2⟩
         refine ⟨?_, by scalar_tac⟩
@@ -448,16 +462,20 @@ theorem valid_iff (tasks : List TaskConfig) (regions : List Region) (channels : 
   · intro h
     exact ⟨fun r hr => ⟨h.wellFormed r hr, h.apart r hr⟩,
       fun t x hx => ⟨h.ownStack t x hx, h.yields x (List.mem_of_getElem? hx),
-        h.faults x (List.mem_of_getElem? hx)⟩, h.channels⟩
+        h.faults x (List.mem_of_getElem? hx), h.budgets x (List.mem_of_getElem? hx)⟩,
+      h.channels⟩
   · rintro ⟨hr, ht, hc⟩
     refine ⟨fun r h => (hr r h).1, fun a h => (hr a h).2, fun t x hx => (ht t x hx).1, ?_, ?_,
-      hc⟩
+      ?_, hc⟩
     · intro a ha
       obtain ⟨t, hx⟩ := List.getElem?_of_mem ha
       exact (ht t a hx).2.1
     · intro a ha
       obtain ⟨t, hx⟩ := List.getElem?_of_mem ha
-      exact (ht t a hx).2.2
+      exact (ht t a hx).2.2.1
+    · intro a ha
+      obtain ⟨t, hx⟩ := List.getElem?_of_mem ha
+      exact (ht t a hx).2.2.2
 
 -- PROVES: REQ-KRN-001
 -- PROVES: REQ-CFG-001
@@ -465,6 +483,7 @@ theorem valid_iff (tasks : List TaskConfig) (regions : List Region) (channels : 
 -- PROVES: REQ-CFG-003
 -- PROVES: REQ-CFG-007
 -- PROVES: REQ-CFG-009
+-- PROVES: REQ-CFG-012
 /-- `validate` never fails, and accepts exactly the valid configurations. -/
 @[step]
 theorem validate_spec (tasks : Slice TaskConfig) (regions : Slice Region)

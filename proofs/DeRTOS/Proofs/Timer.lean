@@ -17,6 +17,20 @@ namespace DeRTOS.Proofs
 
 open DeRTOS.Spec
 
+/-! ## A length of time -/
+
+-- PROVES: REQ-KRN-001
+/-- `span` never fails, and gives the time from the first time to the second:
+nothing if the second is not later. -/
+@[step]
+theorem span_spec (a b : U64) : timer.span a b ⦃ r => r.val = b.val - a.val ⦄ := by
+  unfold timer.span
+  split
+  · step as ⟨r, hr⟩
+    scalar_tac
+  · simp
+    scalar_tac
+
 /-! ## The deadline specification, one task at a time -/
 
 /-- A task that is not sleeping does not change the answer. -/

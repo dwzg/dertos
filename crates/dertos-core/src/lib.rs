@@ -17,6 +17,7 @@
     reason = "Plain arithmetic is allowed here, and only here: the Lean proofs show that it cannot overflow (REQ-KRN-001)"
 )]
 
+pub mod budget;
 pub mod config;
 pub mod idle;
 pub mod kernel;

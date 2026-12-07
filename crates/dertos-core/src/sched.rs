@@ -65,6 +65,9 @@ mod tests {
             priority,
             on_fault: OnFault::Stop,
             depth: 0,
+            budget: None,
+            left: 0,
+            until: 0,
             state,
             pending: 0,
         }

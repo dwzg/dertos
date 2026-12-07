@@ -26,13 +26,13 @@
 pub mod config;
 pub mod exhaustive;
 
-use dertos_core::config::{Channel, Interrupt, OnFault, Signal, SleepState};
+use dertos_core::config::{Budget, Channel, Interrupt, OnFault, Signal, SleepState};
 use dertos_core::kernel::{
     self, Decision, Effect, Event, SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_RESTART,
     SYS_SEND, SYS_SLEEP_UNTIL,
 };
 use dertos_core::task::{self, Stored, Task, TaskState};
-use dertos_core::{idle, sched, timer};
+use dertos_core::{budget, idle, sched, timer};
 
 /// The time at which `task` wants to be woken, if it sleeps.
 fn wake_time(task: &Task) -> Option<u64> {
@@ -64,6 +64,44 @@ pub fn wake_expired(tasks: &mut [Task], now: u64) {
             task.state = TaskState::Runnable;
         }
     }
+}
+
+/// What a task with the budget `budget` has left when it runs at `time`,
+/// and until when: what its account says while its period lasts, and after
+/// that all of it, in a period that begins at `time`.
+fn account(task: &Task, budget: Budget, time: u64) -> (u64, u64) {
+    if time < task.until {
+        (task.left, task.until)
+    } else {
+        (budget.ticks, time.saturating_add(budget.period))
+    }
+}
+
+/// Whether `task` has a budget and has used it up.
+fn spent(task: &Task) -> bool {
+    task.budget.is_some() && task.left == 0
+}
+
+/// Takes the time from `last` to `now` from the budget of the task that
+/// ran in it.
+fn charge(tasks: &mut [Task], last: u64, now: u64) {
+    let ran = pick_next(tasks).and_then(|tid| tasks.get_mut(tid));
+    if let Some(task) = ran
+        && let Some(budget) = task.budget
+    {
+        let (had, until) = account(task, budget, last);
+        task.left = had.saturating_sub(now.saturating_sub(last));
+        task.until = until;
+    }
+}
+
+/// The time by which the kernel must be entered again while the task `tid`
+/// runs from `now` on: when its budget is used up or its period ends,
+/// whichever comes first.
+pub fn expiry(tasks: &[Task], tid: usize, now: u64) -> Option<u64> {
+    let task = tasks.get(tid)?;
+    let (left, until) = account(task, task.budget?, now);
+    Some(now.saturating_add(left).min(until))
 }
 
 /// What system call `number` means when task `tid` makes it and names the
@@ -230,8 +268,13 @@ fn apply(tasks: &mut [Task], tables: Tables, tid: usize, event: Event) -> Effect
             let supervised = |found: &&mut Task| matches!(found.on_fault, OnFault::Report { to, .. } if to == tid);
             match tasks.get_mut(task).filter(supervised) {
                 // A task that has faulted starts anew, with no notification.
+                // One that has used its budget up starts when its period is over.
                 Some(found) if matches!(found.state, TaskState::Faulted) => {
-                    found.state = TaskState::Runnable;
+                    found.state = if spent(found) {
+                        TaskState::Sleeping(found.until)
+                    } else {
+                        TaskState::Runnable
+                    };
                     found.pending = 0;
                     Effect::Restart { task }
                 }
@@ -334,10 +377,25 @@ pub fn rest(
     (Some(depth), due.map(|at| at - wake))
 }
 
-/// One kernel entry: applies `event`, wakes the tasks that are due at `now`,
-/// and decides what runs, when to wake up next, how deep the processor
-/// sleeps if nothing runs, and what else the shell is to do.
-pub fn step(tasks: &mut [Task], tables: Tables, event: Event, now: u64) -> Decision {
+/// The first part of a kernel entry: charges the task that ran since the
+/// entry at `last`, and says what `event` is taken for. Whatever but the
+/// interrupt of a device finds that task with nothing left of its budget is
+/// the fault of that task.
+pub fn bill(tasks: &mut [Task], event: Event, last: u64, now: u64) -> Event {
+    let ran = pick_next(tasks);
+    charge(tasks, last, now);
+    let overdrawn = ran.filter(|&tid| tasks.get(tid).is_some_and(spent));
+    match overdrawn {
+        Some(tid) if !matches!(event, Event::Interrupt { .. }) => Event::Fault { tid },
+        _ => event,
+    }
+}
+
+/// The second part of a kernel entry: applies `event`, wakes the tasks that
+/// are due at `now`, and decides what runs, when to wake up next for a task
+/// that sleeps, how deep the processor sleeps if nothing runs, and what
+/// else the shell is to do.
+pub fn decide(tasks: &mut [Task], tables: Tables, event: Event, now: u64) -> Decision {
     // Only a runnable task can cause an event; any other is ignored.
     let runs = |tid: usize| {
         tasks
@@ -361,6 +419,18 @@ pub fn step(tasks: &mut [Task], tables: Tables, event: Event, now: u64) -> Decis
         wake_at,
         sleep,
         effect,
+    }
+}
+
+/// One kernel entry: both parts, and while a task runs, the timer also ends
+/// its budget.
+pub fn step(tasks: &mut [Task], tables: Tables, event: Event, last: u64, now: u64) -> Decision {
+    let event = bill(tasks, event, last, now);
+    let decision = decide(tasks, tables, event, now);
+    let expiry = decision.run.and_then(|tid| expiry(tasks, tid, now));
+    Decision {
+        wake_at: decision.wake_at.into_iter().chain(expiry).min(),
+        ..decision
     }
 }
 
@@ -430,6 +500,8 @@ fn same_task(left: &Task, right: &Task) -> bool {
     left.priority == right.priority
         && policy(left) == policy(right)
         && left.depth == right.depth
+        && left.budget.map(|b| (b.ticks, b.period)) == right.budget.map(|b| (b.ticks, b.period))
+        && (left.left, left.until) == (right.left, right.until)
         && stored(left.state) == stored(right.state)
         && left.pending == right.pending
 }
@@ -490,6 +562,7 @@ pub fn compare(
     tasks: &[Task],
     tables: Tables,
     event: impl Fn() -> Event,
+    last: u64,
     now: u64,
 ) -> Result<(), &'static str> {
     if !agree_on_pick_next(tasks) {
@@ -504,7 +577,13 @@ pub fn compare(
     if !agree_on_rest(tasks, tables, next_deadline(tasks), now) {
         return Err("rest");
     }
-    if !agree_on_step(tasks, tables, event, now) {
+    if !agree_on_bill(tasks, &event, last, now) {
+        return Err("bill");
+    }
+    if !agree_on_expiry(tasks, now) {
+        return Err("expiry");
+    }
+    if !agree_on_step(tasks, tables, event, last, now) {
         return Err("step");
     }
     if !agree_on_consistent(tasks, tables.channels, now) {
@@ -529,11 +608,77 @@ fn agree_on_wake_expired(tasks: &[Task], now: u64) -> bool {
     })
 }
 
+fn agree_on_bill(tasks: &[Task], event: impl Fn() -> Event, last: u64, now: u64) -> bool {
+    on_two_copies(tasks, |core_tasks, model_tasks| {
+        let taken = kernel::bill(core_tasks, event(), last, now);
+        same_event(&taken, &bill(model_tasks, event(), last, now))
+    })
+}
+
+/// For every task that could be the one that runs.
+fn agree_on_expiry(tasks: &[Task], now: u64) -> bool {
+    (0..=tasks.len()).all(|tid| budget::expiry(tasks, tid, now) == expiry(tasks, tid, now))
+}
+
 fn agree_on_rest(tasks: &[Task], tables: Tables, due: Option<u64>, now: u64) -> bool {
     idle::rest(tasks, tables.interrupts, tables.sleeps, due, now) == rest(tasks, tables, due, now)
 }
 
-fn agree_on_step(tasks: &[Task], tables: Tables, event: impl Fn() -> Event, now: u64) -> bool {
+/// Only model-checked: the enumerated cases compare a whole kernel entry,
+/// of which this is the second part.
+#[cfg(kani)]
+fn agree_on_decide(tasks: &[Task], tables: Tables, event: impl Fn() -> Event, now: u64) -> bool {
+    let Tables {
+        channels,
+        signals,
+        interrupts,
+        sleeps,
+    } = tables;
+    on_two_copies(tasks, |core_tasks, model_tasks| {
+        let decided = kernel::decide(
+            core_tasks,
+            channels,
+            signals,
+            interrupts,
+            sleeps,
+            event(),
+            now,
+        );
+        let expected = decide(model_tasks, tables, event(), now);
+        same_decision(&decided, &expected)
+            && leaves_consistent(tasks, core_tasks, channels, decided.run, now)
+    })
+}
+
+/// Whether the two decisions are the same.
+fn same_decision(decided: &Decision, expected: &Decision) -> bool {
+    decided.run == expected.run
+        && decided.wake_at == expected.wake_at
+        && decided.sleep == expected.sleep
+        && same_effect(&decided.effect, &expected.effect)
+}
+
+/// The core must also accept the state `left` that it has just left, if it
+/// started from a state `found` in which nobody waited without a channel,
+/// or for a message with a notification.
+fn leaves_consistent(
+    found: &[Task],
+    left: &[Task],
+    channels: &[Channel],
+    run: Option<usize>,
+    now: u64,
+) -> bool {
+    kernel::consistent(left, channels, run, now)
+        || !(waits_permitted(found, channels) && attentive(found))
+}
+
+fn agree_on_step(
+    tasks: &[Task],
+    tables: Tables,
+    event: impl Fn() -> Event,
+    last: u64,
+    now: u64,
+) -> bool {
     let Tables {
         channels,
         signals,
@@ -548,19 +693,12 @@ fn agree_on_step(tasks: &[Task], tables: Tables, event: impl Fn() -> Event, now:
             interrupts,
             sleeps,
             event(),
+            last,
             now,
         );
-        let expected = step(model_tasks, tables, event(), now);
-        // The core must also accept the state that it has just left, if it
-        // started from one in which nobody waited without a channel, or
-        // for a message with a notification.
-        let left_consistent = kernel::consistent(core_tasks, channels, decided.run, now);
-        let found_consistent = waits_permitted(tasks, channels) && attentive(tasks);
-        decided.run == expected.run
-            && decided.wake_at == expected.wake_at
-            && decided.sleep == expected.sleep
-            && same_effect(&decided.effect, &expected.effect)
-            && (left_consistent || !found_consistent)
+        let expected = step(model_tasks, tables, event(), last, now);
+        same_decision(&decided, &expected)
+            && leaves_consistent(tasks, core_tasks, channels, decided.run, now)
     })
 }
 
@@ -594,6 +732,9 @@ const IDLE: Task = Task {
     priority: 0,
     on_fault: OnFault::Stop,
     depth: 0,
+    budget: None,
+    left: 0,
+    until: 0,
     state: TaskState::Faulted,
     pending: 0,
 };
@@ -636,8 +777,18 @@ mod proofs {
             priority: kani::any(),
             on_fault: any_policy(),
             depth: kani::any(),
+            budget: any_budget(),
+            left: kani::any(),
+            until: kani::any(),
             state: any_state(),
             pending: kani::any(),
+        })
+    }
+
+    pub(crate) fn any_budget() -> Option<Budget> {
+        kani::any::<bool>().then(|| Budget {
+            ticks: kani::any(),
+            period: kani::any(),
         })
     }
 
@@ -707,6 +858,44 @@ mod proofs {
         }
     }
 
+    // MODEL-CHECKS: REQ-BUD-001
+    // MODEL-CHECKS: REQ-BUD-002
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn bill_agrees_with_model() {
+        let (table, last, now) = (any_table(), kani::any(), kani::any());
+        let (kind, tid, to, word, time) = kani::any::<(u8, usize, usize, u32, u64)>();
+        let event = || match kind {
+            0 => Event::Timer,
+            1 => Event::Interrupt { line: word },
+            2 => Event::Sleep { tid, wake_at: time },
+            3 => Event::Fault { tid },
+            4 => Event::Send { tid, to },
+            5 => Event::Receive { tid },
+            6 => Event::Reply { tid, to },
+            7 => Event::Notify {
+                tid,
+                to,
+                bits: word,
+            },
+            8 => Event::Enable { tid, line: word },
+            _ => Event::Restart { tid, task: to },
+        };
+        for len in 0..=table.len() {
+            assert!(agree_on_bill(&table[..len], event, last, now));
+        }
+    }
+
+    // MODEL-CHECKS: REQ-BUD-003
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn expiry_agrees_with_model() {
+        let (table, now) = (any_table(), kani::any());
+        for len in 0..=table.len() {
+            assert!(agree_on_expiry(&table[..len], now));
+        }
+    }
+
     // MODEL-CHECKS: REQ-SLP-001
     // MODEL-CHECKS: REQ-SLP-002
     // MODEL-CHECKS: REQ-SLP-003
@@ -727,9 +916,17 @@ mod proofs {
         }
     }
 
-    /// The core and the model agree on a kernel entry with the event that
-    /// `event` makes of any task, any other task, any notifications or
-    /// interrupt line, and any time.
+    /// The core and the model agree on the second part of a kernel entry,
+    /// with the event that `event` makes of any task, any other task, any
+    /// notifications or interrupt line, and any time.
+    ///
+    /// A kernel entry is model-checked in its three parts: who pays and what
+    /// the event is taken for (`bill_agrees_with_model`), what the event
+    /// does and what is decided (here), and when a budget ends
+    /// (`expiry_agrees_with_model`). In one piece it takes the solver five
+    /// times as long, because any event may then turn out to be a fault.
+    /// That the three lines which put the parts together are right is
+    /// proven, and tested with the enumerated and the random cases.
     ///
     /// Each kind of event has a harness of its own: together they take the
     /// solver less time than one harness for all, and they can be checked
@@ -737,8 +934,27 @@ mod proofs {
     /// state here: `rest_agrees_with_model` checks the choice between two,
     /// and here it is checked that a kernel entry asks for that choice and
     /// passes it on.
-    fn step_agrees(event: impl Fn(usize, usize, u32, u64) -> Event) {
-        let (table, now) = (any_table(), kani::any());
+    fn decide_agrees(event: impl Fn(usize, usize, u32, u64) -> Event) {
+        decide_agrees_for(any_table().map(without_budget), event);
+    }
+
+    /// A task with no budget. Of all that this part of a kernel entry does,
+    /// only a restart looks at a budget, and tables whose budgets nothing
+    /// looks at take the solver twice as long.
+    fn without_budget(task: Task) -> Task {
+        Task {
+            budget: None,
+            left: 0,
+            until: 0,
+            ..task
+        }
+    }
+
+    fn decide_agrees_for(
+        table: [Task; exhaustive::MAX_TASKS],
+        event: impl Fn(usize, usize, u32, u64) -> Event,
+    ) {
+        let now = kani::any();
         let (channels, count) = any_channels();
         let (signals, signal_count) = any_signals();
         let (interrupts, interrupt_count) = any_interrupts();
@@ -752,7 +968,7 @@ mod proofs {
         let (tid, to, word, time) = kani::any();
         let event = || event(tid, to, word, time);
         for len in 0..=table.len() {
-            assert!(agree_on_step(&table[..len], tables, event, now));
+            assert!(agree_on_decide(&table[..len], tables, event, now));
         }
     }
 
@@ -763,16 +979,16 @@ mod proofs {
     // MODEL-CHECKS: REQ-SLP-003
     #[kani::proof]
     #[kani::unwind(5)]
-    fn step_agrees_with_model_on_the_timer() {
-        step_agrees(|_, _, _, _| Event::Timer);
+    fn decide_agrees_with_model_on_the_timer() {
+        decide_agrees(|_, _, _, _| Event::Timer);
     }
 
     // MODEL-CHECKS: REQ-KRN-002
     // MODEL-CHECKS: REQ-FLT-001
     #[kani::proof]
     #[kani::unwind(5)]
-    fn step_agrees_with_model_on_a_sleep() {
-        step_agrees(|tid, _, _, wake_at| Event::Sleep { tid, wake_at });
+    fn decide_agrees_with_model_on_a_sleep() {
+        decide_agrees(|tid, _, _, wake_at| Event::Sleep { tid, wake_at });
     }
 
     // MODEL-CHECKS: REQ-KRN-002
@@ -781,8 +997,8 @@ mod proofs {
     // MODEL-CHECKS: REQ-SUP-001
     #[kani::proof]
     #[kani::unwind(5)]
-    fn step_agrees_with_model_on_a_fault() {
-        step_agrees(|tid, _, _, _| Event::Fault { tid });
+    fn decide_agrees_with_model_on_a_fault() {
+        decide_agrees(|tid, _, _, _| Event::Fault { tid });
     }
 
     // MODEL-CHECKS: REQ-KRN-002
@@ -792,8 +1008,8 @@ mod proofs {
     // MODEL-CHECKS: REQ-SUP-001
     #[kani::proof]
     #[kani::unwind(5)]
-    fn step_agrees_with_model_on_a_message_sent() {
-        step_agrees(|tid, to, _, _| Event::Send { tid, to });
+    fn decide_agrees_with_model_on_a_message_sent() {
+        decide_agrees(|tid, to, _, _| Event::Send { tid, to });
     }
 
     // MODEL-CHECKS: REQ-KRN-002
@@ -802,8 +1018,8 @@ mod proofs {
     // MODEL-CHECKS: REQ-NTF-002
     #[kani::proof]
     #[kani::unwind(5)]
-    fn step_agrees_with_model_on_a_message_asked_for() {
-        step_agrees(|tid, _, _, _| Event::Receive { tid });
+    fn decide_agrees_with_model_on_a_message_asked_for() {
+        decide_agrees(|tid, _, _, _| Event::Receive { tid });
     }
 
     // MODEL-CHECKS: REQ-KRN-002
@@ -812,8 +1028,8 @@ mod proofs {
     // MODEL-CHECKS: REQ-SUP-001
     #[kani::proof]
     #[kani::unwind(5)]
-    fn step_agrees_with_model_on_an_answer() {
-        step_agrees(|tid, to, _, _| Event::Reply { tid, to });
+    fn decide_agrees_with_model_on_an_answer() {
+        decide_agrees(|tid, to, _, _| Event::Reply { tid, to });
     }
 
     // MODEL-CHECKS: REQ-KRN-002
@@ -822,8 +1038,8 @@ mod proofs {
     // MODEL-CHECKS: REQ-SUP-001
     #[kani::proof]
     #[kani::unwind(5)]
-    fn step_agrees_with_model_on_a_notification() {
-        step_agrees(|tid, to, bits, _| Event::Notify { tid, to, bits });
+    fn decide_agrees_with_model_on_a_notification() {
+        decide_agrees(|tid, to, bits, _| Event::Notify { tid, to, bits });
     }
 
     // MODEL-CHECKS: REQ-KRN-002
@@ -831,8 +1047,8 @@ mod proofs {
     // MODEL-CHECKS: REQ-IRQ-001
     #[kani::proof]
     #[kani::unwind(5)]
-    fn step_agrees_with_model_on_an_interrupt() {
-        step_agrees(|_, _, line, _| Event::Interrupt { line });
+    fn decide_agrees_with_model_on_an_interrupt() {
+        decide_agrees(|_, _, line, _| Event::Interrupt { line });
     }
 
     // MODEL-CHECKS: REQ-KRN-002
@@ -841,18 +1057,19 @@ mod proofs {
     // MODEL-CHECKS: REQ-SUP-001
     #[kani::proof]
     #[kani::unwind(5)]
-    fn step_agrees_with_model_on_an_interrupt_let_through() {
-        step_agrees(|tid, _, line, _| Event::Enable { tid, line });
+    fn decide_agrees_with_model_on_an_interrupt_let_through() {
+        decide_agrees(|tid, _, line, _| Event::Enable { tid, line });
     }
 
     // MODEL-CHECKS: REQ-KRN-002
     // MODEL-CHECKS: REQ-FLT-001
     // MODEL-CHECKS: REQ-SUP-001
     // MODEL-CHECKS: REQ-SUP-002
+    // MODEL-CHECKS: REQ-BUD-004
     #[kani::proof]
     #[kani::unwind(5)]
-    fn step_agrees_with_model_on_a_restart() {
-        step_agrees(|tid, task, _, _| Event::Restart { tid, task });
+    fn decide_agrees_with_model_on_a_restart() {
+        decide_agrees_for(any_table(), |tid, task, _, _| Event::Restart { tid, task });
     }
 
     // MODEL-CHECKS: REQ-KRN-003

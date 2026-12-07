@@ -4,6 +4,7 @@
 //! is one call to [`step`]. The shell then does what the returned
 //! [`Decision`] says and nothing else.
 
+use crate::budget::{charge, expiry, overdrawn};
 use crate::config::{Channel, Interrupt, OnFault, Signal, SleepState};
 use crate::idle::rest;
 use crate::sched::{most_urgent, pick_next};
@@ -100,10 +101,12 @@ pub struct Decision {
     /// The task to run, or `None` to idle.
     pub run: Option<usize>,
     /// The time to set the timer for, at which the kernel must be entered
-    /// again with [`Event::Timer`], or `None` if no task is waiting for
-    /// time to pass. It is the earliest wake-up time of the tasks while
-    /// one runs. While none does, it is earlier by the time that the
-    /// processor takes to wake from its sleep.
+    /// again with [`Event::Timer`], or `None` if there is no such time.
+    /// While a task runs it is the earliest wake-up time of the tasks, or
+    /// the time by which the task has used its budget up or its period
+    /// ends, if that is earlier. While none runs, it is the earliest
+    /// wake-up time less the time that the processor takes to wake from
+    /// its sleep.
     pub wake_at: Option<u64>,
     /// How deep the processor sleeps while no task runs: 0 is waiting with
     /// everything else on, and `k` the sleep state of that number. `None`
@@ -183,21 +186,80 @@ pub fn syscall(tid: usize, number: u32, partner: usize, word: u32, time: u64) ->
     }
 }
 
-/// Handles one event at kernel time `now`.
+/// Handles one event at kernel time `now`. `last` is the time of the entry
+/// before, since when the task has run that the scheduler selected then.
 ///
-/// Applies the event to the task table, wakes every sleeper whose time has
-/// come, and decides which task runs next, when the timer must fire, how
-/// deep the processor sleeps if none runs, and what else the shell does.
+/// A kernel entry is three steps. The task that ran pays for its time, and
+/// what the event is taken for is decided ([`bill`]). The event is applied
+/// and the kernel decides what is next ([`decide`]). And while a task with
+/// a budget runs, the timer comes no later than the end of that budget.
+///
 /// `channels` says who may send to whom, `signals` who may notify whom,
 /// `interrupts` which interrupt belongs to which task, and `sleeps` which
 /// sleep states the machine has.
+///
+/// Proven in `proofs/DeRTOS/Proofs/Kernel.lean`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "five tables and three values, each of which the proofs speak of by its name"
+)]
+// IMPLEMENTS: REQ-KRN-002
+// IMPLEMENTS: REQ-BUD-003
+// IMPLEMENTS: REQ-KRN-001
+pub fn step(
+    tasks: &mut [Task],
+    channels: &[Channel],
+    signals: &[Signal],
+    interrupts: &[Interrupt],
+    sleeps: &[SleepState],
+    event: Event,
+    last: u64,
+    now: u64,
+) -> Decision {
+    let event = bill(tasks, event, last, now);
+    let Decision {
+        run,
+        wake_at,
+        sleep,
+        effect,
+    } = decide(tasks, channels, signals, interrupts, sleeps, event, now);
+    let wake_at = match run {
+        Some(tid) => sooner(wake_at, expiry(tasks, tid, now)),
+        None => wake_at,
+    };
+    Decision {
+        run,
+        wake_at,
+        sleep,
+        effect,
+    }
+}
+
+/// Charges the task that has run since the kernel entry at `last` for the
+/// time until `now`, if it has a budget, and says what `event` is taken
+/// for: for the fault of that task if it has nothing left, unless a device
+/// has caused it.
+///
+/// The task that has run is the one that the scheduler selects in the table
+/// as it is found.
+// IMPLEMENTS: REQ-BUD-001
+// IMPLEMENTS: REQ-BUD-002
+// IMPLEMENTS: REQ-KRN-001
+pub fn bill(tasks: &mut [Task], event: Event, last: u64, now: u64) -> Event {
+    let ran = pick_next(tasks);
+    charge(tasks, ran, last, now);
+    overrun(tasks, ran, event)
+}
+
+/// Applies `event` to the task table, wakes every sleeper whose time has
+/// come at `now`, and decides which task runs next, when the timer must
+/// fire for a task that sleeps, how deep the processor sleeps if no task
+/// runs, and what else the shell does.
 ///
 /// Only a runnable task can cause an event, so an event in the name of a
 /// task that waits, has faulted or is outside the table is ignored. This is
 /// what keeps a faulted task from running again, until its supervisor
 /// restarts it.
-///
-/// Proven in `proofs/DeRTOS/Proofs/Kernel.lean`.
 // IMPLEMENTS: REQ-KRN-002
 // IMPLEMENTS: REQ-FLT-001
 // IMPLEMENTS: REQ-IPC-001
@@ -212,8 +274,9 @@ pub fn syscall(tid: usize, number: u32, partner: usize, word: u32, time: u64) ->
 // IMPLEMENTS: REQ-SLP-001
 // IMPLEMENTS: REQ-SLP-002
 // IMPLEMENTS: REQ-SLP-003
+// IMPLEMENTS: REQ-BUD-004
 // IMPLEMENTS: REQ-KRN-001
-pub fn step(
+pub fn decide(
     tasks: &mut [Task],
     channels: &[Channel],
     signals: &[Signal],
@@ -235,6 +298,34 @@ pub fn step(
         wake_at,
         sleep,
         effect,
+    }
+}
+
+/// The earlier of two times, of which either may be none.
+fn sooner(a: Option<u64>, b: Option<u64>) -> Option<u64> {
+    match (a, b) {
+        (Some(first), Some(second)) => Some(if second < first { second } else { first }),
+        (Some(_), None) => a,
+        (None, _) => b,
+    }
+}
+
+/// What the kernel takes `event` for when task `ran` has run until now. If
+/// that task has a budget and nothing left of it, the event is its fault,
+/// whether it is the timer or a call of the task: it has run on with
+/// nothing left, and no call lets it run further. Only the interrupt of a
+/// device, which the task has not caused, is still what it is.
+fn overrun(tasks: &[Task], ran: Option<usize>, event: Event) -> Event {
+    match (event, ran) {
+        (Event::Interrupt { line }, _) => Event::Interrupt { line },
+        (event, Some(tid)) => {
+            if overdrawn(tasks, tid) {
+                Event::Fault { tid }
+            } else {
+                event
+            }
+        }
+        (event, None) => event,
     }
 }
 
@@ -533,15 +624,22 @@ fn enable(tasks: &mut [Task], interrupts: &[Interrupt], tid: usize, line: u32) -
 }
 
 /// The runnable task `tid` restarts task `target`, which has faulted: it
-/// is runnable again, with no notification kept for it. A task that has
-/// not faulted is left alone. A task that restarts a task whose supervisor
+/// is runnable again, with no notification kept for it, or sleeps until
+/// its period is over if it has used its budget up. A task that has not
+/// faulted is left alone. A task that restarts a task whose supervisor
 /// it is not is stopped.
 fn restart(tasks: &mut [Task], tid: usize, target: usize) -> Effect {
     if supervises(tasks, tid, target) {
         let state = tasks[target].state;
         match state {
             TaskState::Faulted => {
-                tasks[target].state = TaskState::Runnable;
+                // With nothing left of its budget it would fault again at
+                // once: it starts when its period is over.
+                tasks[target].state = if overdrawn(tasks, target) {
+                    TaskState::Sleeping(tasks[target].until)
+                } else {
+                    TaskState::Runnable
+                };
                 tasks[target].pending = 0;
                 Effect::Restart { task: target }
             }
@@ -674,6 +772,7 @@ pub fn consistent(tasks: &[Task], channels: &[Channel], current: Option<usize>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Budget;
     use crate::task::store;
 
     /// Task 1 may send to task 0, and so may task 2.
@@ -737,7 +836,16 @@ mod tests {
     ];
 
     fn step(tasks: &mut [Task], event: Event, now: u64) -> Decision {
-        super::step(tasks, &CHANNELS, &SIGNALS, &INTERRUPTS, &[], event, now)
+        super::step(
+            tasks,
+            &CHANNELS,
+            &SIGNALS,
+            &INTERRUPTS,
+            &[],
+            event,
+            now,
+            now,
+        )
     }
 
     fn consistent(tasks: &[Task], current: Option<usize>, last: u64) -> bool {
@@ -749,6 +857,9 @@ mod tests {
             priority,
             on_fault: OnFault::Stop,
             depth: 0,
+            budget: None,
+            left: 0,
+            until: 0,
             state,
             pending: 0,
         }
@@ -923,6 +1034,7 @@ mod tests {
             &[],
             Event::Send { tid: 0, to: 1 },
             0,
+            0,
         );
         assert!(matches!(tasks[0].state, TaskState::Faulted));
     }
@@ -1048,6 +1160,150 @@ mod tests {
         assert_eq!(decision.sleep, None);
     }
 
+    /// A table of a supervisor and a task with a budget of 30 ticks in
+    /// every 100, of whose fault the supervisor is told.
+    fn budgeted() -> [Task; 2] {
+        let limited = Task {
+            on_fault: OnFault::Report { to: 0, bits: 1 },
+            budget: Some(Budget {
+                ticks: 30,
+                period: 100,
+            }),
+            ..task(1, TaskState::Runnable)
+        };
+        [task(0, TaskState::Sleeping(1000)), limited]
+    }
+
+    fn step_since(tasks: &mut [Task], event: Event, last: u64, now: u64) -> Decision {
+        super::step(
+            tasks,
+            &CHANNELS,
+            &SIGNALS,
+            &INTERRUPTS,
+            &[],
+            event,
+            last,
+            now,
+        )
+    }
+
+    // TESTS: REQ-BUD-001
+    // TESTS: REQ-BUD-002
+    // TESTS: REQ-BUD-003
+    #[test]
+    fn a_task_that_still_runs_when_its_budget_is_used_up_has_faulted() {
+        let mut tasks = budgeted();
+        // The task is selected at 200: the timer is set for the end of its
+        // budget, which is before the supervisor wakes.
+        let begins = step_since(&mut tasks, Event::Timer, 200, 200);
+        assert_eq!((begins.run, begins.wake_at), (Some(1), Some(230)));
+        // An interrupt at 210: ten ticks are gone, twenty are left.
+        let between = step_since(&mut tasks, Event::Interrupt { line: 99 }, 200, 210);
+        assert_eq!((between.run, between.wake_at), (Some(1), Some(230)));
+        assert_eq!((tasks[1].left, tasks[1].until), (20, 300));
+        // The timer at 230 finds it running with nothing left.
+        let ends = step_since(&mut tasks, Event::Timer, 210, 230);
+        assert!(matches!(tasks[1].state, TaskState::Faulted));
+        assert_eq!((ends.run, ends.wake_at), (None, Some(1000)));
+        assert_eq!(tasks[0].pending, 1);
+    }
+
+    // TESTS: REQ-BUD-002
+    // TESTS: REQ-BUD-003
+    #[test]
+    fn with_nothing_left_no_call_lets_a_task_run_on_and_only_an_interrupt_is_not_its_fault() {
+        let mut tasks = budgeted();
+        step_since(&mut tasks, Event::Timer, 200, 200);
+        // The interrupt of a device at 230, when nothing is left, is dealt
+        // with as what it is, and the timer is set for at once.
+        let foreign = step_since(&mut tasks, Event::Interrupt { line: 99 }, 200, 230);
+        assert!(matches!(tasks[1].state, TaskState::Runnable));
+        assert_eq!((foreign.run, foreign.wake_at), (Some(1), Some(230)));
+        // The task calls the kernel before the timer comes, to sleep. That
+        // does not help it: it has run on with nothing left.
+        let sleeps = Event::Sleep {
+            tid: 1,
+            wake_at: 500,
+        };
+        let ends = step_since(&mut tasks, sleeps, 230, 230);
+        assert!(matches!(tasks[1].state, TaskState::Faulted));
+        assert_eq!((ends.run, tasks[0].pending), (None, 1));
+    }
+
+    // TESTS: REQ-BUD-002
+    // TESTS: REQ-BUD-003
+    #[test]
+    fn a_task_that_stops_in_time_keeps_what_is_left_until_its_period_ends() {
+        let mut tasks = budgeted();
+        step_since(&mut tasks, Event::Timer, 200, 200);
+        // It sleeps after 25 ticks, and runs again in the same period:
+        // five ticks are left.
+        let sleeps = Event::Sleep {
+            tid: 1,
+            wake_at: 250,
+        };
+        step_since(&mut tasks, sleeps, 200, 225);
+        let again = step_since(&mut tasks, Event::Timer, 225, 250);
+        assert_eq!((again.run, again.wake_at), (Some(1), Some(255)));
+        // A timer event while something is left stops nobody.
+        let early = step_since(&mut tasks, Event::Timer, 250, 252);
+        assert!(matches!(tasks[1].state, TaskState::Runnable));
+        assert_eq!((early.run, early.wake_at), (Some(1), Some(255)));
+        // With three ticks left two ticks before the period ends, the
+        // timer is set for the end of the period, and a new one begins.
+        let sleeps = Event::Sleep {
+            tid: 1,
+            wake_at: 298,
+        };
+        step_since(&mut tasks, sleeps, 252, 252);
+        let late = step_since(&mut tasks, Event::Timer, 252, 298);
+        assert_eq!((late.run, late.wake_at), (Some(1), Some(300)));
+        let renewed = step_since(&mut tasks, Event::Timer, 298, 300);
+        assert!(matches!(tasks[1].state, TaskState::Runnable));
+        assert_eq!((renewed.run, renewed.wake_at), (Some(1), Some(330)));
+        let charged = step_since(&mut tasks, Event::Interrupt { line: 99 }, 300, 310);
+        assert_eq!((tasks[1].left, tasks[1].until), (20, 400));
+        assert_eq!(charged.wake_at, Some(330));
+    }
+
+    // TESTS: REQ-BUD-003
+    #[test]
+    fn the_timer_is_set_for_a_wake_up_time_that_is_before_the_end_of_the_budget() {
+        let mut tasks = budgeted();
+        tasks[0].state = TaskState::Sleeping(210);
+        let decision = step_since(&mut tasks, Event::Timer, 200, 200);
+        assert_eq!((decision.run, decision.wake_at), (Some(1), Some(210)));
+    }
+
+    // TESTS: REQ-BUD-004
+    #[test]
+    fn a_task_restarted_with_nothing_left_starts_when_its_period_is_over() {
+        let mut tasks = budgeted();
+        step_since(&mut tasks, Event::Timer, 200, 200);
+        step_since(&mut tasks, Event::Timer, 200, 230);
+        // The supervisor has been told, and restarts the task at once.
+        tasks[0].state = TaskState::Runnable;
+        let restart = || Event::Restart { tid: 0, task: 1 };
+        let restarted = step_since(&mut tasks, restart(), 230, 231);
+        assert_eq!(restarted.effect, Effect::Restart { task: 1 });
+        assert!(matches!(tasks[1].state, TaskState::Sleeping(300)));
+        // A task that faults with something left is runnable at once, and
+        // so is one whose period is over when it is restarted.
+        let mut tasks = budgeted();
+        step_since(&mut tasks, Event::Timer, 200, 200);
+        step_since(&mut tasks, Event::Fault { tid: 1 }, 200, 210);
+        tasks[0].state = TaskState::Runnable;
+        step_since(&mut tasks, restart(), 210, 211);
+        assert!(matches!(tasks[1].state, TaskState::Runnable));
+        let mut tasks = budgeted();
+        step_since(&mut tasks, Event::Timer, 200, 200);
+        step_since(&mut tasks, Event::Timer, 200, 230);
+        tasks[0].state = TaskState::Runnable;
+        let late = step_since(&mut tasks, restart(), 230, 300);
+        assert_eq!(late.run, Some(0));
+        assert!(matches!(tasks[1].state, TaskState::Runnable));
+    }
+
     // TESTS: REQ-SLP-001
     // TESTS: REQ-SLP-002
     // TESTS: REQ-SLP-003
@@ -1057,7 +1313,16 @@ mod tests {
         // second.
         let sleeps = [SleepState { wake: 3 }, SleepState { wake: 20 }];
         let step = |tasks: &mut [Task], event, now| {
-            super::step(tasks, &CHANNELS, &SIGNALS, &INTERRUPTS, &sleeps, event, now)
+            super::step(
+                tasks,
+                &CHANNELS,
+                &SIGNALS,
+                &INTERRUPTS,
+                &sleeps,
+                event,
+                now,
+                now,
+            )
         };
         let mut tasks = table();
         // While a task runs the timer is set for the wake-up time itself.
@@ -1406,11 +1671,17 @@ mod tests {
             Task {
                 on_fault: OnFault::Halt,
                 depth: 0,
+                budget: None,
+                left: 0,
+                until: 0,
                 ..task(0, TaskState::Runnable)
             },
             Task {
                 on_fault: report,
                 depth: 0,
+                budget: None,
+                left: 0,
+                until: 0,
                 ..task(1, TaskState::Runnable)
             },
             task(2, TaskState::Runnable),

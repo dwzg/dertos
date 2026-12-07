@@ -3,7 +3,7 @@
 
 use core::ops::Range;
 
-use dertos_core::config::{self, Access, Channel, OnFault, Owner, Region, TaskConfig};
+use dertos_core::config::{self, Access, Budget, Channel, OnFault, Owner, Region, TaskConfig};
 
 /// The task that owns a region, unless the kernel does.
 fn task_of(region: &Region) -> Option<usize> {
@@ -79,9 +79,15 @@ pub fn tasks_valid(tasks: &[TaskConfig], regions: &[Region]) -> bool {
             .any(|other| other.criticality > task.criticality),
         OnFault::Report { to, .. } => tasks.get(to).is_some_and(at_least(task.criticality)),
     };
+    // A budget is some time, and fits into its period.
+    let kept = |task: &TaskConfig| {
+        task.budget
+            .is_none_or(|budget| (1..=budget.period).contains(&budget.ticks))
+    };
     tasks.iter().enumerate().all(own_stack)
         && tasks.iter().all(|a| tasks.iter().all(|b| in_order(a, b)))
         && tasks.iter().all(contained)
+        && tasks.iter().all(kept)
 }
 
 /// Whether every channel leads from a task to a more urgent one.
@@ -172,7 +178,12 @@ const fn task(priority: u8, criticality: u8, stack: usize, on_fault: OnFault) ->
         stack,
         on_fault,
         depth: 0,
+        budget: None,
     }
+}
+
+const fn budget(ticks: u64, period: u64) -> Option<Budget> {
+    Some(Budget { ticks, period })
 }
 
 const fn report(to: usize) -> OnFault {
@@ -199,6 +210,7 @@ const POLICIES: [OnFault; 5] = [
     report(1),
     report(TASKS.len()),
 ];
+const BUDGETS: [Option<Budget>; 4] = [None, budget(1, 1), budget(0, 1), budget(2, 1)];
 const OWNERS: [Owner; 4] = [
     Owner::Kernel,
     Owner::Task(0),
@@ -226,7 +238,8 @@ const RANGES: [(u64, u64); 6] = [
 /// The number of ways to change one field of a task, of a region, of a
 /// channel, and of the configuration; the last one of these is to change
 /// nothing.
-const TASK_CHANGES: usize = SMALL.len() + SMALL.len() + STACKS.len() + POLICIES.len();
+const TASK_CHANGES: usize =
+    SMALL.len() + SMALL.len() + STACKS.len() + POLICIES.len() + BUDGETS.len();
 const REGION_CHANGES: usize =
     OWNERS.len() + BASES.len() + SIZES.len() + ACCESSES.len() + SHARED.len();
 const CHANNEL_CHANGES: usize = ENDS.len() + ENDS.len();
@@ -248,7 +261,10 @@ fn apply(
             (0, value) => task.priority = SMALL[value],
             (1, value) => task.criticality = SMALL[value],
             (2, value) => task.stack = STACKS[value],
-            _ => task.on_fault = POLICIES[field - 3 * SMALL.len()],
+            _ => match POLICIES.get(field - 3 * SMALL.len()) {
+                Some(policy) => task.on_fault = *policy,
+                None => task.budget = BUDGETS[field - 3 * SMALL.len() - POLICIES.len()],
+            },
         }
         return;
     }
@@ -324,6 +340,7 @@ mod tests {
     // TESTS: REQ-CFG-003
     // TESTS: REQ-CFG-007
     // TESTS: REQ-CFG-009
+    // TESTS: REQ-CFG-012
     #[test]
     fn core_agrees_with_model_on_every_small_change_of_a_valid_configuration() {
         let (cases, valid) = check().unwrap();
@@ -363,6 +380,7 @@ mod proofs {
     // MODEL-CHECKS: REQ-CFG-006
     // MODEL-CHECKS: REQ-CFG-007
     // MODEL-CHECKS: REQ-CFG-009
+    // MODEL-CHECKS: REQ-CFG-012
     #[kani::proof]
     #[kani::unwind(5)]
     fn validate_agrees_with_model() {
@@ -372,6 +390,7 @@ mod proofs {
             stack: kani::any(),
             on_fault: crate::proofs::any_policy(),
             depth: kani::any(),
+            budget: crate::proofs::any_budget(),
         });
         let regions: [Region; MAX_REGIONS] = core::array::from_fn(|_| Region {
             owner: if kani::any() {
@@ -410,6 +429,7 @@ mod proofs {
             stack: kani::any(),
             on_fault: OnFault::Stop,
             depth: 0,
+            budget: None,
         });
         let regions: [Region; MAX_REGIONS] = core::array::from_fn(|_| Region {
             owner: Owner::Kernel,

@@ -1,4 +1,5 @@
 import DeRTOS.Spec.Kernel
+import DeRTOS.Proofs.Budget
 import DeRTOS.Proofs.Config
 import DeRTOS.Proofs.Idle
 import DeRTOS.Proofs.Lists
@@ -412,14 +413,17 @@ theorem supervises_spec (tasks : Slice Task) (tid target : Usize) :
     simp [this]
 
 /-- Starting a task of the table anew. -/
-theorem set_restarted_eq {l : List Task} {i : Nat} {t u : Task} (hi : i < l.length)
-    (ht : t = l[i]) (hu : u = (l.set i { t with state := .Runnable })[i]'(by simpa using hi)) :
-    (l.set i { t with state := .Runnable }).set i { u with pending := 0#u32 } =
+theorem set_restarted_eq {l : List Task} {i : Nat} {t u : Task} {s : TaskState}
+    (hi : i < l.length) (ht : t = l[i])
+    (hs : s = if Spent t then .Sleeping t.until else .Runnable)
+    (hu : u = (l.set i { t with state := s })[i]'(by simpa using hi)) :
+    (l.set i { t with state := s }).set i { u with pending := 0#u32 } =
       l.modify i restarted := by
   apply List.ext_getElem?
   grind [restarted]
 
 -- PROVES: REQ-SUP-002
+-- PROVES: REQ-BUD-004
 /-- `restart` never fails for a task in the table, and does what restarting
 is specified to do. -/
 @[step]
@@ -439,12 +443,23 @@ theorem restart_spec (tasks : Slice Task) (tid target : Usize) (h : tid.val < ta
     subst ht0
     cases hs : t0.state <;> simp only []
     case Faulted =>
+      step as ⟨b1, hb1⟩
+      have hspent : b1 = true ↔ Spent t0 := by
+        rw [hb1]
+        simp [Overdrawn, hget]
+      have hstate : (if b1 = true then ok (TaskState.Sleeping t0.until)
+          else ok TaskState.Runnable) ⦃ s =>
+          s = if Spent t0 then TaskState.Sleeping t0.until else TaskState.Runnable ⦄ := by
+        split <;> simp_all
+      step with hstate as ⟨s, hstate⟩
       step as ⟨t1, back, ht1, hback⟩
       subst hback
       step as ⟨t2, back2, ht2, hback2⟩
       subst hback2
       simp only [Slice.set_val_eq] at ht2 ⊢
-      simp [hget, hsup, hs, set_restarted_eq hlt ht1 ht2]
+      have ht1' : t1 = t0 := by rw [ht1, ← ht]
+      subst ht1'
+      simp [hget, hsup, hs, set_restarted_eq hlt ht hstate ht2]
     all_goals simp [hget, hsup, hs]
   · step as ⟨effect, tasks', hr⟩
     have hno : ¬ ∃ t, tasks.val[target.val]? = some t ∧ supervisorOf t = some tid.val :=
@@ -786,8 +801,94 @@ theorem apply_spec (tasks : Slice Task) (channels : Slice Channel) (signals : Sl
     · have hrun : ¬ Runs tasks.val tid.val := fun h => ‹¬ b = true› (hb.mpr h)
       simp [Applied, source, hrun]
 
+/-- `overrun` never fails: whatever but the interrupt of a device finds the
+task that ran with a budget and nothing left of it is taken for the fault of
+that task, and every other event for what it is. -/
+@[step]
+theorem overrun_spec (tasks : Slice Task) (ran : Option Usize) (event : kernel.Event) :
+    kernel.overrun tasks ran event ⦃ taken =>
+      Overrun tasks.val (answer ran) event taken ⦄ := by
+  unfold kernel.overrun
+  cases event <;> simp only []
+  case Interrupt => simp [Overrun, Foreign]
+  all_goals
+    cases ran with
+    | none => simp [Overrun]
+    | some tid =>
+      simp only []
+      step as ⟨b, hb⟩
+      split
+      · simp only [WP.spec_ok, answer]
+        exact .inl ⟨tid, by simp [Foreign], rfl, hb.mp ‹_›, rfl⟩
+      · simp only [WP.spec_ok, answer]
+        exact .inr ⟨rfl, fun _ t ht => by
+          cases ht
+          exact fun h => ‹¬ b = true› (hb.mpr h)⟩
+
+/-- `sooner` never fails, and gives the earlier of two times. -/
+@[step]
+theorem sooner_spec (a b : Option U64) :
+    kernel.sooner a b ⦃ r => deadline r = sooner (deadline a) (deadline b) ⦄ := by
+  unfold kernel.sooner
+  cases a <;> cases b <;> simp [sooner]
+  split <;> simp <;> scalar_tac
+
+-- PROVES: REQ-KRN-001
+-- PROVES: REQ-BUD-001
+-- PROVES: REQ-BUD-002
+/-- `bill` never fails: it charges the task that the scheduler selects in
+the table as it is found, and takes the event for what `Overrun` says. -/
+@[step]
+theorem bill_spec (tasks : Slice Task) (event : kernel.Event) (last now : U64) :
+    kernel.bill tasks event last now ⦃ taken charged =>
+      ∃ ran, PickNext tasks.val ran ∧ Billed tasks.val ran last.val now.val charged.val ∧
+        Overrun charged.val ran event taken ⦄ := by
+  unfold kernel.bill
+  step as ⟨ran, hran⟩
+  step as ⟨charged, hcharged⟩
+  step as ⟨taken, htaken⟩
+  have h : ∃ ran, PickNext tasks.val ran ∧ Billed tasks.val ran last.val now.val charged.val ∧
+      Overrun charged.val ran event taken := ⟨answer ran, hran, hcharged, htaken⟩
+  simpa using h
+
+-- PROVES: REQ-KRN-001
+/-- `decide` never fails: it applies the event, wakes every due sleeper and
+gives the scheduler's answer for the table that this leaves. While a task
+runs, the timer is for the earliest wake-up time and the processor does not
+sleep; while none runs, both are what `Rest` says. -/
+@[step]
+theorem decide_spec (tasks : Slice Task) (channels : Slice Channel) (signals : Slice Signal)
+    (interrupts : Slice Interrupt) (sleeps : Slice SleepState) (event : kernel.Event)
+    (now : U64) :
+    kernel.decide tasks channels signals interrupts sleeps event now ⦃ d tasks' =>
+      (∃ applied, Applied tasks.val channels.val signals.val interrupts.val
+          (applied, d.effect) event ∧ tasks'.val = applied.map (wake now.val)) ∧
+        PickNext tasks'.val (answer d.run) ∧
+        ∃ due, NextDeadline tasks'.val due ∧
+          (d.run ≠ none → deadline d.wake_at = due ∧ answer d.sleep = some 0) ∧
+          (d.run = none →
+            Rest tasks'.val interrupts.val sleeps.val due now.val (answer d.sleep)
+              (deadline d.wake_at)) ⦄ := by
+  unfold kernel.decide
+  step as ⟨effect, applied, happlied⟩
+  step as ⟨tasks', htasks'⟩
+  step as ⟨run, hrun⟩
+  step as ⟨due, hdue⟩
+  cases run with
+  | none =>
+    simp only []
+    step as ⟨sleep, wakeAt, hrest⟩
+    exact ⟨⟨applied.val, happlied, htasks'⟩, hrun, deadline due, hdue, by simp, fun _ => hrest⟩
+  | some next =>
+    simp only [WP.spec_ok]
+    exact ⟨⟨applied.val, happlied, htasks'⟩, hrun, deadline due, hdue, fun _ => ⟨rfl, rfl⟩,
+      by simp⟩
+
 -- PROVES: REQ-KRN-001
 -- PROVES: REQ-KRN-002
+-- PROVES: REQ-BUD-001
+-- PROVES: REQ-BUD-002
+-- PROVES: REQ-BUD-003
 -- PROVES: REQ-IPC-001
 -- PROVES: REQ-IPC-002
 -- PROVES: REQ-IPC-003
@@ -802,25 +903,33 @@ theorem apply_spec (tasks : Slice Task) (channels : Slice Channel) (signals : Sl
 @[step]
 theorem step_spec (tasks : Slice Task) (channels : Slice Channel) (signals : Slice Signal)
     (interrupts : Slice Interrupt) (sleeps : Slice SleepState) (event : kernel.Event)
-    (now : U64) :
-    kernel.step tasks channels signals interrupts sleeps event now ⦃ d tasks' =>
-      Step tasks.val channels.val signals.val interrupts.val sleeps.val event now.val tasks'.val
-        (answer d.run) (deadline d.wake_at) (answer d.sleep) d.effect ⦄ := by
+    (last now : U64) :
+    kernel.step tasks channels signals interrupts sleeps event last now ⦃ d tasks' =>
+      Step tasks.val channels.val signals.val interrupts.val sleeps.val event last.val now.val
+        tasks'.val (answer d.run) (deadline d.wake_at) (answer d.sleep) d.effect ⦄ := by
   unfold kernel.step
-  step as ⟨effect, applied, happlied⟩
-  step as ⟨tasks', htasks'⟩
-  step as ⟨run, hrun⟩
-  step as ⟨due, hdue⟩
-  cases run with
+  step as ⟨taken, charged, ran, hran, hcharged, htaken⟩
+  step as ⟨d, tasks', applied, happlied, htasks', hrun, due, hdue, hsome, hnone⟩
+  have htable : ∃ ran charged taken applied, PickNext tasks.val ran ∧
+      Billed tasks.val ran last.val now.val charged ∧ Overrun charged ran event taken ∧
+      Applied charged channels.val signals.val interrupts.val (applied, d.effect) taken ∧
+      tasks'.val = applied.map (wake now.val) :=
+    ⟨ran, charged.val, taken, applied, hran, hcharged, htaken, happlied, htasks'⟩
+  cases hd : d.run with
   | none =>
-    simp only []
-    step as ⟨sleep, wakeAt, hrest⟩
-    exact ⟨⟨applied.val, happlied, htasks'⟩, ⟨deadline due, hdue, hrest⟩, hrun⟩
+    simp only [WP.spec_ok]
+    refine ⟨htable, ⟨due, hdue, ?_⟩, hrun⟩
+    simpa [hd, answer] using hnone hd
   | some next =>
-    have hstep : Step tasks.val channels.val signals.val interrupts.val sleeps.val event now.val
-        tasks'.val (some next.val) (deadline due) (some 0) effect :=
-      ⟨⟨applied.val, happlied, htasks'⟩, ⟨deadline due, hdue, rfl, rfl⟩, hrun⟩
-    simpa using hstep
+    simp only []
+    step as ⟨expires, hexpires⟩
+    step as ⟨wakeAt, hwake⟩
+    obtain ⟨hdue', hsleep⟩ := hsome (by simp [hd])
+    have hstep : Step tasks.val channels.val signals.val interrupts.val sleeps.val event
+        last.val now.val tasks'.val (answer d.run) (deadline wakeAt) (answer d.sleep)
+        d.effect :=
+      ⟨htable, ⟨due, hdue, by simp [hd, answer, hwake, hexpires, hdue', hsleep]⟩, hrun⟩
+    simpa [hd, answer] using hstep
 
 /-! ## A faulted task runs again only if its supervisor restarts it -/
 
@@ -1032,18 +1141,116 @@ theorem Applied.faulted {tasks applied : List Task} {channels : List Channel}
       · exact faulted_keeps h hi hs
     · exact faulted_keeps h hi hs
 
+/-! ### Charging changes nothing but an account -/
+
+/-- A charged task has the state and the notifications that it had. -/
+theorem Charged.alike {last now : Nat} {t t' : Task} (h : Charged last now t t') :
+    t'.state = t.state ∧ t'.pending = t.pending := by
+  unfold Charged at h
+  split at h
+  · subst h
+    exact ⟨rfl, rfl⟩
+  · obtain ⟨left, ending, rfl, -⟩ := h
+    exact ⟨rfl, rfl⟩
+
+/-- What charging leaves at each place of the table: what was there, or, at
+the place of the task that ran, that task charged. -/
+theorem Billed.getElem {tasks charged : List Task} {ran : Option Nat} {last now : Nat}
+    (h : Billed tasks ran last now charged) (i : Nat) :
+    charged[i]? = tasks[i]? ∨
+      ∃ t t', ran = some i ∧ tasks[i]? = some t ∧ charged[i]? = some t' ∧
+        Charged last now t t' := by
+  unfold Billed at h
+  cases ran with
+  | none => exact .inl (by rw [h])
+  | some tid =>
+    simp only at h
+    cases hget : tasks[tid]? with
+    | none =>
+      rw [hget] at h
+      exact .inl (by rw [h])
+    | some t =>
+      rw [hget] at h
+      obtain ⟨t', hcharged, rfl⟩ := h
+      by_cases hsame : tid = i
+      · subst hsame
+        have hlt := (List.getElem?_eq_some_iff.mp hget).1
+        exact .inr ⟨t, t', rfl, hget, by simp [hlt], hcharged⟩
+      · exact .inl (by simp [hsame])
+
+/-- Every task of the charged table is the task of the table before at its
+place, with the state and the notifications that it had. -/
+theorem Billed.before {tasks charged : List Task} {ran : Option Nat} {last now : Nat}
+    (h : Billed tasks ran last now charged) {i : Nat} {t' : Task} (hi : charged[i]? = some t') :
+    ∃ t, tasks[i]? = some t ∧ t'.state = t.state ∧ t'.pending = t.pending := by
+  rcases Billed.getElem h i with heq | ⟨t, u, -, ht, hu, hc⟩
+  · exact ⟨t', by rw [← heq, hi], rfl, rfl⟩
+  · rw [hi] at hu
+    cases hu
+    exact ⟨t, ht, Charged.alike hc⟩
+
+/-- A task that has faulted has not run, and is charged nothing. -/
+theorem Billed.faulted {tasks charged : List Task} {ran : Option Nat} {last now : Nat}
+    (h : Billed tasks ran last now charged) (hran : PickNext tasks ran) {i : Nat} {t : Task}
+    (hi : tasks[i]? = some t) (hs : t.state = .Faulted) : charged[i]? = some t := by
+  rcases Billed.getElem h i with heq | ⟨u, u', hrun, hu, -, -⟩
+  · rw [heq, hi]
+  · subst hrun
+    obtain ⟨v, hv, hr, -⟩ := hran
+    rw [hi] at hv
+    cases hv
+    simp [Runnable, hs] at hr
+
+/-- A task that runs in the charged table ran in the table before. -/
+theorem Billed.runs {tasks charged : List Task} {ran : Option Nat} {last now : Nat}
+    (h : Billed tasks ran last now charged) {tid : Nat} (hr : Runs charged tid) :
+    Runs tasks tid := by
+  obtain ⟨t', ht', hrun⟩ := hr
+  obtain ⟨t, ht, hstate, -⟩ := Billed.before h ht'
+  exact ⟨t, ht, by simpa [Runnable, hstate] using hrun⟩
+
+/-- Charging keeps the channels respected. -/
+theorem Billed.permitted {tasks charged : List Task} {ran : Option Nat} {last now : Nat}
+    {channels : List Channel} (h : Billed tasks ran last now charged)
+    (hw : WaitsPermitted tasks channels) : WaitsPermitted charged channels := by
+  intro i t' p hi hp
+  obtain ⟨t, ht, hstate, -⟩ := Billed.before h hi
+  exact hw i t p ht (by simpa [waitsFor, hstate] using hp)
+
+/-- Charging leaves no task waiting for a message with a notification. -/
+theorem Billed.attentive {tasks charged : List Task} {ran : Option Nat} {last now : Nat}
+    (h : Billed tasks ran last now charged) (ha : Attentive tasks) : Attentive charged := by
+  intro t' hmem hs
+  obtain ⟨i, hi⟩ := List.getElem?_of_mem hmem
+  obtain ⟨t, ht, hstate, hpending⟩ := Billed.before h hi
+  rw [hpending]
+  exact ha t (List.mem_of_getElem? ht) (by rw [← hstate]; exact hs)
+
+/-- An event that the kernel takes for a restart is one. -/
+theorem Overrun.restart {tasks : List Task} {ran : Option Nat} {event taken : kernel.Event}
+    (h : Overrun tasks ran event taken) {tid partner : Usize}
+    (ht : taken = .Restart tid partner) : event = .Restart tid partner := by
+  rcases h with ⟨_, -, -, -, rfl⟩ | ⟨rfl, -⟩
+  · cases ht
+  · exact ht
+
 /-- What `Step` specifies implies containment of faults. -/
 theorem Step.contained {tasks tasks' : List Task} {channels : List Channel}
     {signals : List Signal} {interrupts : List Interrupt} {sleeps : List SleepState}
-    {event : kernel.Event} {now : Nat} {run wakeAt sleep : Option Nat} {effect : kernel.Effect}
-    (h : Step tasks channels signals interrupts sleeps event now tasks' run wakeAt sleep effect) :
-    Contained tasks tasks' event run := by
+    {event : kernel.Event} {last now : Nat} {run wakeAt sleep : Option Nat}
+    {effect : kernel.Effect}
+    (h : Step tasks channels signals interrupts sleeps event last now tasks' run wakeAt sleep
+      effect) :
+    Contained tasks tasks' event now run := by
   constructor
   · intro i t hi hf
-    obtain ⟨applied, happlied, rfl⟩ := h.table
-    rcases Applied.faulted happlied hi hf with hkept | ⟨tid, partner, hevent, hsame, hsup, hrun, hnew⟩
+    obtain ⟨ran, charged, taken, applied, hran, hbilled, htaken, happlied, rfl⟩ := h.table
+    have hi' := Billed.faulted hbilled hran hi hf
+    rcases Applied.faulted happlied hi' hf with
+      hkept | ⟨tid, partner, hevent, hsame, hsup, hrun, hnew⟩
     · exact .inl (by simp [hkept, wake_faulted hf])
-    · exact .inr ⟨tid, partner, hevent, hsame, hsup, hrun, by simp [hnew, wake, restarted]⟩
+    · exact .inr ⟨tid, partner, Overrun.restart htaken hevent, hsame, hsup, Billed.runs hbilled hrun,
+        by simp [hnew]⟩
   · intro i hrun
     have hnext := h.run
     rw [hrun] at hnext
@@ -1053,13 +1260,14 @@ theorem Step.contained {tasks tasks' : List Task} {channels : List Channel}
 -- PROVES: REQ-FLT-001
 -- PROVES: REQ-SUP-002
 /-- `step` never selects a faulted task, and revives one only when its
-supervisor, which runs, restarts it. -/
+supervisor, which runs, restarts it. Using a budget up is a fault like any
+other: the task stays stopped until then. -/
 theorem step_contains_faults (tasks : Slice Task) (channels : Slice Channel)
     (signals : Slice Signal) (interrupts : Slice Interrupt) (sleeps : Slice SleepState)
-    (event : kernel.Event) (now : U64) :
-    kernel.step tasks channels signals interrupts sleeps event now ⦃ d tasks' =>
-      Contained tasks.val tasks'.val event (answer d.run) ⦄ := by
-  apply WP.spec_mono (step_spec tasks channels signals interrupts sleeps event now)
+    (event : kernel.Event) (last now : U64) :
+    kernel.step tasks channels signals interrupts sleeps event last now ⦃ d tasks' =>
+      Contained tasks.val tasks'.val event now.val (answer d.run) ⦄ := by
+  apply WP.spec_mono (step_spec tasks channels signals interrupts sleeps event last now)
   rintro ⟨d, tasks'⟩ h
   exact Step.contained h
 
@@ -1403,7 +1611,8 @@ theorem WaitsPermitted.restart {tasks : List Task} {channels : List Channel}
     have : ∃ u, tasks[j]? = some u ∧ restarted u = t := by
       simpa [List.getElem?_modify] using hi
     obtain ⟨u, -, rfl⟩ := this
-    simp [waitsFor, partnerOf, restarted] at hp
+    simp only [waitsFor, partnerOf, restarted] at hp
+    split_ifs at hp
   · have : tasks[i]? = some t := by simpa [List.getElem?_modify, hji] using hi
     exact h i t p this hp
 
@@ -1611,7 +1820,10 @@ theorem Applied.attentive {tasks applied : List Task} {channels : List Channel}
     · split at h
       · split at h
         · obtain ⟨rfl, -⟩ := Prod.mk.inj h
-          exact Attentive.modify ha (by intro u _ hs; simp [restarted] at hs)
+          exact Attentive.modify ha (by
+            intro u _ hs
+            simp only [restarted] at hs
+            split_ifs at hs)
         · obtain ⟨rfl, -⟩ := Prod.mk.inj h
           exact ha
       · exact Attentive.fault ha h
@@ -1703,18 +1915,21 @@ it every task that waited for a task had a channel to it, and none waited
 for a message although it had a notification. -/
 theorem Step.consistent {tasks tasks' : List Task} {channels : List Channel}
     {signals : List Signal} {interrupts : List Interrupt} {sleeps : List SleepState}
-    {event : kernel.Event} {now : Nat} {run wakeAt sleep : Option Nat} {effect : kernel.Effect}
-    (h : Step tasks channels signals interrupts sleeps event now tasks' run wakeAt sleep effect)
+    {event : kernel.Event} {last now : Nat} {run wakeAt sleep : Option Nat}
+    {effect : kernel.Effect}
+    (h : Step tasks channels signals interrupts sleeps event last now tasks' run wakeAt sleep
+      effect)
     (hw : WaitsPermitted tasks channels) (ha : Attentive tasks) :
     Consistent tasks' channels run now := by
-  obtain ⟨applied, happlied, rfl⟩ := h.table
+  obtain ⟨ran, charged, taken, applied, -, hbilled, -, happlied, rfl⟩ := h.table
   refine ⟨?_, ?_, ?_, h.run⟩
   · intro t ht w hw
     obtain ⟨u, _, rfl⟩ := List.mem_map.mp ht
     exact Nat.le_of_lt (wakeTime_wake hw)
-  · exact WaitsPermitted.map (Applied.permitted happlied hw)
+  · exact WaitsPermitted.map (Applied.permitted happlied (Billed.permitted hbilled hw))
       (fun t p hp => by rwa [waitsFor_wake] at hp)
-  · exact Attentive.map (Applied.attentive happlied ha) (fun t => wake_receiving)
+  · exact Attentive.map (Applied.attentive happlied (Billed.attentive hbilled ha))
+      (fun t => wake_receiving)
 
 -- PROVES: REQ-KRN-003
 -- PROVES: REQ-NTF-003
@@ -1723,25 +1938,87 @@ from one, whatever the event. So a state that `consistent` does not accept
 at the next entry was not left by the kernel. -/
 theorem step_leaves_consistent (tasks : Slice Task) (channels : Slice Channel)
     (signals : Slice Signal) (interrupts : Slice Interrupt) (sleeps : Slice SleepState)
-    (event : kernel.Event) (now : U64) (current : Option Nat)
-    (last : Nat) (h : Consistent tasks.val channels.val current last) :
-    kernel.step tasks channels signals interrupts sleeps event now ⦃ d tasks' =>
+    (event : kernel.Event) (last now : U64) (current : Option Nat)
+    (h : Consistent tasks.val channels.val current last.val) :
+    kernel.step tasks channels signals interrupts sleeps event last now ⦃ d tasks' =>
       Consistent tasks'.val channels.val (answer d.run) now.val ⦄ := by
-  apply WP.spec_mono (step_spec tasks channels signals interrupts sleeps event now)
+  apply WP.spec_mono (step_spec tasks channels signals interrupts sleeps event last now)
   rintro ⟨d, tasks'⟩ hstep
   exact Step.consistent hstep h.permitted h.attentive
 
 /-! ## The processor is awake when a task is due -/
 
-/-- What `Step` specifies sets the timer for a time after the entry, and for
-no later than the earliest wake-up time of the tasks. -/
-theorem Step.timely {tasks tasks' : List Task} {channels : List Channel}
+/-- The earliest wake-up time of a table is no later than any time that is
+the earliest. -/
+theorem NextDeadline.le {tasks : List Task} {a : Option Nat} {due : Nat}
+    (ha : NextDeadline tasks a) (hd : NextDeadline tasks (some due)) :
+    ∃ d, a = some d ∧ d ≤ due := by
+  obtain ⟨⟨t, ht, hw⟩, _⟩ := hd
+  cases a with
+  | none =>
+    simp only [NextDeadline] at ha
+    simp [ha t ht] at hw
+  | some d => exact ⟨d, rfl, ha.2 t ht due hw⟩
+
+/-- What `Step` specifies sets the timer for no later than the earliest
+wake-up time of the tasks. -/
+theorem Step.punctual {tasks tasks' : List Task} {channels : List Channel}
     {signals : List Signal} {interrupts : List Interrupt} {sleeps : List SleepState}
-    {event : kernel.Event} {now : Nat} {run wakeAt sleep : Option Nat} {effect : kernel.Effect}
-    (h : Step tasks channels signals interrupts sleeps event now tasks' run wakeAt sleep effect)
+    {event : kernel.Event} {last now : Nat} {run wakeAt sleep : Option Nat}
+    {effect : kernel.Effect}
+    (h : Step tasks channels signals interrupts sleeps event last now tasks' run wakeAt sleep
+      effect)
+    {due : Nat} (hd : NextDeadline tasks' (some due)) :
+    ∃ alarm, wakeAt = some alarm ∧ alarm ≤ due := by
+  obtain ⟨due0, hdue, htimed⟩ := h.timed
+  obtain ⟨d, rfl, hle⟩ := NextDeadline.le hdue hd
+  cases run with
+  | some next =>
+    obtain ⟨rfl, -⟩ := htimed
+    cases hl : Expiry tasks' next now with
+    | none => exact ⟨d, by simp [sooner], hle⟩
+    | some l => exact ⟨min d l, by simp [sooner], by omega⟩
+  | none =>
+    cases sleep with
+    | none => exact absurd htimed.1 (by simp)
+    | some depth =>
+      obtain ⟨-, -, wake, -, hearly⟩ := htimed
+      cases wakeAt with
+      | none => simp [Early] at hearly
+      | some alarm =>
+        simp only [Early] at hearly
+        exact ⟨alarm, rfl, by omega⟩
+
+/-- What `Step` specifies sets the timer for no later than the time by which
+the task that runs has used its budget up, or its period ends. -/
+theorem Step.within {tasks tasks' : List Task} {channels : List Channel}
+    {signals : List Signal} {interrupts : List Interrupt} {sleeps : List SleepState}
+    {event : kernel.Event} {last now : Nat} {run wakeAt sleep : Option Nat}
+    {effect : kernel.Effect}
+    (h : Step tasks channels signals interrupts sleeps event last now tasks' run wakeAt sleep
+      effect)
+    {tid limit : Nat} (hr : run = some tid) (hl : Expiry tasks' tid now = some limit) :
+    ∃ alarm, wakeAt = some alarm ∧ alarm ≤ limit := by
+  obtain ⟨due, -, htimed⟩ := h.timed
+  subst hr
+  obtain ⟨rfl, -⟩ := htimed
+  rw [hl]
+  cases due with
+  | none => exact ⟨limit, by simp [sooner], Nat.le_refl _⟩
+  | some d => exact ⟨min d limit, by simp [sooner], by omega⟩
+
+/-- What `Step` specifies sets the timer for a time after the entry, unless
+the budget of the task that runs allows no later one. -/
+theorem Step.ahead {tasks tasks' : List Task} {channels : List Channel}
+    {signals : List Signal} {interrupts : List Interrupt} {sleeps : List SleepState}
+    {event : kernel.Event} {last now : Nat} {run wakeAt sleep : Option Nat}
+    {effect : kernel.Effect}
+    (h : Step tasks channels signals interrupts sleeps event last now tasks' run wakeAt sleep
+      effect)
     {alarm : Nat} (ha : wakeAt = some alarm) :
-    now < alarm ∧ ∃ due, NextDeadline tasks' (some due) ∧ alarm ≤ due := by
-  obtain ⟨applied, _, rfl⟩ := h.table
+    now < alarm ∨
+      ∃ tid limit, run = some tid ∧ Expiry tasks' tid now = some limit ∧ limit ≤ now := by
+  obtain ⟨ran, charged, taken, applied, -, -, -, -, rfl⟩ := h.table
   obtain ⟨due, hdue, htimed⟩ := h.timed
   -- Every task that still sleeps is due after this entry.
   have later : ∀ d, due = some d → now < d := by
@@ -1752,9 +2029,30 @@ theorem Step.timely {tasks tasks' : List Task} {channels : List Channel}
   subst ha
   cases run with
   | some next =>
-    obtain ⟨rfl, _⟩ := htimed
-    exact ⟨later alarm rfl, alarm, hdue, Nat.le_refl _⟩
+    obtain ⟨hw, -⟩ := htimed
+    cases hl : Expiry (applied.map (wake now)) next now with
+    | none =>
+      rw [hl] at hw
+      cases due with
+      | none => simp [sooner] at hw
+      | some d =>
+        simp only [sooner, Option.some.injEq] at hw
+        subst hw
+        exact .inl (later _ rfl)
+    | some l =>
+      by_cases hnow : l ≤ now
+      · exact .inr ⟨next, l, rfl, hl, hnow⟩
+      · rw [hl] at hw
+        cases due with
+        | none =>
+          simp only [sooner, Option.some.injEq] at hw
+          exact .inl (by omega)
+        | some d =>
+          simp only [sooner, Option.some.injEq] at hw
+          have := later d rfl
+          exact .inl (by omega)
   | none =>
+    refine .inl ?_
     cases sleep with
     | none => exact absurd htimed.2.2 (by simp)
     | some depth =>
@@ -1764,7 +2062,6 @@ theorem Step.timely {tasks tasks' : List Task} {channels : List Channel}
       | some d =>
         simp only [Early] at hearly
         have hlater := later d rfl
-        refine ⟨?_, d, hdue, by omega⟩
         rcases hmay with h0 | ⟨_, w, hw, ht⟩
         · subst h0
           simp only [wakeOf, Option.some.injEq] at hwake
@@ -1776,26 +2073,38 @@ theorem Step.timely {tasks tasks' : List Task} {channels : List Channel}
 
 -- PROVES: REQ-SLP-002
 -- PROVES: REQ-TIME-001
-/-- `step` sets the timer for a time after the entry and for no later than
-the earliest wake-up time of the tasks, whether the processor sleeps or
-not. `Step` says how much earlier: by the time that waking takes. -/
+-- PROVES: REQ-BUD-003
+/-- `step` sets the timer for no later than the earliest wake-up time of the
+tasks, whether the processor sleeps or not, and for no later than the time
+by which the task that runs has used its budget up or its period ends. It
+sets it for a time after the entry, unless that budget allows no later
+one. `Step` says how much earlier than a wake-up time: by the time that
+waking takes. -/
 theorem step_wakes_in_time (tasks : Slice Task) (channels : Slice Channel)
     (signals : Slice Signal) (interrupts : Slice Interrupt) (sleeps : Slice SleepState)
-    (event : kernel.Event) (now : U64) :
-    kernel.step tasks channels signals interrupts sleeps event now ⦃ d tasks' =>
+    (event : kernel.Event) (last now : U64) :
+    kernel.step tasks channels signals interrupts sleeps event last now ⦃ d tasks' =>
+      (∀ due, NextDeadline tasks'.val (some due) →
+        ∃ alarm, deadline d.wake_at = some alarm ∧ alarm ≤ due) ∧
+      (∀ tid limit, answer d.run = some tid → Expiry tasks'.val tid now.val = some limit →
+        ∃ alarm, deadline d.wake_at = some alarm ∧ alarm ≤ limit) ∧
       ∀ alarm, deadline d.wake_at = some alarm →
-        now.val < alarm ∧ ∃ due, NextDeadline tasks'.val (some due) ∧ alarm ≤ due ⦄ := by
-  apply WP.spec_mono (step_spec tasks channels signals interrupts sleeps event now)
-  rintro ⟨d, tasks'⟩ hstep alarm ha
-  exact Step.timely hstep ha
+        now.val < alarm ∨ ∃ tid limit, answer d.run = some tid ∧
+          Expiry tasks'.val tid now.val = some limit ∧ limit ≤ now.val ⦄ := by
+  apply WP.spec_mono (step_spec tasks channels signals interrupts sleeps event last now)
+  rintro ⟨d, tasks'⟩ hstep
+  exact ⟨fun _ hd => Step.punctual hstep hd, fun _ _ hr hl => Step.within hstep hr hl,
+    fun _ ha => Step.ahead hstep ha⟩
 
 /-- What `Step` specifies says that no task can run again exactly if none
 is runnable, none waits for a time, and none waits for a message that an
 interrupt of its own can bring. -/
 theorem Step.over {tasks tasks' : List Task} {channels : List Channel}
     {signals : List Signal} {interrupts : List Interrupt} {sleeps : List SleepState}
-    {event : kernel.Event} {now : Nat} {run wakeAt sleep : Option Nat} {effect : kernel.Effect}
-    (h : Step tasks channels signals interrupts sleeps event now tasks' run wakeAt sleep effect) :
+    {event : kernel.Event} {last now : Nat} {run wakeAt sleep : Option Nat}
+    {effect : kernel.Effect}
+    (h : Step tasks channels signals interrupts sleeps event last now tasks' run wakeAt sleep
+      effect) :
     sleep = none ↔
       run = none ∧ (∀ t ∈ tasks', wakeTime t = none) ∧ ¬ Expected tasks' interrupts := by
   obtain ⟨due, hdue, htimed⟩ := h.timed
@@ -1822,11 +2131,11 @@ none waits for a time, and none waits for a message that an interrupt of
 its own can bring. -/
 theorem step_says_when_nothing_can_run (tasks : Slice Task) (channels : Slice Channel)
     (signals : Slice Signal) (interrupts : Slice Interrupt) (sleeps : Slice SleepState)
-    (event : kernel.Event) (now : U64) :
-    kernel.step tasks channels signals interrupts sleeps event now ⦃ d tasks' =>
+    (event : kernel.Event) (last now : U64) :
+    kernel.step tasks channels signals interrupts sleeps event last now ⦃ d tasks' =>
       answer d.sleep = none ↔ answer d.run = none ∧
         (∀ t ∈ tasks'.val, wakeTime t = none) ∧ ¬ Expected tasks'.val interrupts.val ⦄ := by
-  apply WP.spec_mono (step_spec tasks channels signals interrupts sleeps event now)
+  apply WP.spec_mono (step_spec tasks channels signals interrupts sleeps event last now)
   rintro ⟨d, tasks'⟩ hstep
   exact Step.over hstep
 

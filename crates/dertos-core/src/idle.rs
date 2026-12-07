@@ -9,6 +9,7 @@
 
 use crate::config::{Interrupt, SleepState};
 use crate::task::{Task, TaskState};
+use crate::timer::span;
 
 /// The depth that the tasks which wait for a message allow: that of the
 /// one that allows least, and `deepest` if none waits.
@@ -102,11 +103,7 @@ pub fn rest(
 ) -> (Option<usize>, Option<u64>) {
     match due {
         Some(at) => {
-            #[expect(
-                clippy::implicit_saturating_sub,
-                reason = "`u64::saturating_sub` would be one more function of the standard library whose model by Aeneas the proofs rest on"
-            )]
-            let spare = if now < at { at - now } else { 0 };
+            let spare = span(now, at);
             let (depth, wake) = deepest(sleeps, bound(tasks, sleeps.len()), Some(spare));
             (Some(depth), Some(at - wake))
         }
@@ -146,6 +143,9 @@ mod tests {
             priority: 0,
             on_fault: OnFault::Stop,
             depth,
+            budget: None,
+            left: 0,
+            until: 0,
             state,
             pending: 0,
         }

@@ -97,3 +97,6 @@ in a generated file.
   with ADR 0019, and how deep a task lets the machine sleep is a field of
   the task's entry. The validator judges neither: a task can only make
   the sleep lighter.
+- A time budget is a field of the task's entry too, added with ADR 0020.
+  The validator accepts only a budget that is some time and no more than
+  its period.

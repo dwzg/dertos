@@ -1,4 +1,5 @@
 import DeRTOS.Spec.Config
+import DeRTOS.Spec.Budget
 import DeRTOS.Spec.Idle
 import DeRTOS.Spec.Sched
 import DeRTOS.Spec.Timer
@@ -115,8 +116,11 @@ def supervisorOf (t : Task) : Option Nat :=
   | .Report supervisor _ => some supervisor.val
   | _ => none
 
-/-- The task once it has been restarted: runnable, with no notification. -/
-def restarted (t : Task) : Task := { t with state := .Runnable, pending := 0#u32 }
+/-- The task once it has been restarted: with no notification, and
+runnable, unless it has a budget and nothing left of it. Then it sleeps
+until its period is over. -/
+def restarted (t : Task) : Task :=
+  { t with state := if Spent t then .Sleeping t.until else .Runnable, pending := 0#u32 }
 
 open Classical in
 /-- Task `tid` restarts task `partner`. If it is not the supervisor of that
@@ -253,40 +257,70 @@ def Applied (tasks : List Task) (channels : List Channel) (signals : List Signal
       Caused tasks channels signals interrupts outcome event) ∧
     ((∃ tid, source event = some tid ∧ ¬ Runs tasks tid) → outcome = (tasks, .Nothing))
 
+/-- An event that the task that ran has not caused, and that the timer has
+not caused for it: the interrupt of a device. -/
+def Foreign : kernel.Event → Prop
+  | .Interrupt _ => True
+  | _ => False
+
+/-- What the kernel takes an event for when task `ran` has run until now. If
+that task has a budget and nothing left of it, the event is its fault,
+whether it is the timer or a call of the task: it has run on with nothing
+left. Only the interrupt of a device is still what it is, and so is every
+event while something is left. -/
+def Overrun (tasks : List Task) (ran : Option Nat) (event taken : kernel.Event) : Prop :=
+  (∃ tid : Usize, ¬ Foreign event ∧ ran = some tid.val ∧ Overdrawn tasks tid.val ∧
+      taken = .Fault tid) ∨
+    (taken = event ∧ (¬ Foreign event → ∀ tid, ran = some tid → ¬ Overdrawn tasks tid))
+
+/-- The earlier of two times, of which either may be none. -/
+def sooner : Option Nat → Option Nat → Option Nat
+  | some a, some b => some (min a b)
+  | some a, none => some a
+  | none, b => b
+
 /-- The timer and the sleep that a kernel entry at time `now` must decide
 for the task table that it leaves. While a task runs, the timer is set for
-the earliest wake-up time of the tasks, and the processor does not sleep.
-While none runs, both are what `Rest` says. -/
+the earliest wake-up time of the tasks, or for the time by which the task
+has used its budget up or its period ends, if that is earlier, and the
+processor does not sleep. While none runs, both are what `Rest` says. -/
 def Timed (tasks : List Task) (interrupts : List Interrupt) (sleeps : List SleepState)
     (now : Nat) (run wakeAt sleep : Option Nat) : Prop :=
   ∃ due, NextDeadline tasks due ∧
     match run with
-    | some _ => wakeAt = due ∧ sleep = some 0
+    | some tid => wakeAt = sooner due (Expiry tasks tid now) ∧ sleep = some 0
     | none => Rest tasks interrupts sleeps due now sleep wakeAt
 
-/-- What one kernel entry at time `now` must achieve: the new task table is
-the old one with the event applied and every due sleeper woken, what else
-the shell does is what the event has it do, and the decision is the
-scheduler's answer for that new table, with the timer and the sleep that
-belong to it. -/
+/-- What one kernel entry at time `now` must achieve, when the entry before
+was at time `last`: the new task table is the old one with the task charged
+that the scheduler had selected and that has run since, the event applied,
+or the fault of that task if it has used its budget up and `Overrun` says
+so, and every due sleeper woken. What else the shell does is
+what the event has it do, and the decision is the scheduler's answer for
+that new table, with the timer and the sleep that belong to it. -/
 structure Step (tasks : List Task) (channels : List Channel) (signals : List Signal)
-    (interrupts : List Interrupt) (sleeps : List SleepState) (event : kernel.Event) (now : Nat)
-    (tasks' : List Task) (run wakeAt sleep : Option Nat) (effect : kernel.Effect) : Prop where
-  table : ∃ applied, Applied tasks channels signals interrupts (applied, effect) event ∧
+    (interrupts : List Interrupt) (sleeps : List SleepState) (event : kernel.Event)
+    (last now : Nat) (tasks' : List Task) (run wakeAt sleep : Option Nat)
+    (effect : kernel.Effect) : Prop where
+  table : ∃ ran charged taken applied, PickNext tasks ran ∧
+    Billed tasks ran last now charged ∧ Overrun charged ran event taken ∧
+    Applied charged channels signals interrupts (applied, effect) taken ∧
     tasks' = applied.map (wake now)
   timed : Timed tasks' interrupts sleeps now run wakeAt sleep
   run : PickNext tasks' run
 
-/-- What a kernel entry must never do: it leaves every faulted task exactly
-as it was, unless the event is that the supervisor of the task, which runs,
-restarts it; and the task it selects, if any, is runnable. Together: a
-faulted task does not run again until its supervisor restarts it. -/
-structure Contained (tasks tasks' : List Task) (event : kernel.Event) (run : Option Nat) :
-    Prop where
+/-- What a kernel entry at time `now` must never do: it leaves every faulted
+task exactly as it was, unless the event is that the supervisor of the task,
+which runs, restarts it; and the task it selects, if any, is runnable.
+Together: a faulted task does not run again until its supervisor restarts
+it. -/
+structure Contained (tasks tasks' : List Task) (event : kernel.Event) (now : Nat)
+    (run : Option Nat) : Prop where
   faulted : ∀ (i : Nat) (t : Task),
     tasks[i]? = some t → t.state = .Faulted → tasks'[i]? = some t ∨
       ∃ tid partner, event = .Restart tid partner ∧ partner.val = i ∧
-        supervisorOf t = some tid.val ∧ Runs tasks tid.val ∧ tasks'[i]? = some (restarted t)
+        supervisorOf t = some tid.val ∧ Runs tasks tid.val ∧
+        tasks'[i]? = some (wake now (restarted t))
   run : ∀ (i : Nat), run = some i → ∃ t, tasks'[i]? = some t ∧ Runnable t
 
 /-- The form in which the kernel keeps a task state between two entries: a

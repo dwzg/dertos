@@ -6,6 +6,16 @@
 
 use crate::task::{Task, TaskState};
 
+/// The time from `from` to `to`: nothing if `to` is not later.
+#[expect(
+    clippy::implicit_saturating_sub,
+    reason = "`u64::saturating_sub` would be one more function of the standard library whose model by Aeneas the proofs rest on"
+)]
+// IMPLEMENTS: REQ-KRN-001
+pub fn span(from: u64, to: u64) -> u64 {
+    if from < to { to - from } else { 0 }
+}
+
 /// Returns the earliest wake-up time among all sleeping tasks, or `None` when
 /// no task is sleeping.
 ///
@@ -63,6 +73,9 @@ mod tests {
             priority,
             on_fault: OnFault::Stop,
             depth: 0,
+            budget: None,
+            left: 0,
+            until: 0,
             state,
             pending: 0,
         }

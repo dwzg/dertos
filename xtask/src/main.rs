@@ -135,13 +135,15 @@ const SCENARIOS: &[&str] = &[
     "irq",
     "supervisor",
     "sleep",
+    "budget",
     "selftest",
 ];
 const EXPECTED_DIR: &str = "boards/qemu/expected";
 
-/// How long a scenario may run before it counts as hung. It takes a second
-/// or two at most: the emulated clock does not wait for real time.
-const QEMU_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a scenario may run before it counts as hung. Most take a second
+/// or two, because the emulated clock does not wait for real time; the
+/// comparison with the model in `selftest` takes fifteen on a fast machine.
+const QEMU_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Crates whose host tests also run under Miri, which looks for undefined
 /// behaviour.

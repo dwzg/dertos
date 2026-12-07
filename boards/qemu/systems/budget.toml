@@ -1,0 +1,27 @@
+# The tasks of the `budget` scenario (tasks/src/bin/budget-*.rs). `hog`
+# never gives up the processor, and may have it for three milliseconds in
+# every ten. `watch` is its supervisor. `worker` is less urgent than `hog`
+# and still runs.
+
+[[task]]
+name = "watch"
+priority = 0
+criticality = 0
+stack = 1024
+code = 4096
+
+[[task]]
+name = "hog"
+priority = 1
+criticality = 0
+stack = 1024
+code = 4096
+budget = { time = 3000, period = 10000 }
+fault = { task = "watch", bits = 0b1 }
+
+[[task]]
+name = "worker"
+priority = 2
+criticality = 0
+stack = 1024
+code = 4096

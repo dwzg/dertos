@@ -104,8 +104,10 @@ task never stops or restarts a more critical one.
   that has itself faulted hears nothing, and its tasks stay stopped;
   what its own fault means is in its own entry.
 - Not here: a restart that the kernel makes by itself, a limit to how
-  long a task may stay faulted, and supervision of deadlines. The last
-  comes with time budgets and the watchdog (Phase 5).
+  long a task may stay faulted, and supervision of deadlines. A task
+  that runs for too long is stopped by its time budget (ADR 0020); one
+  that stays silent is noticed once a task can wait with a time limit,
+  and a kernel that hangs by the watchdog.
 - The start-up code's zeroing of variables is now tested: a restarted
   task finds a variable zero that it had changed (ADR 0014).
 - The kernel has seven system calls. The table of tasks has one more

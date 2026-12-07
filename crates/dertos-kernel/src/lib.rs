@@ -196,6 +196,8 @@ pub struct Kernel<'a, B: Board, C: Registers, const N: usize> {
     states: [Stored; N],
     /// The notifications of each task that it has not taken yet.
     pending: [u32; N],
+    /// What each task has left of its budget, and until when.
+    accounts: [(u64, u64); N],
     contexts: [C; N],
     /// The task that runs, or [`IDLE`].
     current: usize,
@@ -231,6 +233,8 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
             // entry turns into every task being runnable.
             states: [store(TaskState::Sleeping(0)); N],
             pending: [0; N],
+            // No period has begun: each begins when its task first runs.
+            accounts: [(0, 0); N],
             contexts,
             current: IDLE,
             last: 0,
@@ -246,15 +250,19 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
             priority: task.priority,
             on_fault: task.on_fault,
             depth: task.depth,
+            budget: task.budget,
+            left: 0,
+            until: 0,
             state: TaskState::Faulted,
             pending: 0,
         });
-        for ((task, stored), pending) in tasks.iter_mut().zip(&self.states).zip(self.pending) {
+        let kept = self.states.iter().zip(self.pending).zip(self.accounts);
+        for (task, ((stored, pending), (left, until))) in tasks.iter_mut().zip(kept) {
             match restore(*stored) {
                 Some(state) => task.state = state,
                 None => self.board.halt(Halt::StateCorrupt),
             }
-            task.pending = pending;
+            (task.pending, task.left, task.until) = (pending, left, until);
         }
         let current = (self.current != IDLE).then_some(self.current);
         if !consistent(&tasks, self.tables.channels, current, self.last) {
@@ -282,6 +290,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     // IMPLEMENTS: REQ-IRQ-003
     // IMPLEMENTS: REQ-SUP-003
     // IMPLEMENTS: REQ-SLP-004
+    // IMPLEMENTS: REQ-BUD-005
     pub fn enter(&mut self, trap: Trap, context: &mut C, stack: Range<u64>) -> Option<usize> {
         let Tables {
             tasks: config,
@@ -327,10 +336,12 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
             self.tables.interrupts,
             self.tables.sleeps,
             event,
+            self.last,
             now,
         );
         self.states = tasks.map(|task| store(task.state));
         self.pending = tasks.map(|task| task.pending);
+        self.accounts = tasks.map(|task| (task.left, task.until));
         self.last = now;
         self.current = decision.run.unwrap_or(IDLE);
         self.perform(decision.effect);
@@ -401,8 +412,7 @@ mod tests {
     extern crate std;
 
     use super::*;
-    use dertos_core::config::Access;
-    use dertos_core::config::OnFault;
+    use dertos_core::config::{Budget, OnFault};
     use dertos_core::kernel::{
         SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_RESTART, SYS_SLEEP_UNTIL,
     };
@@ -464,6 +474,7 @@ mod tests {
             stack,
             on_fault: OnFault::Stop,
             depth: 2,
+            budget: None,
         }
     }
 
@@ -978,6 +989,41 @@ mod tests {
             (resumes, context)
         };
         assert_eq!((resumes, context), (Some(0), server([7; 6])));
+    }
+
+    // TESTS: REQ-BUD-005
+    #[test]
+    fn a_task_is_charged_from_entry_to_entry_and_stopped_when_its_budget_is_used_up() {
+        // The less urgent task may run for 30 ticks in every 100.
+        let budget = Some(Budget {
+            ticks: 30,
+            period: 100,
+        });
+        let tasks = [TASKS[0], TaskConfig { budget, ..TASKS[1] }];
+        let mut board = TestBoard::default();
+        let mut kernel: TestKernel =
+            Kernel::boot(&mut board, tables(&tasks, &REGIONS), |_, _, s| {
+                Some(at(u64::from(s.base) + u64::from(s.size)))
+            });
+        assert_eq!(enter(&mut kernel, Trap::Timer, at(0)), Some(0x200));
+        // It begins to run at 200: the timer is set for the end of its
+        // budget, not for when the other task wakes.
+        kernel.board.now = 200;
+        assert_eq!(sleep(&mut kernel, 0x1F0, 1000), Some(0x300));
+        assert_eq!(kernel.board.alarm, Some(230));
+        // An entry at 210 for something else: what is left is kept from
+        // entry to entry, and the timer stays where it was.
+        kernel.board.now = 210;
+        assert_eq!(enter(&mut kernel, Trap::Interrupt, at(0x2F0)), Some(0x2F0));
+        assert_eq!(kernel.board.alarm, Some(230));
+        // It still runs at 230: it is stopped, and nothing runs until the
+        // other task wakes.
+        kernel.board.now = 230;
+        assert_eq!(enter(&mut kernel, Trap::Timer, at(0x2E0)), None);
+        assert_eq!(kernel.board.alarm, Some(1000));
+        kernel.board.now = 1000;
+        assert_eq!(enter(&mut kernel, Trap::Timer, at(0)), Some(0x1F0));
+        assert_eq!(sleep(&mut kernel, 0x1F0, 2000), None);
     }
 
     // TESTS: REQ-SLP-004

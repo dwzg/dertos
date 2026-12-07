@@ -9,7 +9,7 @@
 //! allocation and no randomness, so the same check runs on the development
 //! machine and on every target, and visits the same cases everywhere.
 
-use dertos_core::config::{Channel, Interrupt, OnFault, Signal, SleepState};
+use dertos_core::config::{Budget, Channel, Interrupt, OnFault, Signal, SleepState};
 use dertos_core::kernel::{self, Event};
 use dertos_core::task::{Task, TaskState};
 
@@ -97,6 +97,33 @@ const SLEEPS: [SleepState; 2] = [SleepState { wake: 1 }, SleepState { wake: u64:
 /// second; and deeper than there is, into the second and into the first.
 const DEPTHS: [[usize; MAX_TASKS]; 2] = [[0, 1, 2], [usize::MAX, 2, 1]];
 
+/// The budget of each task of a table, with what it has left and until
+/// when, in two ways. None, the least in the longest period with nothing
+/// left, and the most in the shortest with something left. And the least
+/// with a period that is over, none although an account is kept, and a
+/// budget of nothing, which the validator refuses.
+const BUDGETS: [[(Option<Budget>, u64, u64); MAX_TASKS]; 2] = [
+    [
+        (None, 0, 0),
+        (budget(1, u64::MAX), 0, u64::MAX),
+        (budget(u64::MAX, 1), 1, u64::MAX),
+    ],
+    [
+        (budget(1, 1), 1, 0),
+        (None, u64::MAX, u64::MAX),
+        (budget(0, 0), 0, u64::MAX),
+    ],
+];
+
+/// The times of two entries, one after the other: no time between them,
+/// and all the time there is. The check also runs on every target, where
+/// a third pair would make it half as long again; Kani covers every pair.
+const ENTRIES: [(u64, u64); 2] = [(0, 0), (0, u64::MAX)];
+
+const fn budget(ticks: u64, period: u64) -> Option<Budget> {
+    Some(Budget { ticks, period })
+}
+
 const fn report(to: usize, bits: u32) -> OnFault {
     OnFault::Report { to, bits }
 }
@@ -140,10 +167,9 @@ fn task(variant: usize) -> Task {
     };
     Task {
         priority,
-        on_fault: OnFault::Stop,
-        depth: 0,
         state,
         pending,
+        ..IDLE
     }
 }
 
@@ -222,22 +248,27 @@ pub fn check() -> Result<u32, &'static str> {
     for len in 0..=MAX_TASKS {
         // Each table of this length is a number with one digit per task.
         for table in (0..VARIANTS.pow(len as u32)).step_by(EVERY[len]) {
-            for (policies, depths) in POLICIES.into_iter().zip(DEPTHS) {
+            for ((policies, depths), budgets) in POLICIES.into_iter().zip(DEPTHS).zip(BUDGETS) {
                 let mut tasks = [IDLE; MAX_TASKS];
                 let mut digits = table;
-                let ways = policies.into_iter().zip(depths);
-                for (slot, (on_fault, depth)) in tasks[..len].iter_mut().zip(ways) {
+                let ways = policies.into_iter().zip(depths).zip(budgets);
+                for (slot, ((on_fault, depth), (budget, left, until))) in
+                    tasks[..len].iter_mut().zip(ways)
+                {
                     *slot = Task {
                         on_fault,
                         depth,
+                        budget,
+                        left,
+                        until,
                         ..task(digits % VARIANTS)
                     };
                     digits /= VARIANTS;
                 }
-                for now in TIMES {
+                for (last, now) in ENTRIES {
                     for_each_event(|event| {
                         cases += 1;
-                        compare(&tasks[..len], TABLES, event, now)
+                        compare(&tasks[..len], TABLES, event, last, now)
                     })?;
                 }
             }
@@ -256,6 +287,10 @@ mod tests {
     // TESTS: REQ-SLP-001
     // TESTS: REQ-SLP-002
     // TESTS: REQ-SLP-003
+    // TESTS: REQ-BUD-001
+    // TESTS: REQ-BUD-002
+    // TESTS: REQ-BUD-003
+    // TESTS: REQ-BUD-004
     #[test]
     fn core_agrees_with_model_on_every_enumerated_case() {
         assert_eq!(check(), Ok(CASES));
@@ -263,9 +298,10 @@ mod tests {
 
     /// What `check` returns, worked out by hand: 405 system calls, 44 states
     /// and 256 times 6 contents of what is kept of one, and for each of
-    /// 1 + 44 + 1936 + 1608 tables, 2 ways to deal with faults and to let
-    /// the machine sleep, 2 times and 129 events. The `selftest` scenario prints the same number on every
-    /// target.
+    /// 1 + 44 + 1936 + 1608 tables, 2 ways to deal with faults, to let the
+    /// machine sleep and to limit the time of the tasks, 2 pairs of times
+    /// and 129 events. The `selftest` scenario prints the same number on
+    /// every target.
     const CASES: u32 = 405 + 44 + 256 * 6 + 3589 * 2 * 2 * 129;
 
     #[test]

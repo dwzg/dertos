@@ -1,7 +1,7 @@
 //! Task descriptors, and the form in which the kernel keeps the state of a
 //! task between two entries.
 
-use crate::config::OnFault;
+use crate::config::{Budget, OnFault};
 
 /// What a task is currently doing.
 #[derive(Clone, Copy)]
@@ -31,6 +31,13 @@ pub struct Task {
     pub on_fault: OnFault,
     /// How deep the machine may sleep while the task waits for a message.
     pub depth: usize,
+    /// How much processor time the task may use, if that is limited.
+    pub budget: Option<Budget>,
+    /// What is left of the budget in the period that ends at `until`.
+    pub left: u64,
+    /// When the period ends. From then on the task has its whole budget
+    /// again, and a new period begins when it next runs.
+    pub until: u64,
     /// Current state.
     pub state: TaskState,
     /// The notifications that the task has not taken yet: one bit each.

@@ -43,6 +43,15 @@ pub mod sleep {
     pub const DONE: u32 = 0b1;
 }
 
+/// The tasks of the scenario `budget`, as its system numbers them, and the
+/// notification that a fault of `hog` sets for its supervisor.
+pub mod budget {
+    include!(concat!(env!("OUT_DIR"), "/budget.rs"));
+
+    /// `hog` has faulted.
+    pub const HOG_FAULTED: u32 = 0b1;
+}
+
 /// The tasks of the scenario `notify`, as its system numbers them.
 pub mod notify {
     include!(concat!(env!("OUT_DIR"), "/notify.rs"));

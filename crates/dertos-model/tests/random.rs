@@ -13,7 +13,7 @@ use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use dertos_core::config::{
-    Access, Channel, Interrupt, OnFault, Owner, Region, Signal, SleepState, TaskConfig,
+    Access, Budget, Channel, Interrupt, OnFault, Owner, Region, Signal, SleepState, TaskConfig,
 };
 use dertos_core::kernel::{
     self, Effect, Event, SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_RESTART, SYS_SEND,
@@ -30,7 +30,27 @@ const TASKS: usize = 6;
 /// copied freely (nothing in the kernel needs it), so the tests generate
 /// recipes and build the real values from them.
 #[derive(Clone, Copy, Debug)]
-struct TaskRecipe(u8, StateRecipe, u32, PolicyRecipe, usize);
+struct TaskRecipe(u8, StateRecipe, u32, PolicyRecipe, usize, AccountRecipe);
+
+/// A budget as ticks and period, if any, what is left of it and until when.
+type AccountRecipe = (Option<(u64, u64)>, u64, u64);
+
+fn budget(recipe: Option<(u64, u64)>) -> Option<Budget> {
+    recipe.map(|(ticks, period)| Budget { ticks, period })
+}
+
+/// Any budget, also one that the validator refuses, and any account. Mostly
+/// short enough to be used up and to begin anew between a few events.
+fn any_account() -> impl Strategy<Value = AccountRecipe> {
+    let short = (0..30u64, 0..60u64);
+    let budget = prop_oneof![
+        Just(None),
+        short.prop_map(Some),
+        any::<(u64, u64)>().prop_map(Some)
+    ];
+    let time = || prop_oneof![0..200u64, any::<u64>()];
+    (budget, time(), time())
+}
 
 /// What the fault of a task means.
 #[derive(Clone, Copy, Debug)]
@@ -83,6 +103,9 @@ impl TaskRecipe {
             priority: self.0,
             on_fault: self.3.on_fault(),
             depth: self.4,
+            budget: budget(self.5.0),
+            left: self.5.1,
+            until: self.5.2,
             state,
             pending: self.2,
         }
@@ -101,11 +124,17 @@ fn any_task() -> impl Strategy<Value = TaskRecipe> {
     ];
     let pending = prop_oneof![Just(0u32), 0..8u32, any::<u32>()];
     // Now and then the supervisor is a task that does not exist.
-    (0..4u8, state, pending, any_policy(TASKS + 1), 0..5usize).prop_map(
-        |(priority, state, pending, policy, depth)| {
-            TaskRecipe(priority, state, pending, policy, depth)
-        },
-    )
+    let parts = (
+        0..4u8,
+        state,
+        pending,
+        any_policy(TASKS + 1),
+        0..5usize,
+        any_account(),
+    );
+    parts.prop_map(|(priority, state, pending, policy, depth, account)| {
+        TaskRecipe(priority, state, pending, policy, depth, account)
+    })
 }
 
 /// Up to three sleep states: how long waking from each takes. Mostly short
@@ -227,6 +256,10 @@ proptest! {
     // TESTS: REQ-SLP-001
     // TESTS: REQ-SLP-002
     // TESTS: REQ-SLP-003
+    // TESTS: REQ-BUD-001
+    // TESTS: REQ-BUD-002
+    // TESTS: REQ-BUD-003
+    // TESTS: REQ-BUD-004
     #[test]
     fn core_follows_the_model_through_a_sequence_of_events(
         tasks in prop::collection::vec(any_task(), 0..=TASKS),
@@ -248,6 +281,7 @@ proptest! {
         };
         let mut now = 0u64;
         for (recipe, pause) in steps {
+            let last = now;
             now += pause;
             let decided = kernel::step(
                 &mut core_tasks,
@@ -256,9 +290,10 @@ proptest! {
                 &interrupts,
                 &sleeps,
                 recipe.event(),
+                last,
                 now,
             );
-            let expected = model::step(&mut model_tasks, tables, recipe.event(), now);
+            let expected = model::step(&mut model_tasks, tables, recipe.event(), last, now);
             prop_assert_eq!(decided.run, expected.run);
             prop_assert_eq!(decided.wake_at, expected.wake_at);
             prop_assert_eq!(decided.sleep, expected.sleep);
@@ -394,11 +429,16 @@ proptest! {
     // TESTS: REQ-IRQ-003
     // TESTS: REQ-SUP-003
     // TESTS: REQ-SLP-004
+    // TESTS: REQ-BUD-005
     #[test]
     fn kernel_glue_carries_out_what_the_model_decides(
         priorities in prop::array::uniform::<_, TASKS>(0..3u8),
         policies in prop::array::uniform::<_, TASKS>(any_policy(TASKS)),
         depths in prop::array::uniform::<_, TASKS>(0..5usize),
+        // A budget that the validator accepts: its period is no shorter.
+        budgets in prop::array::uniform::<_, TASKS>(prop::option::of(
+            (1..30u64, 0..60u64).prop_map(|(ticks, more)| (ticks, ticks + more)),
+        )),
         wakes in any_sleeps(),
         pairs in prop::collection::vec((0..TASKS, 0..TASKS), 0..16),
         grants in prop::collection::vec((0..TASKS, 0..TASKS, 0..8u32), 0..16),
@@ -409,6 +449,9 @@ proptest! {
             priority: priorities[tid],
             on_fault: policies[tid].on_fault(),
             depth: depths[tid],
+            budget: budget(budgets[tid]),
+            left: 0,
+            until: 0,
             state: TaskState::Runnable,
             pending: 0,
         });
@@ -447,6 +490,7 @@ proptest! {
             stack: tid,
             on_fault: policies[tid].on_fault(),
             depth: depths[tid],
+            budget: budget(budgets[tid]),
         });
         let regions: [Region; TASKS] = std::array::from_fn(|tid| Region {
             owner: Owner::Task(tid),
@@ -477,7 +521,8 @@ proptest! {
         // The first entry is the boot: the timer, with no task running.
         let boot = [(Action::Timer, 0)];
         for (action, pause) in boot.into_iter().chain(actions) {
-            let now = board.now.get() + pause;
+            let last = board.now.get();
+            let now = last + pause;
             board.now.set(now);
 
             let nothing = [0; 6];
@@ -512,7 +557,7 @@ proptest! {
             if let Some(tid) = current {
                 words[tid] = call;
             }
-            let expected = model::step(&mut model_tasks, tables, event, now);
+            let expected = model::step(&mut model_tasks, tables, event, last, now);
             // What is handed to a task replaces its words, and a task that
             // is restarted has the registers that it started with; nothing
             // else changes any.

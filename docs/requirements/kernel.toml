@@ -37,7 +37,8 @@ text = """
 The wake-up time the kernel works out is the earliest wake-up time of all \
 sleeping tasks, and a kernel entry never sets the timer for a later time, \
 so the system never sleeps past a deadline. When no task is sleeping, there \
-is no wake-up time."""
+is no wake-up time, and the timer is set only to end a budget \
+(REQ-BUD-003)."""
 verification = ["proof", "test"]
 
 [[requirement]]
@@ -106,7 +107,10 @@ verification = ["test"]
 id = "REQ-KRN-002"
 title = "Every kernel entry applies the event, wakes due sleepers and decides"
 text = """
-When the kernel handles an event at time `now`, the task named by a sleep \
+When the kernel handles an event at time `now`, it first charges the task \
+that has run since the entry before (REQ-BUD-001), and takes the event \
+for a fault of that task if nothing is left of its budget (REQ-BUD-002). \
+Then the task named by a sleep \
 request becomes a sleeper with the requested wake-up time, the task named by \
 a fault is dealt with as REQ-SUP-001 says, a timer event changes no task, a \
 message that is sent, asked for or answered changes the tasks as REQ-IPC-001 \
@@ -116,8 +120,8 @@ to let one through change them as REQ-IRQ-001 and REQ-IRQ-002 say, and a \
 request to restart a task changes them as REQ-SUP-002 says. Then \
 every sleeper due at `now` is woken. The decision returned names the task \
 selected by the scheduler for the resulting task table, the time to set the \
-timer for and how deep the processor sleeps while no task runs (REQ-SLP-001 \
-to REQ-SLP-003), and what else there is to do, if anything: a message or \
+timer for (REQ-SLP-002, REQ-BUD-003) and how deep the processor sleeps \
+while no task runs (REQ-SLP-001, REQ-SLP-003), and what else there is to do, if anything: a message or \
 notifications to hand to a task, an interrupt to let through, a task to \
 start anew, or the system to stop. Only a \
 runnable task can cause an event of a task: an event that names a task that \
@@ -352,7 +356,8 @@ id = "REQ-SUP-002"
 title = "Only its supervisor restarts a task, and only one that has faulted"
 text = """
 When a runnable task asks for a task to be restarted whose supervisor the \
-configuration says it is, a task that has faulted becomes runnable, with no \
+configuration says it is, a task that has faulted becomes runnable, or a \
+sleeper as REQ-BUD-004 says if nothing is left of its budget, with no \
 notification kept for it, and the decision tells the shell to start it \
 anew; a task that has not faulted is left as it is. A task that asks for \
 the restart of a task that does not exist, or whose supervisor it is not, \
@@ -397,7 +402,9 @@ text = """
 When a kernel entry leaves no task runnable and a task waits for a time, \
 the timer is set for the earliest wake-up time of the tasks less the time \
 that waking takes from the depth decided. That time is after the entry. \
-When a task runs, the timer is set for the earliest wake-up time itself. So \
+When a task runs, the timer is set for the earliest wake-up time itself, or \
+for the time at which the budget of that task ends if that is earlier \
+(REQ-BUD-003). So \
 the kernel is entered again no later than the earliest wake-up time, if \
 waking takes no longer than the sleep table says."""
 verification = ["proof", "model-check", "test"]
@@ -423,6 +430,73 @@ for the next trap. When the core names no depth, the kernel hands control \
 to the board, where a product enters its safe state, and no task runs \
 again; it does so in no other case in which a task could still run. On the \
 emulated machines the processor only waits, whatever the depth."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-BUD-001"
+title = "The task that ran pays for the time since the entry before"
+text = """
+A task whose entry in the configuration has a budget, so many ticks in \
+every period of so many, has an account: what is left of the budget, and \
+the time at which its period ends. At every kernel entry, before the event \
+is applied, the task that the scheduler selects in the table as the entry \
+finds it, which is the task that has run since the entry before, is charged \
+if it has a budget. If its period had ended by the time of the entry \
+before, its account first becomes the whole budget, in a period that begins \
+at that time and ends at the latest time there is if it would end later. \
+Then the time between the two entries is taken from what is left, of which \
+never less than nothing remains. Charging changes no other task, and of \
+the task that ran nothing but its account. A task without a budget is not \
+charged."""
+verification = ["proof", "test"]
+
+[[requirement]]
+id = "REQ-BUD-002"
+title = "A task that still runs when its budget is used up has faulted"
+text = """
+When charging has left nothing of the budget of the task that ran, the \
+kernel deals with the event of the entry as with a fault of that task \
+(REQ-SUP-001), whether the event is the timer or a call of the task: the \
+task is stopped, and its entry in the configuration says what else \
+happens. Only the interrupt of a device is then still dealt with as what \
+it is, and so is every event while something is left. So a task gives up \
+the processor before its budget is used up, and with nothing left no call \
+lets it run on."""
+verification = ["proof", "test"]
+
+[[requirement]]
+id = "REQ-BUD-003"
+title = "The timer ends a budget"
+text = """
+When a kernel entry selects a task that has a budget, it sets the timer for \
+no later than the time at which that task will have used up what it has \
+left, and no later than the end of its period; for a task whose period has \
+ended, these are counted from the entry, with the whole budget. In a valid \
+configuration (REQ-CFG-012), and before the last time that the clock can \
+show, that time is after the entry, unless the task has nothing left in a \
+period that has not ended. So the kernel is entered \
+by the timer, if by nothing else, when the task that runs has used its \
+budget up."""
+verification = ["proof", "test"]
+
+[[requirement]]
+id = "REQ-BUD-004"
+title = "A task restarted with nothing left starts when its period is over"
+text = """
+When a supervisor restarts a task (REQ-SUP-002) that has a budget of which \
+nothing is left, the task does not become runnable: it sleeps until the \
+end of its period, as its account has it. A task without a budget, or with \
+something left, becomes runnable."""
+verification = ["proof", "test"]
+
+[[requirement]]
+id = "REQ-BUD-005"
+title = "The shell keeps the accounts and says when the kernel was last entered"
+text = """
+Between two kernel entries the shell keeps the account of every task as \
+the core left it, and at every entry it passes the core the time of the \
+entry before together with the time of this one. Before the first entry no \
+period has begun."""
 verification = ["test"]
 
 [[requirement]]
@@ -625,6 +699,24 @@ and in which every device of the task works; for a task that says nothing \
 and has no device this is the deepest state of the machine. The sleep table \
 gets the waking times in clock ticks, rounded up. The generator refuses a \
 machine one of whose sleep states wakes faster than a lighter one."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-CFG-012"
+title = "A budget is some time, and no more than its period"
+text = """
+The validator accepts a configuration only if every budget in it is of at \
+least one tick, and of no more ticks than its period has."""
+verification = ["proof", "test"]
+
+[[requirement]]
+id = "REQ-CFG-013"
+title = "The generator turns a described budget into ticks"
+text = """
+The description of a task may give it a budget: a time and a period, both \
+in microseconds. The generator turns both into clock ticks, rounded up, \
+and refuses a budget of no time and one whose time is longer than its \
+period. A task for which nothing is said has no budget."""
 verification = ["test"]
 
 [[requirement]]

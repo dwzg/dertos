@@ -467,6 +467,24 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         },
         "mps2-an386",
     ),
+    (
+        Fault {
+            about: "The kernel forgets what the tasks have left of their budgets",
+            file: KERNEL,
+            original: "        self.accounts = tasks.map(|task| (task.left, task.until));\n",
+            seeded: "",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "The budget of a task is as long as its period",
+            file: "crates/dertos-config/src/lib.rs",
+            original: "ticks: ticks(budget.time),",
+            seeded: "ticks: ticks(budget.period),",
+        },
+        "riscv32-virt",
+    ),
 ];
 
 /// What `cargo-mutants` does not seed, as patterns for the names it gives
@@ -490,7 +508,10 @@ const NOT_MUTATED: &[&str] = &[
     // Likewise: of two equal depths either is the least, and the time left
     // is nothing whether the wake-up time is now or has passed.
     "replace < with <= in bound$",
-    "replace < with <= in rest$",
+    "replace < with <= in span$",
+    // And of two equal times either is the earlier.
+    "replace < with <= in expiry$",
+    "replace < with <= in sooner$",
     // An endless loop rather than a wrong result. The proofs show that the
     // loops of the core end.
     r"replace \+= with \*=",
