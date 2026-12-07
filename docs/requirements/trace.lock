@@ -670,8 +670,26 @@ TESTS = "crates/dertos-kernel/src/lib.rs: fn boots_when_the_image_of_every_code_
 TESTS = "crates/dertos-kernel/src/lib.rs: fn halts_before_a_task_is_prepared_when_an_image_has_changed"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn memory_that_holds_no_image_is_not_intact"
 
+[REQ-CHK-001]
+requirement = "13f29c4bff7b7cb5"
+IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn check"
+TESTS = "boards/qemu/tasks/src/bin/check-bystander.rs: fn main"
+TESTS = "boards/qemu/tasks/src/bin/check-ticker.rs: fn main"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn a_check_that_is_later_than_the_time_between_two_is_not_made_up_for"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn an_image_that_has_changed_since_the_start_halts_the_system_at_the_next_check"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn changed_registers_of_a_task_that_does_not_run_halt_the_system_at_the_next_check"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn nothing_is_checked_again_before_the_time_between_two_checks_has_passed"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn the_time_to_the_next_check_counts_from_when_the_last_one_was_due"
+
+[REQ-CHK-002]
+requirement = "2652c62c034b76df"
+IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn enter"
+TESTS = "boards/qemu/tasks/src/bin/check-ticker.rs: fn main"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn a_system_that_is_never_checked_again_sets_no_timer_for_a_check"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn the_timer_is_set_for_the_next_check_or_for_a_task_that_is_due_before"
+
 [REQ-SHL-001]
-requirement = "577441db9bd1d836"
+requirement = "e8cfff853a487d4b"
 IMPLEMENTS = "crates/dertos-arch-cortex-m/src/trap.rs: fn decode"
 IMPLEMENTS = "crates/dertos-arch-cortex-m/src/trap.rs: impl Registers"
 IMPLEMENTS = "crates/dertos-arch-riscv32/src/trap.rs: fn decode"
@@ -863,6 +881,12 @@ TESTS = "crates/dertos-model/src/config.rs: fn core_agrees_with_model_on_every_s
 requirement = "f79599d7c8f28f67"
 IMPLEMENTS = "crates/dertos-config/src/lib.rs: fn new"
 TESTS = "crates/dertos-config/src/lib.rs: fn a_budget_is_in_ticks_and_one_that_cannot_be_kept_is_refused"
+
+[REQ-CFG-014]
+requirement = "05c75b5172392929"
+IMPLEMENTS = "crates/dertos-config/src/lib.rs: fn new"
+TESTS = "boards/qemu/tasks/src/bin/check-ticker.rs: fn main"
+TESTS = "crates/dertos-config/src/lib.rs: fn the_time_between_two_checks_is_in_ticks_that_are_no_longer_than_described"
 
 [REQ-TSK-001]
 requirement = "3d4c800f2bfda307"

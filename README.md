@@ -9,8 +9,9 @@ using only open-source tools.
 (energy) the decision how deep to sleep is built and proven, and of
 Phase 5 (safety mechanisms) time budgets, waiting with a time limit, the
 checksum of every image at start-up, faults injected into running systems,
-a second copy of what the kernel keeps and a bound on the kernel's stack;
-a real board and measurements come later.** DeRTOS boots on three emulated boards and schedules
+a second copy of what the kernel keeps, a bound on the kernel's stack and
+checks that are repeated while the system runs; a real board and
+measurements come later.** DeRTOS boots on three emulated boards and schedules
 unprivileged tasks by priority and time, without a periodic tick. A system
 is generated from a description of its tasks; the check that the result
 keeps tasks apart is proven and runs again at boot, and memory protection
@@ -35,7 +36,10 @@ budget: one that still runs when it has used it up is stopped, as for any
 other fault. A task can wait for a message until a time, and so keep a
 deadline or notice that another task has fallen silent. Before the first
 task runs, the kernel checks a checksum of its own image and of every
-task's, and does not start a system whose program has changed in flash.
+task's, and does not start a system whose program has changed in flash;
+a system can have the kernel repeat that check, and one of the registers
+it keeps of every task, at a time between two checks that its description
+names.
 At every entry the kernel checks that its own state
 is one the proofs say is possible, and halts if a hardware fault has
 changed it. The most stack that the kernel can use is read from every

@@ -23,9 +23,16 @@ use crate::{
     path_str, root, stamp,
 };
 
-/// The scenarios that faults are injected into: one with messages, and one
-/// with a time budget, a supervisor and a restart.
-const SCENARIOS: &[&str] = &["ipc", "budget"];
+/// The scenarios that faults are injected into: one with messages, one
+/// with a time budget, a supervisor and a restart, and one in which the
+/// kernel checks itself again at an interval.
+const SCENARIOS: &[&str] = &["ipc", "budget", "check"];
+
+/// The scenario whose kernel checks the images again while the system
+/// runs, and its task that stops at once: a bit that changes in the image
+/// of that task changes nothing that the task does, and still the system
+/// must halt for it (REQ-CHK-001).
+const CHECKED: (&str, &str) = ("check", "check-bystander");
 
 /// How many bits are changed in each kind of memory, for each scenario on
 /// each board.
@@ -128,7 +135,10 @@ type Allowed = fn(Verdict, &str) -> bool;
 /// kernel, anything but a halt or no difference (ADR 0024); in the image of
 /// a task, anything but the halt for a bad image before anything else is
 /// printed. A change in the image of the kernel may still end in anything:
-/// the code that checks the images is part of it (ADR 0022).
+/// the code that checks the images is part of it (ADR 0022). Where the
+/// kernel checks the images again while the system runs, a bit in the
+/// image of a task that has stopped is changed later as well, and anything
+/// but the halt for a bad image is not allowed (ADR 0026).
 fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
     let programs = images(board, scenario)?;
     let programs = programs.iter().map(|image| stamp(board, image));
@@ -221,6 +231,18 @@ fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
     report("images of the tasks", &of_tasks, 0, |verdict, printed| {
         verdict == Verdict::Halted && printed == "bad image\n"
     })?;
+    if scenario == CHECKED.0 {
+        let stopped = tasks.iter().find(|task| task.ends_with(CHECKED.1));
+        let stopped = flash(stopped.ok_or("the scenario has a task that stops")?)?;
+        // In the first half of the waits: a check follows each of them.
+        let waits = clean.waits.div_euclid(2);
+        report(
+            "image of a stopped task, later",
+            &stopped,
+            waits,
+            |verdict, printed| verdict == Verdict::Halted && printed.ends_with("bad image\n"),
+        )?;
+    }
     Ok(failures)
 }
 

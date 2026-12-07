@@ -503,6 +503,15 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
     ),
     (
         Fault {
+            about: "The timer is not set for the next check of the images",
+            file: KERNEL,
+            original: "let wake_at = [decision.wake_at, check_at].into_iter().flatten().min();",
+            seeded: "let wake_at = decision.wake_at.or(check_at.filter(|_| false));",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
             about: "The kernel forgets what the tasks have left of their budgets",
             file: KERNEL,
             original: "kept.set(Kept::new(task.state, task.pending, task.left, task.until));",
@@ -543,6 +552,15 @@ const INJECTED_FAULTS: &[(Fault, &str)] = &[
             seeded: "Some(self.is)",
         },
         "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "The images are not checked again while the system runs",
+            file: KERNEL,
+            original: "if !images_intact(&self.board, tables.regions) {",
+            seeded: "if !images_intact(&self.board, &[]) {",
+        },
+        "mps2-an505",
     ),
     (
         Fault {

@@ -20,7 +20,7 @@ use dertos_core::kernel::{
     SYS_SLEEP_UNTIL,
 };
 use dertos_core::task::{Task, TaskState};
-use dertos_kernel::{Board, Halt, Kernel, Mirror, NOTIFIED, OK, Registers, Tables, Trap};
+use dertos_kernel::{Board, Halt, Kernel, Mirror, NEVER, NOTIFIED, OK, Registers, Tables, Trap};
 use dertos_model as model;
 use proptest::prelude::*;
 
@@ -532,6 +532,7 @@ proptest! {
             signals: &signals,
             interrupts: &interrupts,
             sleeps: &sleeps,
+            check: NEVER,
         };
         let mut kernel = Kernel::boot(&board, system);
         prop_assert_eq!(board.enabled.get(), enabled);

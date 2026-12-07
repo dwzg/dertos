@@ -1,0 +1,21 @@
+# The tasks of the `check` scenario (tasks/src/bin/check-*.rs). Every four
+# milliseconds the kernel checks again that the images are what they were
+# when the system started, and that the registers it keeps of every task
+# are. The bystander stops at once and never runs again: only these checks
+# look at its image and its registers from then on. The ticker sleeps.
+
+check = 4000
+
+[[task]]
+name = "bystander"
+priority = 0
+criticality = 0
+stack = 1024
+code = 4096
+
+[[task]]
+name = "ticker"
+priority = 1
+criticality = 0
+stack = 1024
+code = 4096

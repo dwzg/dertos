@@ -89,6 +89,7 @@ macro_rules! scenario {
                     signals: &SIGNALS,
                     interrupts: &INTERRUPTS,
                     sleeps: &SLEEPS,
+                    check: CHECK,
                 })
             }
         }

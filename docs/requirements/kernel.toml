@@ -600,13 +600,42 @@ region is not the one in the trailer, the shell halts with the reason \
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-CHK-001"
+title = "The kernel checks the images and the registers of every task again at an interval"
+text = """
+A system may declare a time between two checks. At the first entry at or \
+after the time at which a check is due, the kernel computes the checksum \
+of every region that can be executed again, as it did before the first \
+task ran (REQ-IMG-004), and compares the two copies of the saved registers \
+of every task (REQ-KRN-004), also of a task that will not run again. The \
+shell halts with the reason `BadImage` if an image is no longer intact, \
+and with `StateCorrupt` if the copies of the registers of a task do not \
+fit each other. The first check is due the declared time after the kernel \
+has started. The next is due the declared time after this one was due, or \
+after this entry if the entry is later than that. A system that declares \
+no time is not checked in this way while it runs."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-CHK-002"
+title = "The kernel is entered when a check is due"
+text = """
+In a system that declares a time between two checks, the shell sets the \
+timer at every entry for no later than the time at which the next check \
+is due: for that time, or for an earlier one that the core has decided. \
+The kernel is therefore entered for a check also when no task is due and \
+no device asks for attention."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-SHL-001"
 title = "The shell executes the decisions of the core exactly"
 text = """
 On every trap the shell reads the time, passes the trap to the core as an \
 event of the task that was running, or as the interrupt of a device \
 (REQ-IRQ-003), requests the timer for the wake-up time \
-the core decided, and resumes the task the core selected with exactly the \
+the core decided, or for the time of its next check if that is earlier \
+(REQ-CHK-002), and resumes the task the core selected with exactly the \
 registers it had when it last stopped, or with those it starts with if it \
 has not run since it was started or restarted (REQ-SUP-003). When the core \
 selects no task the \
@@ -817,6 +846,18 @@ The description of a task may give it a budget: a time and a period, both \
 in microseconds. The generator turns both into clock ticks, rounded up, \
 and refuses a budget of no time and one whose time is longer than its \
 period. A task for which nothing is said has no budget."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-CFG-014"
+title = "The generator turns the described time between two checks into ticks"
+text = """
+The description of a system may give the longest time from one check of \
+the images and of what the kernel keeps to the next (REQ-CHK-001), in \
+microseconds. The generator turns it into clock ticks, rounded down, so \
+that a check is never later than described, and refuses a time of less \
+than one tick. A system for which nothing is said is not checked again \
+while it runs."""
 verification = ["test"]
 
 [[requirement]]

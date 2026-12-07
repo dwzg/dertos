@@ -6,6 +6,12 @@
 //! [`Machine`]. The description lists the tasks:
 //!
 //! ```toml
+//! check = 1000000     # the longest time from one check of the images and
+//!                     # of what the kernel keeps to the next, in
+//!                     # microseconds, or left out: then they are checked
+//!                     # when the system starts, and what the kernel keeps
+//!                     # when it is used
+//!
 //! [[task]]
 //! name = "measure"    # the task's name: that of its program
 //! priority = 0        # 0 is the most urgent
@@ -147,6 +153,7 @@ pub struct Machine<'a> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Description {
+    check: Option<u64>,
     #[serde(default, rename = "task")]
     tasks: Vec<TaskDescription>,
 }
@@ -230,6 +237,10 @@ pub struct System {
     /// The sleep table: how long waking takes from each sleep state of the
     /// machine, in clock ticks.
     pub sleeps: Vec<SleepState>,
+    /// The longest time from one check of the images and of what the
+    /// kernel keeps to the next, in clock ticks, if the system is checked
+    /// again while it runs.
+    pub check: Option<u64>,
     /// The name of each task.
     pub names: Vec<String>,
     /// What each task is linked into.
@@ -249,6 +260,7 @@ impl System {
     // IMPLEMENTS: REQ-CFG-008
     // IMPLEMENTS: REQ-CFG-011
     // IMPLEMENTS: REQ-CFG-013
+    // IMPLEMENTS: REQ-CFG-014
     pub fn new(description: &str, machine: &Machine) -> Result<Self, String> {
         let Machine {
             flash,
@@ -451,6 +463,15 @@ impl System {
             })
             .collect();
         let state = |wake: &u32| SleepState { wake: ticks(*wake) };
+        // A whole number of ticks, and no more than the time takes: a check
+        // is never later than described.
+        let check = match description.check {
+            Some(micros) => match micros.saturating_mul(u64::from(clock_hz)) / 1_000_000 {
+                0 => return Err("the time between two checks is less than a tick".to_owned()),
+                ticks => Some(ticks),
+            },
+            None => None,
+        };
         assert!(
             validate(&tasks, &regions, &channels),
             "dertos-config made tables that the validator refuses"
@@ -464,6 +485,7 @@ impl System {
             signals,
             interrupts,
             sleeps: sleeps.iter().map(state).collect(),
+            check,
             names: described.iter().map(|task| task.name.clone()).collect(),
             links: links
                 .map(|(flash, ram)| Link {
@@ -715,7 +737,12 @@ impl Display for System {
         for SleepState { wake } in &self.sleeps {
             writeln!(f, "    SleepState {{ wake: {wake} }},")?;
         }
-        writeln!(f, "];")
+        writeln!(f, "];")?;
+
+        match self.check {
+            Some(ticks) => writeln!(f, "\nconst CHECK: u64 = {ticks};"),
+            None => writeln!(f, "\nconst CHECK: u64 = dertos_kernel::NEVER;"),
+        }
     }
 }
 
@@ -1307,6 +1334,8 @@ const SLEEPS: [SleepState; 3] = [
     SleepState { wake: 150 },
     SleepState { wake: 3000 },
 ];
+
+const CHECK: u64 = dertos_kernel::NEVER;
 "#;
         assert_eq!(system.to_string(), expected);
     }
@@ -1337,6 +1366,34 @@ const SLEEPS: [SleepState; 3] = [
         assert_eq!(depths(both), [1, 3]);
         assert_eq!(depths(&(uart.to_owned() + "latency = 99\n")), [1, 3]);
         assert_eq!(depths(&(uart.to_owned() + "latency = 3000\n")), [2, 3]);
+    }
+
+    // TESTS: REQ-CFG-014
+    #[test]
+    fn the_time_between_two_checks_is_in_ticks_that_are_no_longer_than_described() {
+        let checked = |check: &str| laid_out(&(check.to_owned() + &task("only", 0, 0, 256)), RAM);
+        // Left out: the system is not checked again while it runs.
+        let system = checked("").unwrap();
+        assert_eq!(system.check, None);
+        assert!(
+            system
+                .to_string()
+                .ends_with("\nconst CHECK: u64 = dertos_kernel::NEVER;\n")
+        );
+        // Three ticks in two microseconds: 5 microseconds are 7.5 ticks.
+        let system = checked("check = 5\n").unwrap();
+        assert_eq!(system.check, Some(7));
+        assert!(system.to_string().ends_with("\nconst CHECK: u64 = 7;\n"));
+        // An hour, which no 32 bits hold in ticks.
+        assert_eq!(
+            checked("check = 3600000000\n").unwrap().check,
+            Some(5_400_000_000)
+        );
+        let reason = checked("check = 0\n").err();
+        assert_eq!(
+            reason.as_deref(),
+            Some("the time between two checks is less than a tick")
+        );
     }
 
     // TESTS: REQ-CFG-011
