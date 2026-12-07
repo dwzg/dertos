@@ -15,15 +15,17 @@ open Aeneas.Std
 open dertos_core dertos_core.task dertos_core.config
 
 /-- The event a system call stands for: 0 is "sleep until", 1 "send", 2
-"receive", 3 "reply", 4 "notify"; every other number is a fault of the
-caller. -/
-def decode (tid : Usize) (number : U32) (partner : Usize) (bits : U32) (time : U64) :
+"receive", 3 "reply", 4 "notify", 5 "enable"; every other number is a fault
+of the caller. `word` is the notifications of "notify" and the interrupt
+line of "enable". -/
+def decode (tid : Usize) (number : U32) (partner : Usize) (word : U32) (time : U64) :
     kernel.Event :=
   if number.val = 0 then .Sleep tid time
   else if number.val = 1 then .Send tid partner
   else if number.val = 2 then .Receive tid
   else if number.val = 3 then .Reply tid partner
-  else if number.val = 4 then .Notify tid partner bits
+  else if number.val = 4 then .Notify tid partner word
+  else if number.val = 5 then .Enable tid word
   else .Fault tid
 
 /-- Task `tid` is in the table and runnable. Only such a task can cause an
@@ -70,8 +72,22 @@ def notified (bits : U32) (t : Task) : Task := { t with pending := t.pending |||
 /-- The task once it has taken its notifications. -/
 def heard (t : Task) : Task := { t with pending := 0#u32 }
 
-/-- A table and what is handed to a task. -/
-abbrev Outcome := List Task × kernel.Handover
+/-- A table and what else the shell does: it hands something to a task, or
+lets an interrupt through again. -/
+abbrev Outcome := List Task × kernel.Effect
+
+/-- The notifications `bits` are set for task `receiver`, which is in
+`state`. If it waits for a message, it gets them and continues. If it has
+faulted, nothing happens. Otherwise they are kept for it. -/
+def setBits (tasks : List Task) (receiver : Usize) (bits : U32) : TaskState → Outcome
+  | .Receiving => (tasks.modify receiver.val (setState .Runnable), .Notification receiver bits)
+  | .Faulted => (tasks, .Nothing)
+  | _ => (tasks.modify receiver.val (notified bits), .Nothing)
+
+/-- What the table says about interrupt `line`: its first entry for that
+line. -/
+def entryOf (interrupts : List Interrupt) (line : U32) : Option Interrupt :=
+  interrupts.find? (fun entry => entry.line = line)
 
 open Classical in
 /-- Task `tid` sends to task `partner`. Without a channel, the sender is stopped.
@@ -122,62 +138,85 @@ noncomputable def reply (tasks : List Task) (tid partner : Usize) : Outcome :=
 
 open Classical in
 /-- Task `tid` sets the notifications `bits` for task `partner`. Without a
-signal that lets it set all of them, or with none to set, it is stopped. If
-the other task waits for a message, it gets them and continues. If it has
-faulted, nothing happens. Otherwise they are kept for it. -/
+signal that lets it set all of them, or with none to set, it is stopped.
+Otherwise they are set for that task. -/
 noncomputable def notify (tasks : List Task) (signals : List Signal) (tid partner : Usize)
     (bits : U32) : Outcome :=
   match tasks[partner.val]? with
   | some receiver =>
     if bits ≠ 0#u32 ∧ Allowed signals tid.val partner.val bits then
-      match receiver.state with
-      | .Receiving =>
-        (tasks.modify partner.val (setState .Runnable), .Notification partner bits)
-      | .Faulted => (tasks, .Nothing)
-      | _ => (tasks.modify partner.val (notified bits), .Nothing)
+      setBits tasks partner bits receiver.state
     else (stop tasks tid.val, .Nothing)
   | none => (stop tasks tid.val, .Nothing)
 
-/-- The task that an event comes from. The timer's event comes from none. -/
+/-- A device raises interrupt `line`. The notifications that the table
+gives the line are set for the task that it belongs to. A line that the
+table does not have, or gives to no task or no notification, changes
+nothing. -/
+def interrupt (tasks : List Task) (interrupts : List Interrupt) (line : U32) : Outcome :=
+  match entryOf interrupts line with
+  | some entry =>
+    match tasks[entry.owner.val]? with
+    | some owner =>
+      if entry.bits ≠ 0#u32 then setBits tasks entry.owner entry.bits owner.state
+      else (tasks, .Nothing)
+    | none => (tasks, .Nothing)
+  | none => (tasks, .Nothing)
+
+/-- Task `tid` asks for interrupt `line` to be let through again. If the
+line is not its own, it is stopped. -/
+noncomputable def enable (tasks : List Task) (interrupts : List Interrupt) (tid : Usize)
+    (line : U32) : Outcome :=
+  match entryOf interrupts line with
+  | some entry =>
+    if entry.owner = tid then (tasks, .Enable line) else (stop tasks tid.val, .Nothing)
+  | none => (stop tasks tid.val, .Nothing)
+
+/-- The task that an event comes from. The timer's event and an interrupt
+come from none. -/
 def source : kernel.Event → Option Nat
   | .Timer => none
+  | .Interrupt _ => none
   | .Sleep tid _ => some tid.val
   | .Send tid _ => some tid.val
   | .Receive tid => some tid.val
   | .Reply tid _ => some tid.val
   | .Notify tid _ _ => some tid.val
+  | .Enable tid _ => some tid.val
   | .Fault tid => some tid.val
 
 /-- What an event does to the task table when the task that it comes from
-is runnable, and what it hands to a task. -/
+is runnable, and what else it has the shell do. -/
 def Caused (tasks : List Task) (channels : List Channel) (signals : List Signal)
-    (outcome : Outcome) : kernel.Event → Prop
+    (interrupts : List Interrupt) (outcome : Outcome) : kernel.Event → Prop
   | .Timer => outcome = (tasks, .Nothing)
+  | .Interrupt line => outcome = interrupt tasks interrupts line
   | .Sleep tid wakeAt =>
     outcome = (tasks.modify tid.val (setState (.Sleeping wakeAt)), .Nothing)
   | .Send tid partner => outcome = send tasks channels tid partner
   | .Receive tid => Received tasks tid outcome
   | .Reply tid partner => outcome = reply tasks tid partner
   | .Notify tid partner bits => outcome = notify tasks signals tid partner bits
+  | .Enable tid line => outcome = enable tasks interrupts tid line
   | .Fault tid => outcome = (stop tasks tid.val, .Nothing)
 
-/-- What an event does to the task table, and what it hands to a task. Only
-a runnable task can cause an event: one that comes from any other task, or
-from a task outside the table, does nothing. -/
+/-- What an event does to the task table, and what else it has the shell
+do. Only a runnable task can cause an event: one that comes from any other
+task, or from a task outside the table, does nothing. -/
 def Applied (tasks : List Task) (channels : List Channel) (signals : List Signal)
-    (outcome : Outcome) (event : kernel.Event) : Prop :=
+    (interrupts : List Interrupt) (outcome : Outcome) (event : kernel.Event) : Prop :=
   ((∀ tid, source event = some tid → Runs tasks tid) →
-      Caused tasks channels signals outcome event) ∧
+      Caused tasks channels signals interrupts outcome event) ∧
     ((∃ tid, source event = some tid ∧ ¬ Runs tasks tid) → outcome = (tasks, .Nothing))
 
 /-- What one kernel entry at time `now` must achieve: the new task table is
-the old one with the event applied and every due sleeper woken, what is
-handed to a task is what the event hands over, and the decision is the
+the old one with the event applied and every due sleeper woken, what else
+the shell does is what the event has it do, and the decision is the
 scheduler's answer and the next deadline for that new table. -/
 structure Step (tasks : List Task) (channels : List Channel) (signals : List Signal)
-    (event : kernel.Event) (now : Nat) (tasks' : List Task) (run wakeAt : Option Nat)
-    (deliver : kernel.Handover) : Prop where
-  table : ∃ applied, Applied tasks channels signals (applied, deliver) event ∧
+    (interrupts : List Interrupt) (event : kernel.Event) (now : Nat) (tasks' : List Task)
+    (run wakeAt : Option Nat) (effect : kernel.Effect) : Prop where
+  table : ∃ applied, Applied tasks channels signals interrupts (applied, effect) event ∧
     tasks' = applied.map (wake now)
   run : PickNext tasks' run
   wakeAt : NextDeadline tasks' wakeAt

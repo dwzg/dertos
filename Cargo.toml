@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "boards/qemu",
     "boards/qemu/tasks",
+    "boards/qemu/uart",
     "crates/dertos-arch-cortex-m",
     "crates/dertos-arch-riscv32",
     "crates/dertos-config",

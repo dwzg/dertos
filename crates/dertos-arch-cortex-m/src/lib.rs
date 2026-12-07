@@ -14,5 +14,6 @@
 )]
 
 pub mod mpu;
+pub mod nvic;
 pub mod systick;
 pub mod trap;

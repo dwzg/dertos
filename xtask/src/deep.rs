@@ -63,6 +63,8 @@ const CORTEX_M_TRAP: &str = "crates/dertos-arch-cortex-m/src/trap.rs";
 const CORTEX_M_CLOCK: &str = "crates/dertos-arch-cortex-m/src/systick/clock.rs";
 const RISCV_TRAP: &str = "crates/dertos-arch-riscv32/src/trap.rs";
 const RISCV_CLOCK: &str = "crates/dertos-arch-riscv32/src/clint.rs";
+const NVIC: &str = "crates/dertos-arch-cortex-m/src/nvic/registers.rs";
+const PLIC: &str = "crates/dertos-arch-riscv32/src/plic/registers.rs";
 
 /// Faults in the code that only runs on a board, with the board whose
 /// scenarios must then fail.
@@ -319,6 +321,80 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         },
         "riscv32-virt",
     ),
+    (
+        Fault {
+            about: "Cortex-M: an interrupt is not held back",
+            file: NVIC,
+            original: "        unsafe { ICER.add(register).write_volatile(bit) };\n",
+            seeded: "",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "Cortex-M: an interrupt that was taken back comes once more",
+            file: NVIC,
+            original: "            ICPR.add(register).write_volatile(bit);\n",
+            seeded: "",
+        },
+        "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "RISC-V: an interrupt is not held back",
+            file: PLIC,
+            original: "        (line != 0).then_some(line)",
+            seeded: "        // SAFETY: seeded.\n        \
+                     unsafe { self.base.byte_add(CLAIM).write_volatile(line) };\n        \
+                     (line != 0).then_some(line)",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "RISC-V: an interrupt is not let through again",
+            file: PLIC,
+            original: "            self.base.byte_add(CLAIM).write_volatile(line);\n",
+            seeded: "",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "RISC-V: the interrupts of devices are off",
+            file: RISCV_TRAP,
+            original: "    li t0, 0x880\n",
+            seeded: "    li t0, 0x80\n",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "No interrupt is ever let through",
+            file: BOARD,
+            original: "        self.lines.enable(line);\n",
+            seeded: "        let _ = line;\n",
+        },
+        "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "mps2-an505: no task reaches the devices",
+            file: BOARD,
+            original: "            unsafe { (register as *mut u32).write_volatile(bits) };\n",
+            seeded: "            let _ = (register, bits);\n",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "A task lets the interrupt next to its own through",
+            file: USER,
+            original: "[line, 0, 0, 0]",
+            seeded: "[line.wrapping_add(1), 0, 0, 0]",
+        },
+        "riscv32-virt",
+    ),
 ];
 
 /// What `cargo-mutants` does not seed, as patterns for the names it gives
@@ -326,12 +402,15 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
 const NOT_MUTATED: &[&str] = &[
     // The Kani harnesses, which the tests do not build.
     "proofs::",
-    // The code that touches the registers of the timer and of memory
-    // protection. `SHELL_FAULTS` covers it.
+    // The code that touches the registers of the timer, of memory
+    // protection and of the interrupt controller. `SHELL_FAULTS` covers
+    // it.
     r"systick/clock\.rs",
     r"clint\.rs",
     r"mpu/registers\.rs",
     r"pmp/csr\.rs",
+    r"nvic/registers\.rs",
+    r"plic/registers\.rs",
     // Not faults: bits that do not overlap combine to the same value with
     // xor as with or, and of two equal times either is the earliest.
     r"replace \| with \^",

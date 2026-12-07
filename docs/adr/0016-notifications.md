@@ -92,6 +92,6 @@ when it can.
   (HAZ-08).
 - The kernel has five system calls, and four tables of which the validator
   judges three.
-- Interrupts will be notifications that the kernel sets for the task that
-  owns the interrupt (the next step of Phase 3); timers can follow the
-  same way if a task ever needs to wait for a message and a time at once.
+- Interrupts are notifications that the kernel sets for the task that
+  the interrupt belongs to (ADR 0017); timers can follow the same way if
+  a task ever needs to wait for a message and a time at once.

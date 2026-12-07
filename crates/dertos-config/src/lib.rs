@@ -2,8 +2,8 @@
 //! kernel is built with, and into the memory that the kernel and each task
 //! are linked into.
 //!
-//! A board's build script gives [`System::new`] the description and the
-//! memory of the machine. The description lists the tasks:
+//! A board's build script gives [`System::new`] the description, the
+//! memory of the machine and its devices. The description lists the tasks:
 //!
 //! ```toml
 //! [[task]]
@@ -17,11 +17,16 @@
 //! notifies = [{ task = "store", bits = 0b11 }]
 //!                     # the tasks it may notify, each with the notifications
 //!                     # it may set for it (one bit each), or left out
+//! devices = [{ device = "uart", bits = 0b100 }]
+//!                     # the devices of the machine that are its own, each
+//!                     # with the notification that its interrupt sets (left
+//!                     # out for a device without one), or left out
 //! ```
 //!
 //! Every task is a program of its own. It gets its stack and its data at
 //! the top of the RAM and its code at the top of the flash; the kernel gets
-//! what is left of both. A region is a power of two in size and aligned to
+//! what is left of both. A task also gets the registers of its devices,
+//! and the interrupt of each belongs to it. A region is a power of two in size and aligned to
 //! its size, which every supported memory protection unit can express
 //! exactly. The tables are printed as Rust source ([`System`] implements
 //! `Display`) for the kernel's image to include, and each [`Link`] as the
@@ -39,7 +44,9 @@
 
 use std::fmt::{self, Display, Formatter};
 
-use dertos_core::config::{Access, Channel, Owner, Region, Signal, TaskConfig, validate};
+use dertos_core::config::{
+    Access, Channel, Interrupt, Owner, Region, Signal, TaskConfig, validate,
+};
 use serde::Deserialize;
 
 /// The smallest stack a task may have, in bytes: room for the registers
@@ -88,6 +95,18 @@ impl Display for Link {
     }
 }
 
+/// A device of the machine that a task can be given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Device {
+    /// The name under which the description of a system gives it to a task.
+    pub name: &'static str,
+    /// Where its registers lie: a power of two of at least 32 bytes, at a
+    /// multiple of its size, outside the RAM and the flash.
+    pub registers: Memory,
+    /// The interrupt line that it raises, if it has one.
+    pub line: Option<u32>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Description {
@@ -109,6 +128,16 @@ struct TaskDescription {
     sends: Vec<String>,
     #[serde(default)]
     notifies: Vec<SignalDescription>,
+    #[serde(default)]
+    devices: Vec<DeviceDescription>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeviceDescription {
+    device: String,
+    #[serde(default)]
+    bits: u32,
 }
 
 #[derive(Deserialize)]
@@ -124,12 +153,16 @@ pub struct System {
     pub tasks: Vec<TaskConfig>,
     /// The region table: the kernel's RAM and the kernel's flash; then the
     /// stack of each task; then the code of each task; then the data of
-    /// each task that has any.
+    /// each task that has any; then the registers of each device that a
+    /// task has.
     pub regions: Vec<Region>,
     /// The channel table: who may send messages to whom.
     pub channels: Vec<Channel>,
     /// The signal table: who may notify whom, and with what.
     pub signals: Vec<Signal>,
+    /// The interrupt table: which interrupt belongs to whom, and the
+    /// notification that it sets.
+    pub interrupts: Vec<Interrupt>,
     /// The name of each task.
     pub names: Vec<String>,
     /// What each task is linked into.
@@ -140,14 +173,24 @@ pub struct System {
 }
 
 impl System {
-    /// Reads a description and lays the system out in `flash` and `ram`.
+    /// Reads a description and lays the system out in `flash` and `ram`,
+    /// with those of `devices` that the description gives to tasks.
     ///
     /// Returns the reason if the description cannot become a system.
     // IMPLEMENTS: REQ-CFG-005
-    pub fn new(description: &str, flash: Memory, ram: Memory) -> Result<Self, String> {
+    // IMPLEMENTS: REQ-CFG-008
+    pub fn new(
+        description: &str,
+        flash: Memory,
+        ram: Memory,
+        devices: &[Device],
+    ) -> Result<Self, String> {
         let description: Description = toml::from_str(description).map_err(|e| e.to_string())?;
         let described = &description.tasks;
         let (mut channels, mut signals) = (vec![], vec![]);
+        // The devices that tasks have, each with its task.
+        let mut owned: Vec<(usize, &Device)> = vec![];
+        let mut interrupts = vec![];
         for (tid, task) in described.iter().enumerate() {
             check(task)?;
             if described
@@ -196,6 +239,35 @@ impl System {
                     to,
                     bits,
                 });
+            }
+            for given in &task.devices {
+                let (name, bits) = (&given.device, given.bits);
+                let refuse = |why| Err(format!("task `{}` has device `{name}`, {why}", task.name));
+                let Some(device) = devices.iter().find(|device| device.name == name) else {
+                    return refuse("which is not a device of this machine");
+                };
+                if owned.iter().any(|(_, other)| other.name == name) {
+                    return refuse("which a task has already");
+                }
+                if !suits(device.registers, flash, ram) {
+                    return refuse("whose registers no task can be given");
+                }
+                match device.line {
+                    None if bits != 0 => return refuse("which has no interrupt to notify of"),
+                    Some(_) if bits == 0 => {
+                        return refuse("but no notification for its interrupt");
+                    }
+                    Some(line) if owned.iter().any(|(_, other)| other.line == Some(line)) => {
+                        return refuse("whose interrupt is that of another device");
+                    }
+                    Some(line) => interrupts.push(Interrupt {
+                        line,
+                        owner: tid,
+                        bits,
+                    }),
+                    None => {}
+                }
+                owned.push((tid, device));
             }
         }
         for (name, memory) in [("RAM", ram), ("flash", flash)] {
@@ -260,6 +332,13 @@ impl System {
         regions.extend(of_tasks(&all(&stacks), Access::ReadWrite));
         regions.extend(of_tasks(&all(&code), Access::ReadExecute));
         regions.extend(of_tasks(&data, Access::ReadWrite));
+        for (tid, device) in owned {
+            regions.push(region(
+                Owner::Task(tid),
+                device.registers,
+                Access::ReadWrite,
+            ));
+        }
 
         let tasks: Vec<_> = (described.iter().zip(first_stack..))
             .map(|(task, stack)| TaskConfig {
@@ -279,6 +358,7 @@ impl System {
             regions,
             channels,
             signals,
+            interrupts,
             names: described.iter().map(|task| task.name.clone()).collect(),
             links: links
                 .map(|(flash, ram)| Link {
@@ -296,6 +376,26 @@ pub fn names(description: &str) -> Result<Vec<String>, String> {
     let description: Description = toml::from_str(description).map_err(|e| e.to_string())?;
     let tasks = description.tasks.into_iter();
     Ok(tasks.map(|task| task.name).collect())
+}
+
+/// Whether a task can be given `registers` as a region: a power of two of
+/// at least 32 bytes, at a multiple of its size, inside the address space
+/// and outside the flash and the RAM.
+fn suits(registers: Memory, flash: Memory, ram: Memory) -> bool {
+    let span = |memory: Memory| {
+        let base = u64::from(memory.base);
+        base..base + u64::from(memory.size)
+    };
+    let apart = |memory: Memory| {
+        span(registers).end <= span(memory).start || span(memory).end <= span(registers).start
+    };
+    let Memory { base, size } = registers;
+    size.is_power_of_two()
+        && size >= 32
+        && base.is_multiple_of(size)
+        && span(registers).end <= 1 << 32
+        && apart(flash)
+        && apart(ram)
 }
 
 /// Takes `size` bytes from the top of `pool`, at a multiple of `size`.
@@ -354,7 +454,7 @@ impl Display for System {
         writeln!(f, "// Generated by dertos-config. Do not edit.")?;
         writeln!(
             f,
-            "use dertos_kernel::config::{{Access, Channel, Owner, Region, Signal, TaskConfig}};"
+            "use dertos_kernel::config::{{Access, Channel, Interrupt, Owner, Region, Signal, TaskConfig}};"
         )?;
 
         writeln!(f, "\nconst TASKS: [TaskConfig; {}] = [", self.tasks.len())?;
@@ -409,6 +509,19 @@ impl Display for System {
                 "    Signal {{ from: {from}, to: {to}, bits: {bits:#x} }},"
             )?;
         }
+        writeln!(f, "];")?;
+
+        writeln!(
+            f,
+            "\nconst INTERRUPTS: [Interrupt; {}] = [",
+            self.interrupts.len()
+        )?;
+        for Interrupt { line, owner, bits } in &self.interrupts {
+            writeln!(
+                f,
+                "    Interrupt {{ line: {line}, owner: {owner}, bits: {bits:#x} }},"
+            )?;
+        }
         writeln!(f, "];")
     }
 }
@@ -427,8 +540,27 @@ mod tests {
         size: 0x2_0000,
     };
 
+    /// A device with an interrupt, one without, one with the interrupt of
+    /// the first, and two whose registers no task can be given: they lie in
+    /// the RAM, or at no multiple of their size.
+    const DEVICES: [Device; 5] = [
+        device("uart", 0x4000_4000, 0x1000, Some(5)),
+        device("gpio", 0x4001_0000, 0x20, None),
+        device("spare", 0x4000_5000, 0x1000, Some(5)),
+        device("buried", 0x2000_8000, 0x100, None),
+        device("askew", 0x4002_0010, 0x20, None),
+    ];
+
+    const fn device(name: &'static str, base: u32, size: u32, line: Option<u32>) -> Device {
+        Device {
+            name,
+            registers: Memory { base, size },
+            line,
+        }
+    }
+
     fn laid_out(description: &str, ram: Memory) -> Result<System, String> {
-        System::new(description, FLASH, ram)
+        System::new(description, FLASH, ram, &DEVICES)
     }
 
     /// A task with 1024 bytes of code and no data.
@@ -589,9 +721,9 @@ mod tests {
     #[test]
     fn memory_may_end_where_the_address_space_ends() {
         let top = memory(0xFFFF_0000, 0x1_0000);
-        let system = System::new(&task("only", 0, 0, 256), FLASH, top).unwrap();
+        let system = System::new(&task("only", 0, 0, 256), FLASH, top, &[]).unwrap();
         assert_eq!(layout(&system)[2], (Some(0), 0xFFFF_FF00, 0x100, "write"));
-        let system = System::new(&task("only", 0, 0, 256), top, RAM).unwrap();
+        let system = System::new(&task("only", 0, 0, 256), top, RAM, &[]).unwrap();
         assert_eq!(layout(&system)[3], (Some(0), 0xFFFF_FC00, 0x400, "execute"));
     }
 
@@ -687,7 +819,7 @@ mod tests {
                 "the RAM is empty or lies outside the address space"
             );
             assert_eq!(
-                System::new("", memory, RAM).err().as_deref(),
+                System::new("", memory, RAM, &[]).err().as_deref(),
                 Some("the flash is empty or lies outside the address space")
             );
         }
@@ -759,12 +891,99 @@ mod tests {
         );
     }
 
+    // TESTS: REQ-CFG-008
+    #[test]
+    fn a_task_names_the_devices_that_are_its_own() {
+        let tasks = task("store", 0, 1, 256) + &task("clock", 1, 0, 256);
+        let devices = |list: &str| format!("{tasks}devices = {list}\n");
+        let list = r#"[{ device = "gpio" }, { device = "uart", bits = 0b100 }]"#;
+        let system = laid_out(&devices(list), RAM).unwrap();
+        // The registers of each device are a region of the task, which it
+        // may read and write, after the regions that every task has.
+        assert_eq!(
+            layout(&system)[6..],
+            [
+                (Some(1), 0x4001_0000, 0x20, "write"),
+                (Some(1), 0x4000_4000, 0x1000, "write"),
+            ]
+        );
+        assert!(validate(&system.tasks, &system.regions, &system.channels));
+        // The interrupt of a device belongs to the task that has it.
+        let interrupts = system
+            .interrupts
+            .iter()
+            .map(|interrupt| (interrupt.line, interrupt.owner, interrupt.bits));
+        assert_eq!(interrupts.collect::<Vec<_>>(), [(5, 1, 0b100)]);
+        let none = laid_out(&tasks, RAM).unwrap();
+        assert!(none.interrupts.is_empty());
+        assert_eq!(layout(&none).len(), 6);
+
+        let refused = |list: &str| reason(&devices(list), RAM);
+        assert_eq!(
+            refused(r#"[{ device = "modem" }]"#),
+            "task `clock` has device `modem`, which is not a device of this machine"
+        );
+        assert_eq!(
+            refused(r#"[{ device = "gpio" }, { device = "gpio" }]"#),
+            "task `clock` has device `gpio`, which a task has already"
+        );
+        let both = tasks.replacen(
+            "code = 1024\n",
+            "code = 1024\ndevices = [{ device = \"gpio\" }]\n",
+            1,
+        ) + "devices = [{ device = \"gpio\" }]\n";
+        assert_eq!(
+            reason(&both, RAM),
+            "task `clock` has device `gpio`, which a task has already"
+        );
+        assert_eq!(
+            refused(r#"[{ device = "gpio", bits = 1 }]"#),
+            "task `clock` has device `gpio`, which has no interrupt to notify of"
+        );
+        assert_eq!(
+            refused(r#"[{ device = "uart" }]"#),
+            "task `clock` has device `uart`, but no notification for its interrupt"
+        );
+        assert_eq!(
+            refused(r#"[{ device = "uart", bits = 1 }, { device = "spare", bits = 2 }]"#),
+            "task `clock` has device `spare`, whose interrupt is that of another device"
+        );
+        for name in ["buried", "askew"] {
+            assert_eq!(
+                refused(&format!("[{{ device = \"{name}\" }}]")),
+                format!("task `clock` has device `{name}`, whose registers no task can be given")
+            );
+        }
+    }
+
+    // TESTS: REQ-CFG-008
+    #[test]
+    fn registers_that_no_task_can_be_given_are_told_apart() {
+        let at = |base, size| Memory { base, size };
+        assert!(suits(at(0x4000_0000, 0x20), FLASH, RAM));
+        assert!(suits(at(0xFFFF_F000, 0x1000), FLASH, RAM));
+        // Too small, no power of two, at no multiple of the size.
+        assert!(!suits(at(0x4000_0000, 0x10), FLASH, RAM));
+        assert!(!suits(at(0x4000_0000, 0x30), FLASH, RAM));
+        assert!(!suits(at(0x4000_0800, 0x1000), FLASH, RAM));
+        // In the RAM or the flash, at either end of each.
+        for memory in [RAM, FLASH] {
+            let last = memory.base + memory.size - 0x20;
+            assert!(!suits(at(memory.base, 0x20), FLASH, RAM));
+            assert!(!suits(at(last, 0x20), FLASH, RAM));
+            assert!(suits(at(memory.base - 0x20, 0x20), FLASH, RAM));
+            assert!(suits(at(last + 0x20, 0x20), FLASH, RAM));
+        }
+    }
+
     // TESTS: REQ-CFG-005
+    // TESTS: REQ-CFG-008
     #[test]
     fn the_tables_are_printed_as_rust_source() {
         let description = task("measure", 0, 1, 1024)
             + &task("report", 1, 0, 256)
-            + "sends = [\"measure\"]\nnotifies = [{ task = \"measure\", bits = 6 }]\n";
+            + "sends = [\"measure\"]\nnotifies = [{ task = \"measure\", bits = 6 }]\n"
+            + "devices = [{ device = \"uart\", bits = 8 }]\n";
         let mut system = laid_out(&description, RAM).unwrap();
         // The generator makes no read-only and no shared region so far; one
         // is printed all the same.
@@ -772,20 +991,21 @@ mod tests {
         system.regions[2].shared = true;
 
         let expected = r#"// Generated by dertos-config. Do not edit.
-use dertos_kernel::config::{Access, Channel, Owner, Region, Signal, TaskConfig};
+use dertos_kernel::config::{Access, Channel, Interrupt, Owner, Region, Signal, TaskConfig};
 
 const TASKS: [TaskConfig; 2] = [
     TaskConfig { priority: 0, criticality: 1, stack: 2 },
     TaskConfig { priority: 1, criticality: 0, stack: 3 },
 ];
 
-const REGIONS: [Region; 6] = [
+const REGIONS: [Region; 7] = [
     Region { owner: Owner::Kernel, base: 0x20000000, size: 0xfb00, access: Access::ReadWrite, shared: false },
     Region { owner: Owner::Kernel, base: 0x08000000, size: 0x1f800, access: Access::ReadExecute, shared: false },
     Region { owner: Owner::Task(0), base: 0x2000fc00, size: 0x400, access: Access::ReadOnly, shared: true },
     Region { owner: Owner::Task(1), base: 0x2000fb00, size: 0x100, access: Access::ReadWrite, shared: false },
     Region { owner: Owner::Task(0), base: 0x0801fc00, size: 0x400, access: Access::ReadExecute, shared: false },
     Region { owner: Owner::Task(1), base: 0x0801f800, size: 0x400, access: Access::ReadExecute, shared: false },
+    Region { owner: Owner::Task(1), base: 0x40004000, size: 0x1000, access: Access::ReadWrite, shared: false },
 ];
 
 const CHANNELS: [Channel; 1] = [
@@ -794,6 +1014,10 @@ const CHANNELS: [Channel; 1] = [
 
 const SIGNALS: [Signal; 1] = [
     Signal { from: 1, to: 0, bits: 0x6 },
+];
+
+const INTERRUPTS: [Interrupt; 1] = [
+    Interrupt { line: 5, owner: 1, bits: 0x8 },
 ];
 "#;
         assert_eq!(system.to_string(), expected);

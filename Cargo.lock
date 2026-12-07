@@ -106,7 +106,15 @@ name = "dertos-qemu-tasks"
 version = "0.0.0"
 dependencies = [
  "dertos-config",
+ "dertos-qemu-uart",
  "dertos-user",
+]
+
+[[package]]
+name = "dertos-qemu-uart"
+version = "0.0.0"
+dependencies = [
+ "dertos-config",
 ]
 
 [[package]]

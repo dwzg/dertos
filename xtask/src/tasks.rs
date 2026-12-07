@@ -26,6 +26,10 @@ const EXCEPTIONS: &[(&str, &str)] = &[
         "the trap instruction of a system call, the start-up code, and the name under which the start-up code finds the task",
     ),
     (
+        "boards/qemu/uart/src/lib.rs",
+        "the registers of the UART, which a task that has it writes to",
+    ),
+    (
         "boards/qemu/tasks/src/bin/schedule-background.rs",
         "test: puts a known value into every register",
     ),

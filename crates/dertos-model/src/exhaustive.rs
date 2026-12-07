@@ -3,11 +3,11 @@
 //! Tables of up to [`MAX_TASKS`] tasks, with combinations of a few
 //! representative priorities, states and notifications, are put through
 //! every function with every representative event and time: every table of
-//! up to two tasks, and every thirteenth of those of three. No memory
+//! up to two tasks, and every seventeenth of those of three. No memory
 //! allocation and no randomness, so the same check runs on the development
 //! machine and on every target, and visits the same cases everywhere.
 
-use dertos_core::config::{Channel, Signal};
+use dertos_core::config::{Channel, Interrupt, Signal};
 use dertos_core::kernel::{self, Event};
 use dertos_core::task::{Task, TaskState};
 
@@ -24,7 +24,7 @@ pub const MAX_TASKS: usize = 3;
 const PRIORITIES: [u8; 2] = [0, u8::MAX];
 const TIMES: [u64; 2] = [0, u64::MAX];
 const TIDS: [usize; 5] = [0, 1, 2, MAX_TASKS, usize::MAX];
-const NUMBERS: [u32; 7] = [0, 1, 2, 3, 4, 5, u32::MAX];
+const NUMBERS: [u32; 8] = [0, 1, 2, 3, 4, 5, 6, u32::MAX];
 
 /// The tasks that a task is made to wait for, and that a message or an
 /// answer is addressed to: two that can exist, and one that cannot.
@@ -55,10 +55,35 @@ const BITS: [u32; 3] = [0, 0b01, 0b10];
 /// The notifications that a task has not taken: none, or one.
 const PENDING: [u32; 2] = [0, 0b10];
 
+/// Which interrupt belongs to whom: one to each of the first two tasks,
+/// with a notification that no signal includes. The second entry for the
+/// first line counts for nothing.
+const INTERRUPTS: [Interrupt; 3] = [
+    Interrupt {
+        line: 0,
+        owner: 0,
+        bits: 0b100,
+    },
+    Interrupt {
+        line: 0,
+        owner: 1,
+        bits: 0b100,
+    },
+    Interrupt {
+        line: 1,
+        owner: 1,
+        bits: 0b100,
+    },
+];
+
+/// The interrupt lines: those of the table, and one that it does not have.
+const LINES: [u32; 3] = [0, 1, 2];
+
 /// The tables.
 const TABLES: Tables = Tables {
     channels: &CHANNELS,
     signals: &SIGNALS,
+    interrupts: &INTERRUPTS,
 };
 
 /// The states a task can be given: runnable, faulted, waiting for a
@@ -72,7 +97,7 @@ const VARIANTS: usize = PRIORITIES.len() * PENDING.len() * STATES;
 /// Of the tables of each length, every how manyeth is visited. The step for
 /// the longest has no divisor in common with [`VARIANTS`], so every kind of
 /// task is still met at every place in the table.
-const EVERY: [usize; MAX_TASKS + 1] = [1, 1, 1, 13];
+const EVERY: [usize; MAX_TASKS + 1] = [1, 1, 1, 17];
 
 /// The task with the given number below [`VARIANTS`].
 fn task(variant: usize) -> Task {
@@ -100,7 +125,13 @@ fn for_each_event(
     mut visit: impl FnMut(&dyn Fn() -> Event) -> Result<(), &'static str>,
 ) -> Result<(), &'static str> {
     visit(&|| Event::Timer)?;
+    for line in LINES {
+        visit(&|| Event::Interrupt { line })?;
+    }
     for tid in TIDS {
+        for line in LINES {
+            visit(&|| Event::Enable { tid, line })?;
+        }
         visit(&|| Event::Fault { tid })?;
         visit(&|| Event::Receive { tid })?;
         for wake_at in TIMES {
@@ -189,11 +220,11 @@ mod tests {
         assert_eq!(check(), Ok(CASES));
     }
 
-    /// What `check` returns, worked out by hand: 315 system calls, 44 states
+    /// What `check` returns, worked out by hand: 360 system calls, 44 states
     /// and 256 times 6 contents of what is kept of one, and for each of
-    /// 1 + 44 + 1936 + 6553 tables, 2 times and 96 events. The `selftest`
+    /// 1 + 44 + 1936 + 5011 tables, 2 times and 114 events. The `selftest`
     /// scenario prints the same number on every target.
-    const CASES: u32 = 315 + 44 + 256 * 6 + 8534 * 2 * 96;
+    const CASES: u32 = 360 + 44 + 256 * 6 + 6992 * 2 * 114;
 
     #[test]
     fn every_kind_of_task_is_enumerated() {

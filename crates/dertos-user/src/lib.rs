@@ -32,7 +32,9 @@
 use core::arch::asm;
 use core::panic::PanicInfo;
 
-use dertos_core::kernel::{SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_SEND, SYS_SLEEP_UNTIL};
+use dertos_core::kernel::{
+    SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_SEND, SYS_SLEEP_UNTIL,
+};
 
 /// What a task sends to another, and what it gets as an answer: four words,
 /// which travel in registers. What they mean is for the two tasks to agree.
@@ -116,6 +118,15 @@ pub fn receive() -> Received {
 // IMPLEMENTS: REQ-NTF-004
 pub fn notify(to: usize, bits: u32) {
     syscall(SYS_NOTIFY, to, [bits, 0, 0, 0]);
+}
+
+/// Lets the interrupt `line` through again. The kernel holds an interrupt
+/// back from when it has notified the task that it belongs to, so that the
+/// task can first deal with the device that raised it. A task that names
+/// an interrupt that is not its own is stopped.
+// IMPLEMENTS: REQ-IRQ-003
+pub fn enable(line: u32) {
+    syscall(SYS_ENABLE, 0, [line, 0, 0, 0]);
 }
 
 /// Answers the message of task `to`, which continues with `message`. A task

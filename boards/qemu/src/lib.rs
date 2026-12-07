@@ -25,16 +25,18 @@ use core::slice;
 #[cfg(target_arch = "arm")]
 use dertos_arch_cortex_m::{
     mpu::{Protection, protect},
+    nvic::Nvic as Lines,
     systick::SysTick as Clock,
     trap,
 };
 #[cfg(target_arch = "riscv32")]
 use dertos_arch_riscv32::{
     clint::Clint as Clock,
+    plic::Plic as Lines,
     pmp::{Protection, protect},
     trap,
 };
-use dertos_kernel::config::{Channel, Region, Signal, TaskConfig};
+use dertos_kernel::config::{Channel, Interrupt, Region, Signal, TaskConfig};
 use dertos_kernel::{Board, Halt, Kernel, entry_of};
 use dertos_semihosting::{Console, exit};
 pub use trap::Context;
@@ -45,6 +47,16 @@ const CLOCK: Clock = Clock::new();
 // SAFETY: the QEMU `virt` machine has its CLINT at this address, and only
 // the kernel uses it.
 const CLOCK: Clock = unsafe { Clock::new(0x0200_0000) };
+
+#[cfg(target_arch = "arm")]
+const LINES: Lines = Lines;
+#[cfg(target_arch = "riscv32")]
+// SAFETY: the QEMU `virt` machine has its PLIC at this address, and only
+// the kernel uses it.
+const LINES: Lines = unsafe { Lines::new(0x0C00_0000) };
+
+// `GATE`.
+include!(concat!(env!("OUT_DIR"), "/machine.rs"));
 
 /// Clock ticks per millisecond; the clock rate differs between machines.
 const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
@@ -58,7 +70,7 @@ const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
 #[macro_export]
 macro_rules! scenario {
     ($name:literal) => {
-        // `TASKS`, `REGIONS`, `CHANNELS` and `SIGNALS`.
+        // `TASKS`, `REGIONS`, `CHANNELS`, `SIGNALS` and `INTERRUPTS`.
         include!(concat!(env!("OUT_DIR"), "/", $name, "/system.rs"));
 
         static SYSTEM: $crate::System<{ TASKS.len() }> = $crate::System::new();
@@ -67,7 +79,7 @@ macro_rules! scenario {
         extern "C" fn dertos_init() {
             // SAFETY: the reset code calls this once, before the first
             // trap, and the tables are the ones generated for this image.
-            unsafe { SYSTEM.init(&TASKS, &REGIONS, &CHANNELS, &SIGNALS) }
+            unsafe { SYSTEM.init(&TASKS, &REGIONS, &CHANNELS, &SIGNALS, &INTERRUPTS) }
         }
 
         #[unsafe(no_mangle)]
@@ -121,7 +133,13 @@ impl<const N: usize> System<N> {
         regions: &'static [Region],
         channels: &'static [Channel],
         signals: &'static [Signal],
+        interrupts: &'static [Interrupt],
     ) {
+        if let Some((register, bits)) = GATE {
+            // SAFETY: the machine has this register, which the kernel may
+            // write; it decides who reaches the devices, and is no memory.
+            unsafe { (register as *mut u32).write_volatile(bits) };
+        }
         // SAFETY: the caller guarantees that nothing else refers to the
         // kernel or to the protection table yet.
         let (kernel, protection) =
@@ -146,10 +164,11 @@ impl<const N: usize> System<N> {
         };
         let board = Qemu {
             clock: CLOCK,
+            lines: LINES,
             entries: 0,
         };
         kernel.write(Kernel::boot(
-            board, tasks, regions, channels, signals, start,
+            board, tasks, regions, channels, signals, interrupts, start,
         ));
     }
 
@@ -191,6 +210,7 @@ impl<const N: usize> System<N> {
 
 struct Qemu {
     clock: Clock,
+    lines: Lines,
     /// How often the kernel has been entered.
     entries: u32,
 }
@@ -206,6 +226,14 @@ impl Board for Qemu {
 
     fn set_alarm(&mut self, wake_at: Option<u64>) {
         self.clock.set_alarm(wake_at);
+    }
+
+    fn claim(&mut self) -> Option<u32> {
+        self.lines.claim()
+    }
+
+    fn enable(&mut self, line: u32) {
+        self.lines.enable(line);
     }
 
     /// Prints the time in milliseconds and the task that now runs, or `-`

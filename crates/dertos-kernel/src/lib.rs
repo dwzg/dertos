@@ -4,9 +4,9 @@
 //! keeps the registers of the interrupted task, asks the board for the
 //! time, hands the event to the verified core (`dertos-core`), and carries
 //! out the decision: hand a message from the registers of one task to those
-//! of another, or notifications to the registers of a task, program the
-//! timer, and hand back the registers of the task to resume. It makes no
-//! decisions of its own.
+//! of another, or notifications to the registers of a task, let an
+//! interrupt through again, program the timer, and hand back the registers
+//! of the task to resume. It makes no decisions of its own.
 //!
 //! Before it uses its own state, it checks that the state is one that the
 //! core can have left (ADR 0010). The state is therefore kept as plain
@@ -25,9 +25,9 @@ use core::ops::Range;
 pub use dertos_core::config;
 
 use dertos_core::config::{
-    Access, Channel, Owner, Region, Signal, TaskConfig, stack_holds, validate,
+    Access, Channel, Interrupt, Owner, Region, Signal, TaskConfig, stack_holds, validate,
 };
-use dertos_core::kernel::{Event, Handover, SYS_SEND, consistent, step, syscall};
+use dertos_core::kernel::{Effect, Event, SYS_SEND, consistent, step, syscall};
 use dertos_core::task::{Stored, restore, store};
 pub use dertos_core::task::{Task, TaskState};
 
@@ -38,6 +38,8 @@ pub enum Trap {
     Syscall,
     /// The timer fired.
     Timer,
+    /// A device raised an interrupt. Which one, [`Board::claim`] says.
+    Interrupt,
     /// The running code faulted.
     Fault,
 }
@@ -49,7 +51,7 @@ pub enum Trap {
 /// (see [`dertos_core::kernel`]), the task that it names, and four words of
 /// message. "Sleep until" takes its time from the first two words of the
 /// message, low half first; "notify" takes the notifications to set from
-/// the first. A task that continues after a message was handed to it finds
+/// the first, and "enable" the interrupt line. A task that continues after a message was handed to it finds
 /// [`OK`], the task that the message is from, and the message. One that
 /// notifications were handed to finds [`NOTIFIED`], and the notifications
 /// in the first word of the message. A call that hands nothing to its
@@ -117,6 +119,15 @@ pub trait Board {
     /// any time if `wake_at` is `None`.
     fn set_alarm(&mut self, wake_at: Option<u64>);
 
+    /// The interrupt line that caused the [`Trap::Interrupt`] at hand, or
+    /// `None` if there is none any more. From now on the line is held back:
+    /// it causes no trap until [`Board::enable`] is called for it.
+    fn claim(&mut self) -> Option<u32>;
+
+    /// Lets the interrupt `line` cause a trap when its device next raises
+    /// it, or at once if the device raises it now.
+    fn enable(&mut self, line: u32);
+
     /// Called when the running task changes; `run` is `None` when the kernel
     /// starts to idle. For tracing. Does nothing by default.
     fn switched(&mut self, _now: u64, _run: Option<usize>) {}
@@ -135,6 +146,7 @@ pub struct Kernel<'a, B: Board, C: Registers, const N: usize> {
     regions: &'a [Region],
     channels: &'a [Channel],
     signals: &'a [Signal],
+    interrupts: &'a [Interrupt],
     /// The state of each task, in the form that can be examined.
     states: [Stored; N],
     /// The notifications of each task that it has not taken yet.
@@ -147,8 +159,9 @@ pub struct Kernel<'a, B: Board, C: Registers, const N: usize> {
 }
 
 impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
-    /// Creates the kernel of the system that the four tables describe, or
-    /// halts if the validator does not accept them.
+    /// Creates the kernel of the system that the five tables describe, or
+    /// halts if the validator does not accept them. Every interrupt of the
+    /// table is let through from now on.
     ///
     /// `start` prepares a task for its first run: given the task's index and
     /// its stack region, it returns the registers to start the task with, or
@@ -156,12 +169,14 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     /// configuration that is valid, in which the region is private, writable
     /// memory of that task.
     // IMPLEMENTS: REQ-CFG-004
+    // IMPLEMENTS: REQ-IRQ-003
     pub fn boot(
         mut board: B,
         config: &'a [TaskConfig; N],
         regions: &'a [Region],
         channels: &'a [Channel],
         signals: &'a [Signal],
+        interrupts: &'a [Interrupt],
         mut start: impl FnMut(usize, Region) -> Option<C>,
     ) -> Self {
         if !validate(config, regions, channels) {
@@ -174,12 +189,16 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
                 None => board.halt(Halt::BadConfig),
             }
         });
+        for interrupt in interrupts {
+            board.enable(interrupt.line);
+        }
         Self {
             board,
             config,
             regions,
             channels,
             signals,
+            interrupts,
             // Every task is due at time zero and none runs: a state that
             // the check at the first entry accepts, and that the first
             // entry turns into every task being runnable.
@@ -231,6 +250,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     // IMPLEMENTS: REQ-KRN-003
     // IMPLEMENTS: REQ-IPC-005
     // IMPLEMENTS: REQ-NTF-004
+    // IMPLEMENTS: REQ-IRQ-003
     pub fn enter(&mut self, trap: Trap, context: &mut C, stack: Range<u64>) -> Option<usize> {
         let now = self.board.now();
         let (mut tasks, current) = self.resume();
@@ -258,14 +278,27 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
             (Some(tid), Trap::Fault) => Event::Fault { tid },
             (None, Trap::Fault) => self.board.halt(Halt::KernelFault),
             (_, Trap::Timer) | (None, Trap::Syscall) => Event::Timer,
+            // An interrupt that is not claimed, here or because the task
+            // that it interrupted has just been stopped above, comes again.
+            (_, Trap::Interrupt) => match self.board.claim() {
+                Some(line) => Event::Interrupt { line },
+                None => Event::Timer,
+            },
         };
 
-        let decision = step(&mut tasks, self.channels, self.signals, event, now);
+        let decision = step(
+            &mut tasks,
+            self.channels,
+            self.signals,
+            self.interrupts,
+            event,
+            now,
+        );
         self.states = tasks.map(|task| store(task.state));
         self.pending = tasks.map(|task| task.pending);
         self.last = now;
         self.current = decision.run.unwrap_or(IDLE);
-        self.deliver(decision.deliver);
+        self.perform(decision.effect);
 
         if decision.run.is_none() && decision.wake_at.is_none() {
             self.board.halt(Halt::NothingToRun);
@@ -281,15 +314,18 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
 
     // IMPLEMENTS: REQ-IPC-005
     // IMPLEMENTS: REQ-NTF-004
-    /// Hands over what the core has decided to. The four words of a message
-    /// go from the registers of the one task to those of the other, which
-    /// also finds there that a message has come, and from whom.
-    /// Notifications go into the registers of the task that gets them,
-    /// which also finds there that they are notifications.
-    fn deliver(&mut self, handover: Handover) {
-        let (to, words) = match handover {
-            Handover::Nothing => return,
-            Handover::Message { from, to } => {
+    // IMPLEMENTS: REQ-IRQ-003
+    /// Does what else the core has decided. The four words of a message go
+    /// from the registers of the one task to those of the other, which also
+    /// finds there that a message has come, and from whom. Notifications go
+    /// into the registers of the task that gets them, which also finds
+    /// there that they are notifications. An interrupt is let through
+    /// again.
+    fn perform(&mut self, effect: Effect) {
+        let (to, words) = match effect {
+            Effect::Nothing => return,
+            Effect::Enable { line } => return self.board.enable(line),
+            Effect::Message { from, to } => {
                 let (Some(sender), Ok(name)) = (self.contexts.get(from), u32::try_from(from))
                 else {
                     return;
@@ -297,7 +333,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
                 let [_, _, first, second, third, fourth] = sender.words();
                 (to, [OK, name, first, second, third, fourth])
             }
-            Handover::Notification { to, bits } => (to, [NOTIFIED, 0, bits, 0, 0, 0]),
+            Effect::Notification { to, bits } => (to, [NOTIFIED, 0, bits, 0, 0, 0]),
         };
         if let Some(receiver) = self.contexts.get_mut(to) {
             receiver.set_words(words);
@@ -315,7 +351,7 @@ mod tests {
 
     use super::*;
     use dertos_core::config::Access;
-    use dertos_core::kernel::{SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_SLEEP_UNTIL};
+    use dertos_core::kernel::{SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_SLEEP_UNTIL};
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::string::String;
     use std::vec::Vec;
@@ -326,6 +362,11 @@ mod tests {
         now: u64,
         alarm: Option<u64>,
         switches: Vec<(u64, Option<usize>)>,
+        /// The interrupt line that a device raises, if one does.
+        raised: Option<u32>,
+        /// The interrupt lines that are let through, in the order in which
+        /// the kernel let them.
+        enabled: Vec<u32>,
     }
 
     impl Board for &mut TestBoard {
@@ -334,6 +375,14 @@ mod tests {
         }
         fn set_alarm(&mut self, wake_at: Option<u64>) {
             self.alarm = wake_at;
+        }
+        fn claim(&mut self) -> Option<u32> {
+            let line = self.raised.take()?;
+            self.enabled.retain(|enabled| *enabled != line);
+            Some(line)
+        }
+        fn enable(&mut self, line: u32) {
+            self.enabled.push(line);
         }
         fn switched(&mut self, now: u64, run: Option<usize>) {
             self.switches.push((now, run));
@@ -406,7 +455,7 @@ mod tests {
 
     /// A kernel for `TASKS`, each starting at the top of its stack.
     fn boot(board: &mut TestBoard) -> TestKernel<'_> {
-        Kernel::boot(board, &TASKS, &REGIONS, &[], &[], |_, stack| {
+        Kernel::boot(board, &TASKS, &REGIONS, &[], &[], &[], |_, stack| {
             Some(at(u64::from(stack.base) + u64::from(stack.size)))
         })
     }
@@ -533,13 +582,32 @@ mod tests {
         bits: 0b110,
     }];
 
-    /// A kernel with that channel and that signal, in which task 0 runs
-    /// first.
+    /// Interrupt 5 belongs to task 0 and interrupt 3 to task 1.
+    const INTERRUPTS: [Interrupt; 2] = [
+        Interrupt {
+            line: 5,
+            owner: 0,
+            bits: 0b1000,
+        },
+        Interrupt {
+            line: 3,
+            owner: 1,
+            bits: 0b1,
+        },
+    ];
+
+    /// A kernel with that channel, that signal and those interrupts, in
+    /// which task 0 runs first.
     fn messages(board: &mut TestBoard) -> TestKernel<'_> {
-        let mut kernel: TestKernel =
-            Kernel::boot(board, &TASKS, &REGIONS, &CHANNELS, &SIGNALS, |_, stack| {
-                Some(at(u64::from(stack.base)))
-            });
+        let mut kernel: TestKernel = Kernel::boot(
+            board,
+            &TASKS,
+            &REGIONS,
+            &CHANNELS,
+            &SIGNALS,
+            &INTERRUPTS,
+            |_, stack| Some(at(u64::from(stack.base))),
+        );
         enter(&mut kernel, Trap::Timer, at(0));
         kernel
     }
@@ -733,6 +801,122 @@ mod tests {
         }
     }
 
+    /// Enters the kernel because a device raises interrupt `line`, while
+    /// the task with this stack pointer runs. Returns the task that
+    /// resumes and its registers.
+    fn raise(kernel: &mut TestKernel, line: u32, stack_pointer: u64) -> (Option<usize>, Context) {
+        kernel.board.raised = Some(line);
+        let mut context = Context {
+            stack_pointer,
+            words: [7; 6],
+        };
+        let stack = stack_pointer..stack_pointer + 8;
+        (kernel.enter(Trap::Interrupt, &mut context, stack), context)
+    }
+
+    // TESTS: REQ-IRQ-003
+    // TESTS: REQ-IRQ-001
+    #[test]
+    fn an_interrupt_is_held_back_and_its_task_notified() {
+        let mut board = TestBoard::default();
+        let mut kernel = messages(&mut board);
+        // Every interrupt of the table is let through from the start.
+        assert_eq!(kernel.board.enabled, [5, 3]);
+        assert_eq!(
+            call(&mut kernel, server([SYS_RECEIVE, 9, 9, 9, 9, 9])).0,
+            Some(1)
+        );
+
+        // The task that waits for a message gets the notification of its
+        // interrupt at once, in its registers, and runs.
+        let (resumes, context) = raise(&mut kernel, 5, 0x200);
+        assert_eq!(
+            (resumes, context),
+            (Some(0), server([NOTIFIED, 0, 0b1000, 0, 0, 0]))
+        );
+        assert_eq!(kernel.board.enabled, [3]);
+
+        // The task that runs keeps running, with its registers as they
+        // were, and finds the notification when it asks for a message.
+        let (resumes, context) = raise(&mut kernel, 3, 0x100);
+        assert_eq!((resumes, context.words), (Some(0), [7; 6]));
+        assert!(kernel.board.enabled.is_empty());
+        assert_eq!(
+            call(&mut kernel, server([SYS_RECEIVE, 9, 9, 9, 9, 9])).0,
+            Some(1)
+        );
+        assert_eq!(
+            call(&mut kernel, client([SYS_RECEIVE, 9, 9, 9, 9, 9])),
+            (Some(1), client([NOTIFIED, 0, 0b1, 0, 0, 0]))
+        );
+    }
+
+    // TESTS: REQ-IRQ-003
+    // TESTS: REQ-IRQ-002
+    #[test]
+    fn a_task_lets_its_interrupt_through_again_and_no_other() {
+        let mut board = TestBoard::default();
+        let mut kernel = messages(&mut board);
+        raise(&mut kernel, 5, 0x100);
+        raise(&mut kernel, 3, 0x100);
+        assert!(kernel.board.enabled.is_empty());
+
+        // Its own: it keeps running, with its registers as they were.
+        let enable = server([SYS_ENABLE, 9, 5, 9, 9, 9]);
+        assert_eq!(call(&mut kernel, enable), (Some(0), enable));
+        assert_eq!(kernel.board.enabled, [5]);
+        // That of another task, or one that no task has: it is stopped,
+        // and nothing is let through.
+        for line in [3, 4] {
+            let mut board = TestBoard::default();
+            let mut kernel = messages(&mut board);
+            raise(&mut kernel, 3, 0x100);
+            let (resumes, _) = call(&mut kernel, server([SYS_ENABLE, 9, line, 9, 9, 9]));
+            assert_eq!(resumes, Some(1));
+            assert_eq!(kernel.board.enabled, [5]);
+        }
+    }
+
+    // TESTS: REQ-IRQ-003
+    #[test]
+    fn an_interrupt_while_nothing_runs_wakes_its_task() {
+        let mut board = TestBoard::default();
+        let mut kernel = messages(&mut board);
+        assert_eq!(
+            call(&mut kernel, server([SYS_RECEIVE, 9, 9, 9, 9, 9])).0,
+            Some(1)
+        );
+        assert_eq!(sleep(&mut kernel, 0x200, 90), None);
+        kernel.board.raised = Some(5);
+        assert_eq!(enter(&mut kernel, Trap::Interrupt, at(0)), Some(0x100));
+        // A trap for an interrupt that is not there any more changes
+        // nothing.
+        let (resumes, context) = {
+            let mut context = server([7; 6]);
+            let resumes = kernel.enter(Trap::Interrupt, &mut context, 0x100..0x108);
+            (resumes, context)
+        };
+        assert_eq!((resumes, context), (Some(0), server([7; 6])));
+    }
+
+    // TESTS: REQ-IRQ-003
+    // TESTS: REQ-CTX-002
+    #[test]
+    fn an_interrupt_that_finds_a_stray_stack_pointer_is_left_to_come_again() {
+        let mut board = TestBoard::default();
+        let mut kernel = messages(&mut board);
+        // The task that runs is stopped, and the interrupt is not taken.
+        let (resumes, _) = raise(&mut kernel, 3, 0x300);
+        assert_eq!(resumes, Some(1));
+        assert_eq!(kernel.board.raised, Some(3));
+        assert_eq!(kernel.board.enabled, [5, 3]);
+        // It comes again at once, and is taken.
+        let (resumes, _) = raise(&mut kernel, 3, 0x200);
+        assert_eq!(resumes, Some(1));
+        assert_eq!(kernel.board.enabled, [5]);
+        assert_eq!(kernel.pending, [0, 0b1]);
+    }
+
     // TESTS: REQ-CTX-002
     #[test]
     fn a_task_whose_stack_pointer_has_left_its_stack_is_stopped() {
@@ -802,7 +986,7 @@ mod tests {
         let mut board = TestBoard::default();
         let mut seen = Vec::new();
         let mut kernel: TestKernel =
-            Kernel::boot(&mut board, &TASKS, &REGIONS, &[], &[], |tid, stack| {
+            Kernel::boot(&mut board, &TASKS, &REGIONS, &[], &[], &[], |tid, stack| {
                 seen.push((tid, stack.base, stack.size));
                 Some(at(u64::from(stack.base)))
             });
@@ -818,7 +1002,7 @@ mod tests {
         // The second task's stack reaches into the first one's.
         let regions = [stack(0, 0x100), stack(1, 0x180)];
         let mut board = TestBoard::default();
-        let _: TestKernel = Kernel::boot(&mut board, &TASKS, &regions, &[], &[], |_, _| {
+        let _: TestKernel = Kernel::boot(&mut board, &TASKS, &regions, &[], &[], &[], |_, _| {
             unreachable!("no stack is touched before the configuration is known to be valid")
         });
     }
@@ -830,9 +1014,10 @@ mod tests {
     fn halts_when_a_task_may_send_to_a_less_urgent_one() {
         let channels = [Channel { from: 0, to: 1 }];
         let mut board = TestBoard::default();
-        let _: TestKernel = Kernel::boot(&mut board, &TASKS, &REGIONS, &channels, &[], |_, _| {
-            unreachable!("no stack is touched before the configuration is known to be valid")
-        });
+        let _: TestKernel =
+            Kernel::boot(&mut board, &TASKS, &REGIONS, &channels, &[], &[], |_, _| {
+                unreachable!("no stack is touched before the configuration is known to be valid")
+            });
     }
 
     // TESTS: REQ-CFG-004
@@ -840,7 +1025,7 @@ mod tests {
     #[should_panic(expected = "halt: BadConfig")]
     fn halts_when_a_task_cannot_start_on_its_stack() {
         let mut board = TestBoard::default();
-        let _: TestKernel = Kernel::boot(&mut board, &TASKS, &REGIONS, &[], &[], |tid, _| {
+        let _: TestKernel = Kernel::boot(&mut board, &TASKS, &REGIONS, &[], &[], &[], |tid, _| {
             (tid == 0).then_some(at(0))
         });
     }

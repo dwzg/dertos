@@ -88,3 +88,8 @@ in a generated file.
 - Who may notify whom, and with what, is a fourth flat table, `signals`,
   added with ADR 0016. The validator does not judge it: a notification
   makes nobody wait, so no rule about urgency or criticality applies.
+- Which interrupt belongs to which task is a fifth flat table,
+  `interrupts`, added with ADR 0017, which the validator does not judge
+  either. The registers of a device are a region of the task that has it,
+  like any other; the generator takes them from the list of devices that
+  the board's build script gives it for the machine.

@@ -109,13 +109,16 @@ When the kernel handles an event at time `now`, the task named by a sleep \
 request becomes a sleeper with the requested wake-up time, the task named by \
 a fault becomes faulted, a timer event changes no task, a message that \
 is sent, asked for or answered changes the tasks as REQ-IPC-001 to \
-REQ-IPC-003 say, and notifications that are set or taken change them as \
-REQ-NTF-001 and REQ-NTF-002 say. Then every sleeper due at `now` is woken. \
-The decision returned names the task selected by the scheduler and the next \
-wake-up time, both for the resulting task table, and what is handed to a \
-task, if anything: a message or notifications. Only a runnable task can \
-cause an event: an event that names a task that is not runnable, or a task \
-outside the table, changes no task and hands nothing over."""
+REQ-IPC-003 say, notifications that are set or taken change them as \
+REQ-NTF-001 and REQ-NTF-002 say, and an interrupt of a device and a request \
+to let one through change them as REQ-IRQ-001 and REQ-IRQ-002 say. Then \
+every sleeper due at `now` is woken. The decision returned names the task \
+selected by the scheduler and the next wake-up time, both for the resulting \
+task table, and what else there is to do, if anything: a message or \
+notifications to hand to a task, or an interrupt to let through. Only a \
+runnable task can cause an event of a task: an event that names a task that \
+is not runnable, or a task outside the table, changes no task and has \
+nothing else done."""
 verification = ["proof", "test"]
 
 [[requirement]]
@@ -146,8 +149,9 @@ or for answering becomes that request of the calling task, to the task that \
 the call names; one with the number for receiving becomes that request of \
 the calling task; one with the number for notifying becomes that request of \
 the calling task, to the task that the call names and with the notifications \
-that it gives. Any other system call number becomes a fault of the calling \
-task."""
+that it gives; one with the number for letting an interrupt through becomes \
+that request of the calling task, for the interrupt line that it gives. Any \
+other system call number becomes a fault of the calling task."""
 verification = ["proof", "test"]
 
 [[requirement]]
@@ -264,18 +268,80 @@ and writes no memory of a task."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-IRQ-001"
+title = "An interrupt notifies the task that it belongs to, and changes no other"
+text = """
+The configuration has a table of interrupts: an entry names an interrupt \
+line, the task that it belongs to and the notifications that it sets; of \
+several entries for a line the first counts. When a device raises a line \
+whose entry names a task that exists and at least one notification, those \
+notifications are set for that task as REQ-NTF-001 says of notifications \
+that a signal allows: handed to it at once if it waits for a message, \
+dropped if it has faulted, kept for it otherwise. No other task changes, \
+whichever task was running. An interrupt on a line that has no such entry \
+changes no task, and nothing is handed over."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-IRQ-002"
+title = "Only the task that an interrupt belongs to has it let through again"
+text = """
+When a runnable task asks for an interrupt line to be let through and the \
+entry of that line names this task, the decision says to let that line \
+through, and no task changes. A task that asks for a line that has no entry, \
+or whose entry names another task, becomes faulted, and no line is let \
+through."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-IRQ-003"
+title = "An interrupt is held back from when it is taken until its task has it let through"
+text = """
+At boot the shell lets every interrupt line through that the configuration \
+has an entry for. When a line causes a trap, the shell holds the line back, \
+so that it causes no further trap, and then passes the interrupt to the \
+core. It lets a line through again only when the core decides so \
+(REQ-IRQ-002); the system call for that passes the line in the first of the \
+four words of a message. A line that has no entry is therefore held back \
+for good once it has caused a trap. If the trap finds a task running whose \
+stack pointer has left its stack (REQ-CTX-002), the task is stopped and the \
+interrupt is not taken: the line is not held back, and causes the next \
+trap. A trap for an interrupt that finds no line raised is handled as a \
+timer event."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-IRQ-004"
+title = "Each architecture holds back and lets through exactly the line that is named"
+text = """
+On Cortex-M every interrupt line of a device enters the kernel through one \
+handler, at the priority of every other exception. The line is the number \
+of the active exception less 16. The shell holds it back by disabling it, \
+and lets a line through by taking back that it is pending and enabling it, \
+each with the one bit that belongs to that line; a line that the vector \
+table has no entry for is never let through. On RISC-V the machine external \
+interrupt enters the kernel. The line is the one that the platform-level \
+interrupt controller hands out when the shell claims it, and the controller \
+holds it back from then on. The shell lets a line through by giving it a \
+priority above the threshold, enabling it with the one bit that belongs to \
+it, and telling the controller that the line is dealt with; a number that \
+is no source of the controller is never let through."""
+verification = ["model-check", "test"]
+
+[[requirement]]
 id = "REQ-SHL-001"
 title = "The shell executes the decisions of the core exactly"
 text = """
 On every trap the shell reads the time, passes the trap to the core as an \
-event of the task that was running, requests the timer for the wake-up time \
+event of the task that was running, or as the interrupt of a device \
+(REQ-IRQ-003), requests the timer for the wake-up time \
 the core decided, and resumes the task the core selected with exactly the \
 registers it had when it last stopped. When the core selects no task the \
 processor idles until the next trap. A system call passes six words in \
 registers that the kernel has saved in its own memory: its number, the task \
 that it names, and four more, of which the first two are the wake-up time of \
 a sleep request, low half first, and the first is the notifications of a \
-request to notify."""
+request to notify, or the interrupt line of a request to let one through."""
 verification = ["test"]
 
 [[requirement]]
@@ -397,6 +463,26 @@ twice, or names no notification. For the kernel and for each task the \
 generator also gives the memory to link it into, which is exactly its code \
 and its variables. It refuses a description that cannot become such tables, \
 and gives the reason."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-CFG-008"
+title = "A device of the machine belongs to at most one task, with its interrupt"
+text = """
+A machine names its devices: for each, where its registers lie and the \
+interrupt line that it raises, if it has one. For every device that a task \
+is described to have, the generator gives the task a private region over \
+the registers of the device, which the task can read and write but not \
+execute, and, if the device has an interrupt line, an entry in the table of \
+interrupts from that line to the task, with the described notifications. No \
+other region of any task reaches outside the flash and the RAM. The \
+generator refuses a description in which a task has a device that the \
+machine does not name; a device that a task has already; a device whose \
+registers are not a power of two of at least 32 bytes at a multiple of \
+their size, or reach into the flash or the RAM; a device with an interrupt \
+line but no notification, or with a notification but no interrupt line; or \
+a device whose interrupt line is that of a device that a task has already. \
+So no two entries of the table name the same line."""
 verification = ["test"]
 
 [[requirement]]

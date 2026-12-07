@@ -61,5 +61,5 @@ every line in it is a cost.
   computing task that is preempted, and it is checked to fail when a register
   is saved or restored wrongly.
 - A Cortex-M interrupt handler that must preempt the kernel is not possible.
-  Interrupts are delivered to tasks as notifications (Phase 3), which fits
-  this design.
+  Interrupts are delivered to tasks as notifications (ADR 0017), which
+  fits this design.

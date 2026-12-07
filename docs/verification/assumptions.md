@@ -37,7 +37,8 @@ The shell is tested, not proven. Its code relies on the following.
 | Assumption | Where it enters | Why it holds |
 |---|---|---|
 | There is one processor core | The kernel state has no lock | The supported processors are single-core |
-| The kernel is never interrupted | Trap handlers and the kernel glue | Cortex-M: all exceptions have the same priority, so none preempts another. RISC-V: the kernel runs with interrupts off. A trap inside the kernel stops the system |
+| The kernel is never interrupted | Trap handlers and the kernel glue | Cortex-M: all exceptions and all interrupt lines have the same priority, so none preempts another. RISC-V: the kernel runs with interrupts off. A trap inside the kernel stops the system |
 | Kernel time on SysTick runs slightly slow | `systick.rs` | The counter is stopped while the kernel runs, so those cycles are not counted. Acceptable on the QEMU boards; a real board uses a free-running timer, as the RISC-V port already does |
 | A SysTick alarm is at most 2^24 ticks ahead | `systick.rs` | The kernel is entered early and sets the alarm again; proven never late by Kani (REQ-CLK-001) |
+| An interrupt controller keeps a line that its device still raises | `nvic/registers.rs`, `plic/registers.rs` | A line is let through after its driver has taken the interrupt back in the device, and that order is what the scenario `irq` tests. That a line which is still raised when it is let through interrupts again is what the manuals of both controllers say; it is not tested in the emulator. Real boards follow in Phase 4 |
 | QEMU with instruction counting is a fair model of the timers | Reference scenario | Times in the trace are compared in milliseconds, far above what the model could get wrong; real boards follow in Phase 4 |

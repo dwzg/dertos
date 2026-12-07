@@ -4,7 +4,7 @@
 //! is one call to [`step`]. The shell then does what the returned
 //! [`Decision`] says and nothing else.
 
-use crate::config::{Channel, Signal};
+use crate::config::{Channel, Interrupt, Signal};
 use crate::sched::{most_urgent, pick_next};
 use crate::task::{Task, TaskState};
 use crate::timer::{next_deadline, wake_expired};
@@ -19,6 +19,8 @@ pub const SYS_RECEIVE: u32 = 2;
 pub const SYS_REPLY: u32 = 3;
 /// System call number: notify a task.
 pub const SYS_NOTIFY: u32 = 4;
+/// System call number: let an interrupt of the calling task through again.
+pub const SYS_ENABLE: u32 = 5;
 
 /// Something the kernel must react to.
 ///
@@ -60,10 +62,24 @@ pub enum Event {
         /// The notifications to set: one bit each.
         bits: u32,
     },
+    /// A task has dealt with the interrupt `line`, which is its own, and
+    /// asks for it to be let through again.
+    Enable {
+        /// The task that asks.
+        tid: usize,
+        /// The interrupt line.
+        line: u32,
+    },
     /// A task faulted or made an invalid request.
     Fault {
         /// The task at fault.
         tid: usize,
+    },
+    /// A device raised the interrupt `line`. The shell holds the line back
+    /// until its task asks for it again.
+    Interrupt {
+        /// The interrupt line.
+        line: u32,
     },
     /// The timer fired.
     Timer,
@@ -76,13 +92,15 @@ pub struct Decision {
     /// The time by which the kernel must be entered again with
     /// [`Event::Timer`], or `None` if no task is waiting for time to pass.
     pub wake_at: Option<u64>,
-    /// What to hand to a task before anything runs.
-    pub deliver: Handover,
+    /// What else to do before anything runs.
+    pub effect: Effect,
 }
 
-/// What the shell hands to a task at the end of a kernel entry.
+/// What the shell does at the end of a kernel entry, besides running a
+/// task and setting the timer: it hands something to a task, or lets an
+/// interrupt through again.
 #[cfg_attr(test, derive(Debug, PartialEq))]
-pub enum Handover {
+pub enum Effect {
     /// Nothing.
     Nothing,
     /// The message of task `from`, to task `to`.
@@ -99,18 +117,23 @@ pub enum Handover {
         /// The notifications: one bit each, and at least one.
         bits: u32,
     },
+    /// The interrupt `line` is let through again.
+    Enable {
+        /// The interrupt line.
+        line: u32,
+    },
 }
 
 /// Turns a system call made by task `tid` into an event. `partner` is the
-/// task that the call names, `bits` the notifications and `time` the time
-/// that it names.
+/// task that the call names and `time` the time. `word` is the
+/// notifications that it names, or the interrupt line.
 ///
 /// An unknown system call number is a fault of the calling task.
 ///
 /// Proven in `proofs/DeRTOS/Proofs/Kernel.lean`.
 // IMPLEMENTS: REQ-SYS-001
 // IMPLEMENTS: REQ-KRN-001
-pub fn syscall(tid: usize, number: u32, partner: usize, bits: u32, time: u64) -> Event {
+pub fn syscall(tid: usize, number: u32, partner: usize, word: u32, time: u64) -> Event {
     if number == SYS_SLEEP_UNTIL {
         Event::Sleep { tid, wake_at: time }
     } else if number == SYS_SEND {
@@ -123,8 +146,10 @@ pub fn syscall(tid: usize, number: u32, partner: usize, bits: u32, time: u64) ->
         Event::Notify {
             tid,
             to: partner,
-            bits,
+            bits: word,
         }
+    } else if number == SYS_ENABLE {
+        Event::Enable { tid, line: word }
     } else {
         Event::Fault { tid }
     }
@@ -134,8 +159,9 @@ pub fn syscall(tid: usize, number: u32, partner: usize, bits: u32, time: u64) ->
 ///
 /// Applies the event to the task table, wakes every sleeper whose time has
 /// come, and decides which task runs next, when the timer must fire, and
-/// what is handed to a task. `channels` says who may send to whom, and
-/// `signals` who may notify whom.
+/// what else the shell does. `channels` says who may send to whom,
+/// `signals` who may notify whom, and `interrupts` which interrupt belongs
+/// to which task.
 ///
 /// Only a runnable task can cause an event, so an event in the name of a
 /// task that waits, has faulted or is outside the table is ignored. This is
@@ -149,67 +175,85 @@ pub fn syscall(tid: usize, number: u32, partner: usize, bits: u32, time: u64) ->
 // IMPLEMENTS: REQ-IPC-003
 // IMPLEMENTS: REQ-NTF-001
 // IMPLEMENTS: REQ-NTF-002
+// IMPLEMENTS: REQ-IRQ-001
+// IMPLEMENTS: REQ-IRQ-002
 // IMPLEMENTS: REQ-KRN-001
 pub fn step(
     tasks: &mut [Task],
     channels: &[Channel],
     signals: &[Signal],
+    interrupts: &[Interrupt],
     event: Event,
     now: u64,
 ) -> Decision {
-    let deliver = apply(tasks, channels, signals, event);
+    let effect = apply(tasks, channels, signals, interrupts, event);
     wake_expired(tasks, now);
     Decision {
         run: pick_next(tasks),
         wake_at: next_deadline(tasks),
-        deliver,
+        effect,
     }
 }
 
-/// Applies an event to the task table. Returns what it hands to a task.
-fn apply(tasks: &mut [Task], channels: &[Channel], signals: &[Signal], event: Event) -> Handover {
+/// Applies an event to the task table. Returns what else it has the shell
+/// do.
+fn apply(
+    tasks: &mut [Task],
+    channels: &[Channel],
+    signals: &[Signal],
+    interrupts: &[Interrupt],
+    event: Event,
+) -> Effect {
     match event {
         Event::Sleep { tid, wake_at } => {
             if runnable(tasks, tid) {
                 tasks[tid].state = TaskState::Sleeping(wake_at);
             }
-            Handover::Nothing
+            Effect::Nothing
         }
         Event::Send { tid, to } => {
             if runnable(tasks, tid) {
                 send(tasks, channels, tid, to)
             } else {
-                Handover::Nothing
+                Effect::Nothing
             }
         }
         Event::Receive { tid } => {
             if runnable(tasks, tid) {
                 receive(tasks, tid)
             } else {
-                Handover::Nothing
+                Effect::Nothing
             }
         }
         Event::Reply { tid, to } => {
             if runnable(tasks, tid) {
                 reply(tasks, tid, to)
             } else {
-                Handover::Nothing
+                Effect::Nothing
             }
         }
         Event::Notify { tid, to, bits } => {
             if runnable(tasks, tid) {
                 notify(tasks, signals, tid, to, bits)
             } else {
-                Handover::Nothing
+                Effect::Nothing
+            }
+        }
+        Event::Enable { tid, line } => {
+            if runnable(tasks, tid) {
+                enable(tasks, interrupts, tid, line)
+            } else {
+                Effect::Nothing
             }
         }
         Event::Fault { tid } => {
             if runnable(tasks, tid) {
                 fault(tasks, tid);
             }
-            Handover::Nothing
+            Effect::Nothing
         }
-        Event::Timer => Handover::Nothing,
+        Event::Interrupt { line } => interrupt(tasks, interrupts, line),
+        Event::Timer => Effect::Nothing,
     }
 }
 
@@ -245,6 +289,24 @@ fn allowed(signals: &[Signal], from: usize, to: usize, bits: u32) -> bool {
         let signal = signals[i];
         if signal.from == from && signal.to == to && bits & signal.bits == bits {
             found = true;
+        }
+        i += 1;
+    }
+    found
+}
+
+/// What the table says about interrupt `line`: its first entry for that
+/// line.
+fn entry_of(interrupts: &[Interrupt], line: u32) -> Option<Interrupt> {
+    let mut found = None;
+    let mut i: usize = 0;
+    while i < interrupts.len() {
+        let entry = interrupts[i];
+        if entry.line == line {
+            found = match found {
+                None => Some(entry),
+                Some(first) => Some(first),
+            };
         }
         i += 1;
     }
@@ -287,24 +349,24 @@ fn release(tasks: &mut [Task], tid: usize) {
 /// faulted, the message fails and the sender continues. Otherwise the
 /// sender waits until `to` takes the message. A task that sends where it has
 /// no channel to is stopped.
-fn send(tasks: &mut [Task], channels: &[Channel], tid: usize, to: usize) -> Handover {
+fn send(tasks: &mut [Task], channels: &[Channel], tid: usize, to: usize) -> Effect {
     if to < tasks.len() && permitted(channels, tid, to) {
         let state = tasks[to].state;
         match state {
             TaskState::Receiving => {
                 tasks[to].state = TaskState::Runnable;
                 tasks[tid].state = TaskState::Awaiting(to);
-                Handover::Message { from: tid, to }
+                Effect::Message { from: tid, to }
             }
-            TaskState::Faulted => Handover::Nothing,
+            TaskState::Faulted => Effect::Nothing,
             _ => {
                 tasks[tid].state = TaskState::Sending(to);
-                Handover::Nothing
+                Effect::Nothing
             }
         }
     } else {
         fault(tasks, tid);
-        Handover::Nothing
+        Effect::Nothing
     }
 }
 
@@ -312,20 +374,20 @@ fn send(tasks: &mut [Task], channels: &[Channel], tid: usize, to: usize) -> Hand
 /// that it has not taken, it gets those, all at once. If not, it gets the
 /// message of the most urgent task that has sent it one, and waits if
 /// there is none.
-fn receive(tasks: &mut [Task], tid: usize) -> Handover {
+fn receive(tasks: &mut [Task], tid: usize) -> Effect {
     let bits = tasks[tid].pending;
     if bits != 0 {
         tasks[tid].pending = 0;
-        Handover::Notification { to: tid, bits }
+        Effect::Notification { to: tid, bits }
     } else {
         match most_urgent(tasks, Some(tid)) {
             Some(from) => {
                 tasks[from].state = TaskState::Awaiting(tid);
-                Handover::Message { from, to: tid }
+                Effect::Message { from, to: tid }
             }
             None => {
                 tasks[tid].state = TaskState::Receiving;
-                Handover::Nothing
+                Effect::Nothing
             }
         }
     }
@@ -333,13 +395,13 @@ fn receive(tasks: &mut [Task], tid: usize) -> Handover {
 
 /// The runnable task `tid` answers task `to`, which continues. A task that
 /// answers a task that does not wait for its answer is stopped.
-fn reply(tasks: &mut [Task], tid: usize, to: usize) -> Handover {
+fn reply(tasks: &mut [Task], tid: usize, to: usize) -> Effect {
     if awaits(tasks, to, tid) {
         tasks[to].state = TaskState::Runnable;
-        Handover::Message { from: tid, to }
+        Effect::Message { from: tid, to }
     } else {
         fault(tasks, tid);
-        Handover::Nothing
+        Effect::Nothing
     }
 }
 
@@ -350,23 +412,64 @@ fn reply(tasks: &mut [Task], tid: usize, to: usize) -> Handover {
 /// faulted, nothing happens. Otherwise they are kept until it asks for a
 /// message. A task that sets notifications that no signal lets it set, or
 /// none at all, is stopped.
-fn notify(tasks: &mut [Task], signals: &[Signal], tid: usize, to: usize, bits: u32) -> Handover {
+fn notify(tasks: &mut [Task], signals: &[Signal], tid: usize, to: usize, bits: u32) -> Effect {
     if to < tasks.len() && bits != 0 && allowed(signals, tid, to, bits) {
-        let state = tasks[to].state;
-        match state {
-            TaskState::Receiving => {
-                tasks[to].state = TaskState::Runnable;
-                Handover::Notification { to, bits }
-            }
-            TaskState::Faulted => Handover::Nothing,
-            _ => {
-                tasks[to].pending |= bits;
-                Handover::Nothing
-            }
-        }
+        set(tasks, to, bits)
     } else {
         fault(tasks, tid);
-        Handover::Nothing
+        Effect::Nothing
+    }
+}
+
+/// Sets the notifications `bits`, of which there is at least one, for the
+/// task `to`, which exists.
+fn set(tasks: &mut [Task], to: usize, bits: u32) -> Effect {
+    let state = tasks[to].state;
+    match state {
+        TaskState::Receiving => {
+            tasks[to].state = TaskState::Runnable;
+            Effect::Notification { to, bits }
+        }
+        TaskState::Faulted => Effect::Nothing,
+        _ => {
+            tasks[to].pending |= bits;
+            Effect::Nothing
+        }
+    }
+}
+
+/// A device has raised interrupt `line`: the task that the line belongs to
+/// is notified, as the table says. A line that belongs to no task changes
+/// nothing.
+fn interrupt(tasks: &mut [Task], interrupts: &[Interrupt], line: u32) -> Effect {
+    match entry_of(interrupts, line) {
+        Some(entry) => {
+            if entry.owner < tasks.len() && entry.bits != 0 {
+                set(tasks, entry.owner, entry.bits)
+            } else {
+                Effect::Nothing
+            }
+        }
+        None => Effect::Nothing,
+    }
+}
+
+/// The runnable task `tid` asks for interrupt `line` to be let through
+/// again. A task that asks for a line that is not its own is stopped.
+fn enable(tasks: &mut [Task], interrupts: &[Interrupt], tid: usize, line: u32) -> Effect {
+    if owns(interrupts, tid, line) {
+        Effect::Enable { line }
+    } else {
+        fault(tasks, tid);
+        Effect::Nothing
+    }
+}
+
+/// Whether interrupt `line` belongs to task `tid`.
+fn owns(interrupts: &[Interrupt], tid: usize, line: u32) -> bool {
+    match entry_of(interrupts, line) {
+        Some(entry) => entry.owner == tid,
+        None => false,
     }
 }
 
@@ -501,8 +604,39 @@ mod tests {
         },
     ];
 
+    /// Line 7 belongs to task 1 and line 9 to task 0. The second entry
+    /// for line 7 counts for nothing, and neither does the task that does
+    /// not exist or the entry without a notification.
+    const INTERRUPTS: [Interrupt; 5] = [
+        Interrupt {
+            line: 7,
+            owner: 1,
+            bits: 0b1_0000,
+        },
+        Interrupt {
+            line: 9,
+            owner: 0,
+            bits: 0b10_0000,
+        },
+        Interrupt {
+            line: 7,
+            owner: 2,
+            bits: 0b100_0000,
+        },
+        Interrupt {
+            line: 11,
+            owner: 3,
+            bits: 1,
+        },
+        Interrupt {
+            line: 12,
+            owner: 2,
+            bits: 0,
+        },
+    ];
+
     fn step(tasks: &mut [Task], event: Event, now: u64) -> Decision {
-        super::step(tasks, &CHANNELS, &SIGNALS, event, now)
+        super::step(tasks, &CHANNELS, &SIGNALS, &INTERRUPTS, event, now)
     }
 
     fn consistent(tasks: &[Task], current: Option<usize>, last: u64) -> bool {
@@ -558,7 +692,14 @@ mod tests {
     #[test]
     fn unknown_call_is_a_fault() {
         assert!(matches!(syscall(1, 99, 0, 0, 0), Event::Fault { tid: 1 }));
-        assert!(matches!(syscall(1, 5, 0, 0, 0), Event::Fault { tid: 1 }));
+        assert!(matches!(syscall(1, 6, 0, 0, 0), Event::Fault { tid: 1 }));
+    }
+
+    // TESTS: REQ-SYS-001
+    #[test]
+    fn the_call_for_an_interrupt_names_its_line() {
+        let enable = syscall(1, SYS_ENABLE, 7, 3, 500);
+        assert!(matches!(enable, Event::Enable { tid: 1, line: 3 }));
     }
 
     // TESTS: REQ-SYS-001
@@ -588,21 +729,21 @@ mod tests {
         let mut tasks = table();
         let waits = step(&mut tasks, Event::Receive { tid: 0 }, 0);
         assert!(matches!(tasks[0].state, TaskState::Receiving));
-        assert_eq!((waits.run, waits.deliver), (Some(1), Handover::Nothing));
+        assert_eq!((waits.run, waits.effect), (Some(1), Effect::Nothing));
 
         let sent = step(&mut tasks, Event::Send { tid: 1, to: 0 }, 0);
         assert!(matches!(tasks[0].state, TaskState::Runnable));
         assert!(matches!(tasks[1].state, TaskState::Awaiting(0)));
         assert_eq!(
-            (sent.run, sent.deliver),
-            (Some(0), Handover::Message { from: 1, to: 0 })
+            (sent.run, sent.effect),
+            (Some(0), Effect::Message { from: 1, to: 0 })
         );
 
         let answered = step(&mut tasks, Event::Reply { tid: 0, to: 1 }, 0);
         assert!(matches!(tasks[1].state, TaskState::Runnable));
         assert_eq!(
-            (answered.run, answered.deliver),
-            (Some(0), Handover::Message { from: 0, to: 1 })
+            (answered.run, answered.effect),
+            (Some(0), Effect::Message { from: 0, to: 1 })
         );
     }
 
@@ -620,7 +761,7 @@ mod tests {
         );
         let sent = step(&mut tasks, Event::Send { tid: 1, to: 0 }, 0);
         assert!(matches!(tasks[1].state, TaskState::Sending(0)));
-        assert_eq!((sent.run, sent.deliver), (None, Handover::Nothing));
+        assert_eq!((sent.run, sent.effect), (None, Effect::Nothing));
         assert_eq!(sent.wake_at, Some(100));
 
         step(&mut tasks, Event::Timer, 100);
@@ -628,13 +769,13 @@ mod tests {
         assert!(matches!(tasks[0].state, TaskState::Runnable));
         assert!(matches!(tasks[1].state, TaskState::Awaiting(0)));
         assert_eq!(
-            (taken.run, taken.deliver),
-            (Some(0), Handover::Message { from: 1, to: 0 })
+            (taken.run, taken.effect),
+            (Some(0), Effect::Message { from: 1, to: 0 })
         );
         // There was one message: the receiver now waits for the next.
         let waits = step(&mut tasks, Event::Receive { tid: 0 }, 100);
         assert!(matches!(tasks[0].state, TaskState::Receiving));
-        assert_eq!((waits.run, waits.deliver), (None, Handover::Nothing));
+        assert_eq!((waits.run, waits.effect), (None, Effect::Nothing));
     }
 
     // TESTS: REQ-IPC-001
@@ -646,9 +787,9 @@ mod tests {
         step(&mut tasks, Event::Send { tid: 1, to: 0 }, 0);
         step(&mut tasks, Event::Timer, 100);
         let first = step(&mut tasks, Event::Receive { tid: 0 }, 100);
-        assert_eq!(first.deliver, Handover::Message { from: 2, to: 0 });
+        assert_eq!(first.effect, Effect::Message { from: 2, to: 0 });
         let second = step(&mut tasks, Event::Receive { tid: 0 }, 100);
-        assert_eq!(second.deliver, Handover::Message { from: 1, to: 0 });
+        assert_eq!(second.effect, Effect::Message { from: 1, to: 0 });
         // Among equally urgent senders, the first in the table.
         let mut tasks = [
             task(0, TaskState::Runnable),
@@ -656,7 +797,7 @@ mod tests {
             task(1, TaskState::Sending(0)),
         ];
         let taken = step(&mut tasks, Event::Receive { tid: 0 }, 0);
-        assert_eq!(taken.deliver, Handover::Message { from: 1, to: 0 });
+        assert_eq!(taken.effect, Effect::Message { from: 1, to: 0 });
         // A message to another task is not taken.
         let mut tasks = [
             task(0, TaskState::Runnable),
@@ -664,7 +805,7 @@ mod tests {
             task(1, TaskState::Awaiting(0)),
         ];
         let taken = step(&mut tasks, Event::Receive { tid: 0 }, 0);
-        assert_eq!(taken.deliver, Handover::Nothing);
+        assert_eq!(taken.effect, Effect::Nothing);
         assert!(matches!(tasks[0].state, TaskState::Receiving));
     }
 
@@ -677,12 +818,19 @@ mod tests {
             let sent = step(&mut tasks, Event::Send { tid: 0, to }, 0);
             assert!(matches!(tasks[0].state, TaskState::Faulted));
             assert!(matches!(tasks[1].state, TaskState::Runnable));
-            assert_eq!((sent.run, sent.deliver), (Some(1), Handover::Nothing));
+            assert_eq!((sent.run, sent.effect), (Some(1), Effect::Nothing));
         }
         // A channel to a task that the table does not hold is no channel.
         let mut tasks = [task(1, TaskState::Runnable)];
         let channels = [Channel { from: 0, to: 1 }];
-        super::step(&mut tasks, &channels, &[], Event::Send { tid: 0, to: 1 }, 0);
+        super::step(
+            &mut tasks,
+            &channels,
+            &[],
+            &[],
+            Event::Send { tid: 0, to: 1 },
+            0,
+        );
         assert!(matches!(tasks[0].state, TaskState::Faulted));
     }
 
@@ -695,7 +843,7 @@ mod tests {
             let mut tasks = [table()[0], client];
             let answered = step(&mut tasks, Event::Reply { tid: 0, to: 1 }, 0);
             assert!(matches!(tasks[0].state, TaskState::Faulted));
-            assert_eq!(answered.deliver, Handover::Nothing);
+            assert_eq!(answered.effect, Effect::Nothing);
         }
         let mut tasks = table();
         step(&mut tasks, Event::Reply { tid: 0, to: 2 }, 0);
@@ -709,7 +857,7 @@ mod tests {
         step(&mut tasks, Event::Fault { tid: 0 }, 0);
         let sent = step(&mut tasks, Event::Send { tid: 1, to: 0 }, 0);
         assert!(matches!(tasks[1].state, TaskState::Runnable));
-        assert_eq!((sent.run, sent.deliver), (Some(1), Handover::Nothing));
+        assert_eq!((sent.run, sent.effect), (Some(1), Effect::Nothing));
     }
 
     // TESTS: REQ-IPC-003
@@ -728,7 +876,7 @@ mod tests {
         assert!(matches!(tasks[2].state, TaskState::Runnable));
         assert!(matches!(tasks[3].state, TaskState::Sending(1)));
         assert!(matches!(tasks[4].state, TaskState::Receiving));
-        assert_eq!((faulted.run, faulted.deliver), (Some(1), Handover::Nothing));
+        assert_eq!((faulted.run, faulted.effect), (Some(1), Effect::Nothing));
         // So does a fault that the kernel finds in a call.
         let mut tasks = [
             task(0, TaskState::Runnable),
@@ -751,10 +899,7 @@ mod tests {
             let decision = step(&mut tasks, event(), 0);
             assert!(matches!(tasks[0].state, TaskState::Runnable));
             assert!(matches!(tasks[1].state, TaskState::Sending(0)));
-            assert_eq!(
-                (decision.run, decision.deliver),
-                (Some(0), Handover::Nothing)
-            );
+            assert_eq!((decision.run, decision.effect), (Some(0), Effect::Nothing));
         }
     }
 
@@ -900,10 +1045,7 @@ mod tests {
         assert!(matches!(tasks[1].state, TaskState::Receiving));
 
         let notified = notify(&mut tasks, 0, 1, 0b01);
-        assert_eq!(
-            notified.deliver,
-            Handover::Notification { to: 1, bits: 0b01 }
-        );
+        assert_eq!(notified.effect, Effect::Notification { to: 1, bits: 0b01 });
         assert!(matches!(tasks[1].state, TaskState::Runnable));
         // It has been taken, and the task that notified continues.
         assert_eq!(tasks[1].pending, 0);
@@ -915,21 +1057,21 @@ mod tests {
     #[test]
     fn a_notification_is_kept_until_the_task_asks_for_a_message() {
         let mut tasks = clients();
-        assert_eq!(notify(&mut tasks, 0, 1, 0b01).deliver, Handover::Nothing);
-        assert_eq!(notify(&mut tasks, 2, 1, 0b100).deliver, Handover::Nothing);
+        assert_eq!(notify(&mut tasks, 0, 1, 0b01).effect, Effect::Nothing);
+        assert_eq!(notify(&mut tasks, 2, 1, 0b100).effect, Effect::Nothing);
         // Setting it again changes nothing.
-        assert_eq!(notify(&mut tasks, 0, 1, 0b01).deliver, Handover::Nothing);
+        assert_eq!(notify(&mut tasks, 0, 1, 0b01).effect, Effect::Nothing);
         assert_eq!(tasks[1].pending, 0b101);
 
         // It gets all of them at once, and does not wait.
         let taken = step(&mut tasks, Event::Receive { tid: 1 }, 0);
-        let all = Handover::Notification { to: 1, bits: 0b101 };
-        assert_eq!(taken.deliver, all);
+        let all = Effect::Notification { to: 1, bits: 0b101 };
+        assert_eq!(taken.effect, all);
         assert!(matches!(tasks[1].state, TaskState::Runnable));
         assert_eq!(tasks[1].pending, 0);
         // The next time there is nothing, and it waits.
         let waits = step(&mut tasks, Event::Receive { tid: 1 }, 0);
-        assert_eq!(waits.deliver, Handover::Nothing);
+        assert_eq!(waits.effect, Effect::Nothing);
         assert!(matches!(tasks[1].state, TaskState::Receiving));
     }
 
@@ -941,15 +1083,15 @@ mod tests {
         notify(&mut tasks, 1, 0, 0b1000);
 
         let first = step(&mut tasks, Event::Receive { tid: 0 }, 0);
-        let notification = Handover::Notification {
+        let notification = Effect::Notification {
             to: 0,
             bits: 0b1000,
         };
-        assert_eq!(first.deliver, notification);
+        assert_eq!(first.effect, notification);
         // The message still waits.
         assert!(matches!(tasks[2].state, TaskState::Sending(0)));
         let second = step(&mut tasks, Event::Receive { tid: 0 }, 0);
-        assert_eq!(second.deliver, Handover::Message { from: 2, to: 0 });
+        assert_eq!(second.effect, Effect::Message { from: 2, to: 0 });
     }
 
     // TESTS: REQ-NTF-001
@@ -968,7 +1110,7 @@ mod tests {
         ] {
             let mut tasks = clients();
             let refused = notify(&mut tasks, 0, to, bits);
-            assert_eq!((refused.run, refused.deliver), (Some(2), Handover::Nothing));
+            assert_eq!((refused.run, refused.effect), (Some(2), Effect::Nothing));
             assert!(matches!(tasks[0].state, TaskState::Faulted));
             assert!(tasks.iter().all(|task| task.pending == 0));
         }
@@ -987,7 +1129,7 @@ mod tests {
             0,
         );
         let notified = notify(&mut tasks, 0, 1, 0b10);
-        assert_eq!(notified.deliver, Handover::Nothing);
+        assert_eq!(notified.effect, Effect::Nothing);
         assert!(matches!(tasks[1].state, TaskState::Sleeping(100)));
         assert_eq!(tasks[1].pending, 0b10);
     }
@@ -999,10 +1141,7 @@ mod tests {
         let mut tasks = clients();
         step(&mut tasks, Event::Fault { tid: 1 }, 0);
         let notified = notify(&mut tasks, 0, 1, 0b10);
-        assert_eq!(
-            (notified.run, notified.deliver),
-            (Some(0), Handover::Nothing)
-        );
+        assert_eq!((notified.run, notified.effect), (Some(0), Effect::Nothing));
         assert!(matches!(tasks[1].state, TaskState::Faulted));
         assert_eq!(tasks[1].pending, 0);
     }
@@ -1025,6 +1164,115 @@ mod tests {
         // Any other task may have one.
         assert!(with(TaskState::Sleeping(5), 1));
         assert!(with(TaskState::Faulted, 1));
+    }
+
+    // TESTS: REQ-IRQ-001
+    #[test]
+    fn an_interrupt_notifies_the_task_that_it_belongs_to() {
+        // At once, if the task waits for a message: whatever runs, or
+        // nothing.
+        let mut tasks = clients();
+        step(&mut tasks, Event::Receive { tid: 1 }, 0);
+        let raised = step(&mut tasks, Event::Interrupt { line: 7 }, 0);
+        let notification = || Effect::Notification {
+            to: 1,
+            bits: 0b1_0000,
+        };
+        assert_eq!((raised.run, raised.effect), (Some(0), notification()));
+        assert!(matches!(tasks[1].state, TaskState::Runnable));
+
+        let mut tasks = table();
+        step(&mut tasks, Event::Receive { tid: 0 }, 0);
+        step(&mut tasks, Event::Receive { tid: 1 }, 0);
+        let raised = step(&mut tasks, Event::Interrupt { line: 7 }, 0);
+        assert_eq!((raised.run, raised.effect), (Some(1), notification()));
+
+        // Otherwise it is kept, with what is kept already.
+        let mut tasks = clients();
+        notify(&mut tasks, 0, 1, 0b01);
+        let raised = step(&mut tasks, Event::Interrupt { line: 7 }, 0);
+        assert_eq!((raised.run, raised.effect), (Some(0), Effect::Nothing));
+        assert_eq!(tasks[1].pending, 0b1_0001);
+        assert!(
+            tasks
+                .iter()
+                .all(|task| matches!(task.state, TaskState::Runnable))
+        );
+    }
+
+    // TESTS: REQ-IRQ-001
+    #[test]
+    fn an_interrupt_that_belongs_to_no_task_changes_nothing() {
+        // A line that the table does not have, one of a task that does not
+        // exist, one without a notification, and one of a task that has
+        // faulted.
+        for line in [8, 11, 12, 9] {
+            let mut tasks = clients();
+            step(&mut tasks, Event::Fault { tid: 0 }, 0);
+            step(&mut tasks, Event::Receive { tid: 2 }, 0);
+            let raised = step(&mut tasks, Event::Interrupt { line }, 0);
+            assert_eq!((raised.run, raised.effect), (Some(1), Effect::Nothing));
+            assert!(matches!(tasks[0].state, TaskState::Faulted));
+            assert!(matches!(tasks[1].state, TaskState::Runnable));
+            assert!(matches!(tasks[2].state, TaskState::Receiving));
+            assert!(tasks.iter().all(|task| task.pending == 0));
+        }
+    }
+
+    // TESTS: REQ-IRQ-002
+    #[test]
+    fn a_task_lets_an_interrupt_of_its_own_through_again() {
+        let mut tasks = clients();
+        let enabled = step(&mut tasks, Event::Enable { tid: 1, line: 7 }, 0);
+        assert_eq!(
+            (enabled.run, enabled.effect),
+            (Some(0), Effect::Enable { line: 7 })
+        );
+        assert!(
+            tasks
+                .iter()
+                .all(|task| matches!(task.state, TaskState::Runnable))
+        );
+        // A task that does not run asks for nothing.
+        step(&mut tasks, Event::Receive { tid: 0 }, 0);
+        let ignored = step(&mut tasks, Event::Enable { tid: 0, line: 9 }, 0);
+        assert_eq!(ignored.effect, Effect::Nothing);
+        assert!(matches!(tasks[0].state, TaskState::Receiving));
+    }
+
+    // TESTS: REQ-IRQ-002
+    #[test]
+    fn a_task_that_asks_for_an_interrupt_of_another_is_stopped() {
+        // The line of another task, a line of which only a later entry
+        // names the task, and a line that the table does not have.
+        for (tid, line) in [(0, 7), (2, 7), (1, 8)] {
+            let mut tasks = clients();
+            let refused = step(&mut tasks, Event::Enable { tid, line }, 0);
+            assert_eq!(refused.effect, Effect::Nothing);
+            assert!(matches!(tasks[tid].state, TaskState::Faulted));
+        }
+    }
+
+    // TESTS: REQ-KRN-003
+    // TESTS: REQ-NTF-003
+    #[test]
+    fn interrupts_leave_a_consistent_state() {
+        let mut tasks = clients();
+        let events = [
+            Event::Interrupt { line: 7 },
+            Event::Receive { tid: 1 },
+            Event::Receive { tid: 1 },
+            Event::Interrupt { line: 7 },
+            Event::Enable { tid: 1, line: 7 },
+            Event::Receive { tid: 0 },
+            Event::Interrupt { line: 9 },
+            Event::Enable { tid: 0, line: 7 },
+            Event::Interrupt { line: 9 },
+        ];
+        for (now, event) in (0..).zip(events) {
+            let decision = step(&mut tasks, event, now);
+            assert!(consistent(&tasks, decision.run, now));
+        }
     }
 
     // TESTS: REQ-KRN-003

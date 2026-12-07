@@ -2,7 +2,7 @@
 //!
 //! Tasks run in unprivileged thread mode on the process stack. The kernel
 //! runs in handler mode on the main stack, and never nests: all exceptions
-//! have the same priority. When no task is runnable the processor returns to
+//! and all interrupt lines have the same priority. When no task is runnable the processor returns to
 //! the idle loop, which is the end of the reset code, in thread mode on the
 //! main stack.
 //!
@@ -37,6 +37,7 @@ const FAULT_ON_RETURN: u32 = 0xFFFF_FFFF;
 /// Trap codes passed from the assembly below to `dertos_trap`.
 const TRAP_SYSCALL: u32 = 0;
 const TRAP_TIMER: u32 = 1;
+const TRAP_INTERRUPT: u32 = 3;
 
 /// The registers of an interrupted task that the processor has not saved
 /// itself, in the layout that the trap handler below pushes and pops.
@@ -115,10 +116,12 @@ const fn program_counter(address: u32) -> u32 {
 /// Decodes the trap code from the assembly below into the kernel's terms.
 // IMPLEMENTS: REQ-SHL-001
 // IMPLEMENTS: REQ-FLT-002
+// IMPLEMENTS: REQ-IRQ-004
 pub fn decode(code: u32) -> Trap {
     match code {
         TRAP_SYSCALL => Trap::Syscall,
         TRAP_TIMER => Trap::Timer,
+        TRAP_INTERRUPT => Trap::Interrupt,
         _ => Trap::Fault,
     }
 }
@@ -153,6 +156,9 @@ core::arch::global_asm!(
     .word 0
     .word dertos_fault          @ PendSV
     .word dertos_systick
+    .rept {lines}               @ the interrupt lines of devices
+    .word dertos_interrupt
+    .endr
 
     .section .text.dertos_reset, "ax", %progbits
     .global dertos_reset
@@ -209,6 +215,12 @@ dertos_systick:
     movs r0, #1
     b trap
 
+    .type dertos_interrupt, %function
+    .thumb_func
+dertos_interrupt:
+    movs r0, #3
+    b trap
+
     .type dertos_fault, %function
     .thumb_func
 dertos_fault:
@@ -256,7 +268,8 @@ trap:
 
 kernel_failure:
     b kernel_failure
-"#
+"#,
+    lines = const crate::nvic::LINES,
 );
 
 #[cfg(test)]
@@ -325,11 +338,14 @@ mod tests {
     }
 
     // TESTS: REQ-SHL-001
+    // TESTS: REQ-IRQ-004
     #[test]
     fn traps_are_decoded() {
         assert_eq!(decode(TRAP_SYSCALL), Trap::Syscall);
         assert_eq!(decode(TRAP_TIMER), Trap::Timer);
+        assert_eq!(decode(TRAP_INTERRUPT), Trap::Interrupt);
         assert_eq!(decode(2), Trap::Fault);
+        assert_eq!(decode(4), Trap::Fault);
         assert_eq!(decode(u32::MAX), Trap::Fault);
     }
 }

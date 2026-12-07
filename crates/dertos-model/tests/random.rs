@@ -12,9 +12,9 @@
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use dertos_core::config::{Access, Channel, Owner, Region, Signal, TaskConfig};
+use dertos_core::config::{Access, Channel, Interrupt, Owner, Region, Signal, TaskConfig};
 use dertos_core::kernel::{
-    self, Event, Handover, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_SEND, SYS_SLEEP_UNTIL,
+    self, Effect, Event, SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_SEND, SYS_SLEEP_UNTIL,
 };
 use dertos_core::task::{Task, TaskState};
 use dertos_kernel::{Board, Halt, Kernel, NOTIFIED, OK, Registers, Trap};
@@ -82,6 +82,8 @@ enum Recipe {
     Receive(usize),
     Reply(usize, usize),
     Notify(usize, usize, u32),
+    Enable(usize, u32),
+    Interrupt(u32),
 }
 
 impl Recipe {
@@ -94,6 +96,8 @@ impl Recipe {
             Recipe::Receive(tid) => Event::Receive { tid },
             Recipe::Reply(tid, to) => Event::Reply { tid, to },
             Recipe::Notify(tid, to, bits) => Event::Notify { tid, to, bits },
+            Recipe::Enable(tid, line) => Event::Enable { tid, line },
+            Recipe::Interrupt(line) => Event::Interrupt { line },
         }
     }
 }
@@ -120,6 +124,21 @@ fn signals(grants: &[(usize, usize, u32)]) -> Vec<Signal> {
     grants.iter().map(signal).collect()
 }
 
+/// The interrupt lines that the tests use, and one more.
+const LINES: u32 = 4;
+
+/// Which interrupt belongs to whom, and the notifications that it sets:
+/// tasks that exist, and now and then one that does not, or no
+/// notification, or a line for the second time.
+fn any_owners() -> impl Strategy<Value = Vec<(u32, usize, u32)>> {
+    prop::collection::vec((0..LINES, 0..TASKS + 1, 0..8u32), 0..6)
+}
+
+fn interrupts(owners: &[(u32, usize, u32)]) -> Vec<Interrupt> {
+    let interrupt = |&(line, owner, bits)| Interrupt { line, owner, bits };
+    owners.iter().map(interrupt).collect()
+}
+
 fn any_recipe() -> impl Strategy<Value = Recipe> {
     let tid = prop_oneof![0..TASKS + 2, any::<usize>()];
     let wake_at = prop_oneof![0..200u64, any::<u64>()];
@@ -131,7 +150,9 @@ fn any_recipe() -> impl Strategy<Value = Recipe> {
         (tid.clone(), to.clone()).prop_map(|(tid, to)| Recipe::Send(tid, to)),
         tid.clone().prop_map(Recipe::Receive),
         (tid.clone(), to.clone()).prop_map(|(tid, to)| Recipe::Reply(tid, to)),
-        (tid, to, 0..8u32).prop_map(|(tid, to, bits)| Recipe::Notify(tid, to, bits)),
+        (tid.clone(), to, 0..8u32).prop_map(|(tid, to, bits)| Recipe::Notify(tid, to, bits)),
+        (tid, 0..LINES + 1).prop_map(|(tid, line)| Recipe::Enable(tid, line)),
+        (0..LINES + 1).prop_map(Recipe::Interrupt),
     ]
 }
 
@@ -146,24 +167,34 @@ proptest! {
     // TESTS: REQ-IPC-003
     // TESTS: REQ-NTF-001
     // TESTS: REQ-NTF-002
+    // TESTS: REQ-IRQ-001
+    // TESTS: REQ-IRQ-002
     #[test]
     fn core_follows_the_model_through_a_sequence_of_events(
         tasks in prop::collection::vec(any_task(), 0..=TASKS),
         pairs in any_pairs(),
         grants in any_grants(),
+        owners in any_owners(),
         steps in prop::collection::vec((any_recipe(), 0..20u64), 0..40),
     ) {
         let mut core_tasks: Vec<Task> = tasks.iter().map(|recipe| recipe.task()).collect();
         let mut model_tasks = core_tasks.clone();
         let (channels, signals) = (channels(&pairs), signals(&grants));
+        let interrupts = interrupts(&owners);
+        let tables = model::Tables {
+            channels: &channels,
+            signals: &signals,
+            interrupts: &interrupts,
+        };
         let mut now = 0u64;
         for (recipe, pause) in steps {
             now += pause;
-            let decided = kernel::step(&mut core_tasks, &channels, &signals, recipe.event(), now);
-            let expected = model::step(&mut model_tasks, &channels, &signals, recipe.event(), now);
+            let decided =
+                kernel::step(&mut core_tasks, &channels, &signals, &interrupts, recipe.event(), now);
+            let expected = model::step(&mut model_tasks, tables, recipe.event(), now);
             prop_assert_eq!(decided.run, expected.run);
             prop_assert_eq!(decided.wake_at, expected.wake_at);
-            prop_assert!(model::same_handover(&decided.deliver, &expected.deliver));
+            prop_assert!(model::same_effect(&decided.effect, &expected.effect));
             prop_assert!(model::same_tasks(&core_tasks, &model_tasks));
         }
     }
@@ -172,7 +203,7 @@ proptest! {
     #[test]
     fn syscall_decoding_follows_the_model(
         tid: usize,
-        number in 0..7u32,
+        number in 0..8u32,
         partner: usize,
         bits: u32,
         time: u64,
@@ -200,12 +231,17 @@ impl Registers for Saved {
     }
 }
 
-/// A board whose clock the test sets, and which records the alarm. The
-/// kernel holds a reference to it, so the test can look at it meanwhile.
+/// A board whose clock the test sets, and which records the alarm and
+/// which interrupts are let through. The kernel holds a reference to it,
+/// so the test can look at it meanwhile.
 #[derive(Default)]
 struct TestBoard {
     now: Cell<u64>,
     alarm: Cell<Option<u64>>,
+    /// The interrupt line that a device raises, if one does.
+    raised: Cell<Option<u32>>,
+    /// The interrupt lines that are let through: one bit each.
+    enabled: Cell<u32>,
 }
 
 impl Board for &TestBoard {
@@ -214,6 +250,14 @@ impl Board for &TestBoard {
     }
     fn set_alarm(&mut self, wake_at: Option<u64>) {
         self.alarm.set(wake_at);
+    }
+    fn claim(&mut self) -> Option<u32> {
+        let line = self.raised.take()?;
+        self.enabled.set(self.enabled.get() & !(1 << line));
+        Some(line)
+    }
+    fn enable(&mut self, line: u32) {
+        self.enabled.set(self.enabled.get() | 1 << line);
     }
     #[expect(
         clippy::panic,
@@ -233,6 +277,8 @@ enum Action {
     Fault,
     /// The timer interrupts a task whose stack pointer has left its stack.
     Stray,
+    /// A device raises this interrupt line.
+    Interrupt(u32),
 }
 
 fn any_action() -> impl Strategy<Value = Action> {
@@ -242,11 +288,12 @@ fn any_action() -> impl Strategy<Value = Action> {
         3 => Just(SYS_RECEIVE),
         3 => Just(SYS_REPLY),
         3 => Just(SYS_NOTIFY),
+        3 => Just(SYS_ENABLE),
         1 => any::<u32>(),
     ];
     let partner = prop_oneof![8 => 0..TASKS as u32 + 1, 1 => any::<u32>()];
     // The first word is also the low half of a time, the second its high;
-    // and the first is the notifications to set.
+    // and the first is the notifications to set, or the interrupt line.
     let message = (
         prop_oneof![0..8u32, 0..200u32],
         prop_oneof![9 => Just(0u32), 1 => any::<u32>()],
@@ -260,6 +307,7 @@ fn any_action() -> impl Strategy<Value = Action> {
         3 => Just(Action::Timer),
         1 => Just(Action::Fault),
         1 => Just(Action::Stray),
+        3 => (0..LINES).prop_map(Action::Interrupt),
     ]
 }
 
@@ -269,11 +317,13 @@ proptest! {
     // TESTS: REQ-CTX-002
     // TESTS: REQ-IPC-005
     // TESTS: REQ-NTF-004
+    // TESTS: REQ-IRQ-003
     #[test]
     fn kernel_glue_carries_out_what_the_model_decides(
         priorities in prop::array::uniform::<_, TASKS>(0..3u8),
         pairs in prop::collection::vec((0..TASKS, 0..TASKS), 0..16),
         grants in prop::collection::vec((0..TASKS, 0..TASKS, 0..8u32), 0..16),
+        owners in any_owners(),
         actions in prop::collection::vec((any_action(), 0..20u64), 1..80),
     ) {
         let tasks = priorities.map(|priority| Task {
@@ -293,6 +343,15 @@ proptest! {
             .filter(|(from, to)| priorities[*to] < priorities[*from])
             .collect();
         let (channels, signals) = (channels(&permitted), signals(&grants));
+        let interrupts = interrupts(&owners);
+        let tables = model::Tables {
+            channels: &channels,
+            signals: &signals,
+            interrupts: &interrupts,
+        };
+        // The interrupt lines that are let through: at first, every line
+        // of the table.
+        let mut enabled = owners.iter().fold(0, |lines, (line, ..)| lines | 1u32 << line);
         let mut model_tasks = tasks;
         let mut current: Option<usize> = None;
 
@@ -310,9 +369,10 @@ proptest! {
             access: Access::ReadWrite,
             shared: false,
         });
-        let mut kernel = Kernel::boot(&board, &config, &regions, &channels, &signals, |tid, _| {
-            Some(Saved { id: registers[tid], words: words[tid] })
-        });
+        let start = |tid: usize, _| Some(Saved { id: registers[tid], words: words[tid] });
+        let mut kernel =
+            Kernel::boot(&board, &config, &regions, &channels, &signals, &interrupts, start);
+        prop_assert_eq!(board.enabled.get(), enabled);
         // A position in the stack of a task, and one in no stack.
         let in_stack = |tid: usize| {
             let base = u64::from(regions[tid].base);
@@ -340,6 +400,13 @@ proptest! {
                 (Action::Stray, Some(tid)) => {
                     (Trap::Timer, nothing, stray.clone(), Event::Fault { tid })
                 }
+                // A line that is held back interrupts nothing: see below.
+                (Action::Interrupt(line), _) if enabled & 1 << line != 0 => {
+                    board.raised.set(Some(line));
+                    enabled &= !(1 << line);
+                    let stack = current.map_or(stray.clone(), in_stack);
+                    (Trap::Interrupt, nothing, stack, Event::Interrupt { line })
+                }
                 // Nothing but the timer happens while no task runs.
                 _ => (Trap::Timer, nothing, current.map_or(stray.clone(), in_stack), Event::Timer),
             };
@@ -351,17 +418,18 @@ proptest! {
             if let Some(tid) = current {
                 words[tid] = call;
             }
-            let expected = model::step(&mut model_tasks, &channels, &signals, event, now);
+            let expected = model::step(&mut model_tasks, tables, event, now);
             // What is handed to a task replaces its words; nothing else
             // changes any.
-            match expected.deliver {
-                Handover::Nothing => {}
-                Handover::Message { from, to } => {
+            match expected.effect {
+                Effect::Nothing => {}
+                Effect::Enable { line } => enabled |= 1 << line,
+                Effect::Message { from, to } => {
                     let [_, _, message @ ..] = words[from];
                     let [first, second, third, fourth] = message;
                     words[to] = [OK, from as u32, first, second, third, fourth];
                 }
-                Handover::Notification { to, bits } => {
+                Effect::Notification { to, bits } => {
                     words[to] = [NOTIFIED, 0, bits, 0, 0, 0];
                 }
             }
@@ -379,6 +447,7 @@ proptest! {
             prop_assert_eq!(resumes.map(|_| context.id), expected.run.map(|tid| registers[tid]));
             prop_assert_eq!(resumes.map(|_| context.words), expected.run.map(|tid| words[tid]));
             prop_assert_eq!(board.alarm.get(), expected.wake_at);
+            prop_assert_eq!(board.enabled.get(), enabled);
             current = expected.run;
         }
     }

@@ -30,6 +30,7 @@ const FAULT_ON_RETURN: u32 = 0;
 /// The `mcause` values the kernel distinguishes; all others are faults.
 const MCAUSE_SYSCALL: u32 = 8;
 const MCAUSE_TIMER: u32 = 0x8000_0007;
+const MCAUSE_EXTERNAL: u32 = 0x8000_000B;
 
 /// The registers of an interrupted task, in the layout that the trap handler
 /// below saves and restores.
@@ -90,10 +91,12 @@ impl Registers for Context {
 /// terms.
 // IMPLEMENTS: REQ-SHL-001
 // IMPLEMENTS: REQ-FLT-002
+// IMPLEMENTS: REQ-IRQ-004
 pub fn decode(mcause: u32) -> Trap {
     match mcause {
         MCAUSE_SYSCALL => Trap::Syscall,
         MCAUSE_TIMER => Trap::Timer,
+        MCAUSE_EXTERNAL => Trap::Interrupt,
         _ => Trap::Fault,
     }
 }
@@ -140,9 +143,10 @@ dertos_reset:
     csrw pmpcfg1, zero
     csrw pmpcfg2, zero
     csrw pmpcfg3, zero
-    # Enable the machine timer interrupt. It is taken only in the idle loop
-    # and in tasks, because the kernel itself runs with interrupts off.
-    li t0, 0x80
+    # Enable the machine timer interrupt and the interrupts of devices.
+    # They are taken only in the idle loop and in tasks, because the kernel
+    # itself runs with interrupts off.
+    li t0, 0x880
     csrw mie, t0
     call dertos_init
     # Enter the kernel for the first time, as if the timer had interrupted
@@ -324,11 +328,14 @@ mod tests {
     }
 
     // TESTS: REQ-SHL-001
+    // TESTS: REQ-IRQ-004
     #[test]
     fn traps_are_decoded() {
         assert_eq!(decode(MCAUSE_SYSCALL), Trap::Syscall);
         assert_eq!(decode(MCAUSE_TIMER), Trap::Timer);
+        assert_eq!(decode(MCAUSE_EXTERNAL), Trap::Interrupt);
         assert_eq!(decode(2), Trap::Fault);
         assert_eq!(decode(7), Trap::Fault);
+        assert_eq!(decode(11), Trap::Fault);
     }
 }

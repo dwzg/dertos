@@ -30,6 +30,17 @@ fn main() {
             .expect("the memory layout can be written");
         println!("cargo:rustc-link-arg-bin={scenario}=-L{}", dir.display());
     }
+    // What the kernel image has to know of the machine.
+    let gate = match machine.gate {
+        Some((register, bits)) => format!("Some(({register:#x}, {bits:#x}))"),
+        None => "None".to_owned(),
+    };
+    let gate = format!(
+        "/// A register of the machine and what to write to it, without which no\n\
+         /// task reaches the devices.\n\
+         const GATE: Option<(usize, u32)> = {gate};\n"
+    );
+    fs::write(out.join("machine.rs"), gate).expect("a file can be written");
     println!("cargo:rustc-link-arg=-Tlink.x");
     println!("cargo:rustc-link-arg=--nmagic");
     println!("cargo:rustc-env=CLOCK_HZ={}", machine.clock_hz);

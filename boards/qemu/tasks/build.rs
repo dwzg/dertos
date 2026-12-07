@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 #[path = "../layout.rs"]
+#[allow(
+    dead_code,
+    reason = "shared with the build script of the kernel images"
+)]
 mod layout;
 
 fn main() {

@@ -109,6 +109,10 @@ written in the subset Aeneas handles well.
   .. }` followed by another use of `region`): Aeneas emits a pair whose
   second half Lean reads as a proposition, and the generated file does not
   compile. Put the `match` in a function of its own that returns the `bool`.
+- Likewise, do not bind the `bool` that a `match` on the result of a call
+  returns and then branch on it (`let own = match entry_of(..) { .. };
+  if own { .. }`): the generated code binds a value that the proof tactics
+  do not step through. Put the `match` in a function of its own (`owns`).
 - Do not give a variable, parameter or field the name of a module of the
   crate (for example `task` when there is a module `task`): in the generated
   code it shadows the module and types from it no longer resolve. A task

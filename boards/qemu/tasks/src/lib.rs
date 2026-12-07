@@ -16,6 +16,15 @@ pub mod ipc {
     include!(concat!(env!("OUT_DIR"), "/ipc.rs"));
 }
 
+/// The tasks of the scenario `irq`, as its system numbers them, and the
+/// notification that the interrupt of the UART sets for the driver.
+pub mod irq {
+    include!(concat!(env!("OUT_DIR"), "/irq.rs"));
+
+    /// The UART has sent a byte.
+    pub const SENT: u32 = 0b1;
+}
+
 /// The tasks of the scenario `notify`, as its system numbers them.
 pub mod notify {
     include!(concat!(env!("OUT_DIR"), "/notify.rs"));

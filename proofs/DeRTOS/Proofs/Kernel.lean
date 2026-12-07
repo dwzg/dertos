@@ -22,9 +22,9 @@ open DeRTOS.Spec
 -- PROVES: REQ-SYS-001
 /-- `syscall` never fails and decodes exactly as specified. -/
 @[step]
-theorem syscall_spec (tid : Usize) (number : U32) (partner : Usize) (bits : U32) (time : U64) :
-    kernel.syscall tid number partner bits time
-      ⦃ e => e = decode tid number partner bits time ⦄ := by
+theorem syscall_spec (tid : Usize) (number : U32) (partner : Usize) (word : U32) (time : U64) :
+    kernel.syscall tid number partner word time
+      ⦃ e => e = decode tid number partner word time ⦄ := by
   unfold kernel.syscall decode
   have h0 : number = kernel.SYS_SLEEP_UNTIL ↔ number.val = 0 := by
     simp only [global_simps]; scalar_tac
@@ -36,7 +36,9 @@ theorem syscall_spec (tid : Usize) (number : U32) (partner : Usize) (bits : U32)
     simp only [global_simps]; scalar_tac
   have h4 : number = kernel.SYS_NOTIFY ↔ number.val = 4 := by
     simp only [global_simps]; scalar_tac
-  simp only [h0, h1, h2, h3, h4]
+  have h5 : number = kernel.SYS_ENABLE ↔ number.val = 5 := by
+    simp only [global_simps]; scalar_tac
+  simp only [h0, h1, h2, h3, h4, h5]
   split_ifs <;> simp
 
 /-! ## The parts of a kernel entry -/
@@ -306,8 +308,8 @@ specified to do. -/
 @[step]
 theorem send_spec (tasks : Slice Task) (channels : Slice Channel) (tid partner : Usize)
     (h : tid.val < tasks.val.length) :
-    kernel.send tasks channels tid partner ⦃ deliver tasks' =>
-      (tasks'.val, deliver) = send tasks.val channels.val tid partner ⦄ := by
+    kernel.send tasks channels tid partner ⦃ effect tasks' =>
+      (tasks'.val, effect) = send tasks.val channels.val tid partner ⦄ := by
   unfold kernel.send send
   simp only []
   split
@@ -345,8 +347,8 @@ theorem send_spec (tasks : Slice Task) (channels : Slice Channel) (tid partner :
 receiving is specified to do. -/
 @[step]
 theorem receive_spec (tasks : Slice Task) (tid : Usize) (h : tid.val < tasks.val.length) :
-    kernel.receive tasks tid ⦃ deliver tasks' =>
-      Received tasks.val tid (tasks'.val, deliver) ⦄ := by
+    kernel.receive tasks tid ⦃ effect tasks' =>
+      Received tasks.val tid (tasks'.val, effect) ⦄ := by
   unfold kernel.receive
   step as ⟨t, ht⟩
   have hget : tasks.val[tid.val]? = some t := by rw [List.getElem?_eq_getElem h, ht]
@@ -377,8 +379,8 @@ theorem receive_spec (tasks : Slice Task) (tid : Usize) (h : tid.val < tasks.val
 answering is specified to do. -/
 @[step]
 theorem reply_spec (tasks : Slice Task) (tid partner : Usize) (h : tid.val < tasks.val.length) :
-    kernel.reply tasks tid partner ⦃ deliver tasks' =>
-      (tasks'.val, deliver) = reply tasks.val tid partner ⦄ := by
+    kernel.reply tasks tid partner ⦃ effect tasks' =>
+      (tasks'.val, effect) = reply tasks.val tid partner ⦄ := by
   unfold kernel.reply reply
   step as ⟨b, hb⟩
   split
@@ -394,58 +396,198 @@ theorem reply_spec (tasks : Slice Task) (tid partner : Usize) (h : tid.val < tas
       have : client.state ≠ .Awaiting tid := fun hs => hno ⟨client, hget, hs⟩
       simp [this, hr]
 
+/-- `set` never fails for a task in the table, and does what setting
+notifications is specified to do. -/
+@[step]
+theorem set_spec (tasks : Slice Task) (receiver : Usize) (bits : U32)
+    (hlt : receiver.val < tasks.val.length) :
+    kernel.set tasks receiver bits ⦃ effect tasks' =>
+      ∀ t, tasks.val[receiver.val]? = some t →
+        (tasks'.val, effect) = setBits tasks.val receiver bits t.state ⦄ := by
+  unfold kernel.set
+  step as ⟨t, hu⟩
+  have hget : ∀ u, tasks.val[receiver.val]? = some u → u = t := by
+    intro u h
+    rw [List.getElem?_eq_getElem hlt] at h
+    rw [hu]
+    exact (Option.some.inj h).symm
+  cases hs : t.state <;> simp only []
+  case Faulted =>
+    have : ∀ u, tasks.val[receiver.val]? = some u →
+        (tasks.val, kernel.Effect.Nothing) = setBits tasks.val receiver bits u.state := by
+      intro u h
+      simp [hget u h, hs, setBits]
+    simpa using this
+  case Receiving =>
+    step as ⟨t1, back, ht1, hback⟩
+    intro u h
+    simp [hget u h, hs, setBits, hback, set_state_eq hlt ht1]
+  all_goals
+    simp only [lift]
+    step as ⟨t1, back, ht1, hback⟩
+    intro u h
+    simp [hget u h, hs, setBits, hback, set_notified_eq hlt ht1 hu]
+
 /-- `notify` never fails for a task in the table, and does what notifying
 is specified to do. -/
 @[step]
 theorem notify_spec (tasks : Slice Task) (signals : Slice Signal) (tid partner : Usize)
     (bits : U32) (h : tid.val < tasks.val.length) :
-    kernel.notify tasks signals tid partner bits ⦃ deliver tasks' =>
-      (tasks'.val, deliver) = notify tasks.val signals.val tid partner bits ⦄ := by
+    kernel.notify tasks signals tid partner bits ⦃ effect tasks' =>
+      (tasks'.val, effect) = notify tasks.val signals.val tid partner bits ⦄ := by
   unfold kernel.notify notify
   simp only []
   split
   · have hlt : partner.val < tasks.val.length := by scalar_tac
     have hsome : ∃ receiver, tasks.val[partner.val]? = some receiver :=
       ⟨_, List.getElem?_eq_getElem hlt⟩
-    obtain ⟨receiver0, hget0⟩ := hsome
+    obtain ⟨receiver, hget⟩ := hsome
     split
     · have hbits : bits ≠ 0#u32 := by simp_all
       step as ⟨b, hb⟩
       split
-      · step as ⟨receiver, hreceiver⟩
-        have hget : tasks.val[partner.val]? = some receiver := by
-          rw [List.getElem?_eq_getElem hlt, hreceiver]
-        have hp : Allowed signals.val tid.val partner.val bits := hb.mp ‹_›
-        simp only [hget, hbits, hp, ne_eq, not_false_eq_true, and_self, ite_true]
-        cases hs : receiver.state <;> simp only []
-        case Faulted => simp
-        case Receiving =>
-          step as ⟨t1, back, ht1, hback⟩
-          simp [hback, set_state_eq hlt ht1]
-        all_goals
-          simp only [lift]
-          step as ⟨t1, back, ht1, hback⟩
-          simp [hback, set_notified_eq hlt ht1 hreceiver]
+      · have hp : Allowed signals.val tid.val partner.val bits := hb.mp ‹_›
+        step as ⟨effect, tasks', h'⟩
+        simp [hget, hbits, hp, h' receiver hget]
       · step as ⟨r, hr⟩
         have hp : ¬ Allowed signals.val tid.val partner.val bits := by simp_all
-        simp [hget0, hp, hr]
+        simp [hget, hp, hr]
     · step as ⟨r, hr⟩
       have hbits : bits = 0#u32 := by simp_all; scalar_tac
-      simp [hget0, hbits, hr]
+      simp [hget, hbits, hr]
   · step as ⟨r, hr⟩
     have : tasks.val[partner.val]? = none := by simp; scalar_tac
     simp [this, hr]
+
+/-- The first entry for a line among the first `n + 1` entries is the first
+among the first `n`, or else entry `n` if it is for that line. -/
+theorem entryOf_take_succ {l : List Interrupt} {i : Nat} (hlt : i < l.length) (line : U32) :
+    entryOf (l.take (i + 1)) line =
+      (entryOf (l.take i) line).or (if l[i].line = line then some l[i] else none) := by
+  simp only [entryOf, List.take_succ_eq_append_getElem hlt, List.find?_append,
+    List.find?_cons, List.find?_nil]
+  by_cases hline : l[i].line = line <;> simp [hline]
+
+theorem entry_of_loop_spec (interrupts : Slice Interrupt) (line : U32)
+    (found : Option Interrupt) (i : Usize)
+    (hinv : found = entryOf (interrupts.val.take i.val) line) :
+    kernel.entry_of_loop interrupts line found i
+      ⦃ r => r = entryOf interrupts.val line ⦄ := by
+  unfold kernel.entry_of_loop
+  apply loop.spec_decr_nat
+    (measure := fun (p : Option Interrupt × Usize) => interrupts.length - p.2.val)
+    (inv := fun (p : Option Interrupt × Usize) =>
+      p.1 = entryOf (interrupts.val.take p.2.val) line)
+  · rintro ⟨found, i⟩ h
+    simp only [kernel.entry_of_loop.body]
+    simp only [] at h
+    split
+    · have hlt : i.val < interrupts.val.length := by scalar_tac
+      step as ⟨entry, hentry⟩
+      have hsucc := entryOf_take_succ hlt line
+      rw [← hentry] at hsucc
+      split
+      · rename_i hline
+        cases hf : found <;> simp only [] <;> step as ⟨i2, hi2⟩ <;>
+          refine ⟨?_, by scalar_tac⟩ <;> rw [hi2, hsucc, ← h, hf] <;> simp [hline]
+      · rename_i hline
+        step as ⟨i2, hi2⟩
+        refine ⟨?_, by scalar_tac⟩
+        rw [hi2, hsucc, ← h]
+        simp [hline]
+    · have hge : interrupts.val.length ≤ i.val := by scalar_tac
+      simp only [h, List.take_of_length_le hge]
+      simp
+  · exact hinv
+
+/-- `entry_of` never fails and returns the first entry of the table for the
+line. -/
+@[step]
+theorem entry_of_spec (interrupts : Slice Interrupt) (line : U32) :
+    kernel.entry_of interrupts line ⦃ r => r = entryOf interrupts.val line ⦄ := by
+  unfold kernel.entry_of
+  apply entry_of_loop_spec
+  simp [entryOf]
+
+/-- `interrupt` never fails and does what an interrupt is specified to
+do. -/
+@[step]
+theorem interrupt_spec (tasks : Slice Task) (interrupts : Slice Interrupt) (line : U32) :
+    kernel.interrupt tasks interrupts line ⦃ effect tasks' =>
+      (tasks'.val, effect) = interrupt tasks.val interrupts.val line ⦄ := by
+  unfold kernel.interrupt interrupt
+  step as ⟨o, ho⟩
+  rw [← ho]
+  cases o <;> simp only []
+  case none => simp
+  case some entry =>
+    split
+    · have hlt : entry.owner.val < tasks.val.length := by scalar_tac
+      have hget : tasks.val[entry.owner.val]? = some tasks.val[entry.owner.val] :=
+        List.getElem?_eq_getElem hlt
+      split
+      · have hbits : entry.bits ≠ 0#u32 := by simp_all
+        step as ⟨effect, tasks', h'⟩
+        simp [hget, hbits, h' _ hget]
+      · have hbits : entry.bits = 0#u32 := by simp_all; scalar_tac
+        simp [hget, hbits]
+    · have : tasks.val[entry.owner.val]? = none := by simp; scalar_tac
+      simp [this]
+
+/-- `owns` never fails and says whether the first entry of the table for
+the line names the task. -/
+@[step]
+theorem owns_spec (interrupts : Slice Interrupt) (tid : Usize) (line : U32) :
+    kernel.owns interrupts tid line
+      ⦃ r => r = true ↔ ∃ entry, entryOf interrupts.val line = some entry ∧ entry.owner = tid ⦄ := by
+  unfold kernel.owns
+  step as ⟨o, ho⟩
+  rw [← ho]
+  cases o <;> simp
+
+/-- `enable` never fails for a task in the table, and does what asking for
+an interrupt is specified to do. -/
+@[step]
+theorem enable_spec (tasks : Slice Task) (interrupts : Slice Interrupt) (tid : Usize)
+    (line : U32) (h : tid.val < tasks.val.length) :
+    kernel.enable tasks interrupts tid line ⦃ effect tasks' =>
+      (tasks'.val, effect) = enable tasks.val interrupts.val tid line ⦄ := by
+  unfold kernel.enable enable
+  step as ⟨b, hb⟩
+  split
+  · obtain ⟨entry, hentry, howner⟩ := hb.mp ‹_›
+    simp [hentry, howner]
+  · step as ⟨r, hr⟩
+    have hnot : ¬ ∃ entry, entryOf interrupts.val line = some entry ∧ entry.owner = tid :=
+      fun hex => ‹¬ b = true› (hb.mpr hex)
+    cases hentry : entryOf interrupts.val line with
+    | none => simp [hr]
+    | some entry =>
+      have howner : entry.owner ≠ tid := fun heq => hnot ⟨entry, hentry, heq⟩
+      simp [howner, hr]
 
 /-- `apply` never fails and does to the table what the event is specified
 to do. -/
 @[step]
 theorem apply_spec (tasks : Slice Task) (channels : Slice Channel) (signals : Slice Signal)
-    (event : kernel.Event) :
-    kernel.apply tasks channels signals event ⦃ deliver tasks' =>
-      Applied tasks.val channels.val signals.val (tasks'.val, deliver) event ⦄ := by
+    (interrupts : Slice Interrupt) (event : kernel.Event) :
+    kernel.apply tasks channels signals interrupts event ⦃ effect tasks' =>
+      Applied tasks.val channels.val signals.val interrupts.val (tasks'.val, effect) event ⦄ := by
   unfold kernel.apply
   cases event <;> simp only []
   case Timer => simp [Applied, Caused, source]
+  case Interrupt line =>
+    step as ⟨effect, tasks', h⟩
+    simp [Applied, Caused, source, h]
+  case Enable tid line =>
+    step as ⟨b, hb⟩
+    split
+    · have hrun := hb.mp ‹b = true›
+      have hlt := Runs.lt hrun
+      step as ⟨effect, tasks', h⟩
+      simp [Applied, Caused, source, hrun, h]
+    · have hrun : ¬ Runs tasks.val tid.val := fun h => ‹¬ b = true› (hb.mpr h)
+      simp [Applied, source, hrun]
   case Sleep tid wakeAt =>
     step as ⟨b, hb⟩
     split
@@ -469,7 +611,7 @@ theorem apply_spec (tasks : Slice Task) (channels : Slice Channel) (signals : Sl
     split
     · have hrun := hb.mp ‹b = true›
       have hlt := Runs.lt hrun
-      step as ⟨deliver, tasks', h⟩
+      step as ⟨effect, tasks', h⟩
       simp [Applied, Caused, source, hrun, h]
     · have hrun : ¬ Runs tasks.val tid.val := fun h => ‹¬ b = true› (hb.mpr h)
       simp [Applied, source, hrun]
@@ -478,7 +620,7 @@ theorem apply_spec (tasks : Slice Task) (channels : Slice Channel) (signals : Sl
     split
     · have hrun := hb.mp ‹b = true›
       have hlt := Runs.lt hrun
-      step as ⟨deliver, tasks', h⟩
+      step as ⟨effect, tasks', h⟩
       simpa [Applied, Caused, source, hrun] using h
     · have hrun : ¬ Runs tasks.val tid.val := fun h => ‹¬ b = true› (hb.mpr h)
       simp [Applied, source, hrun]
@@ -487,7 +629,7 @@ theorem apply_spec (tasks : Slice Task) (channels : Slice Channel) (signals : Sl
     split
     · have hrun := hb.mp ‹b = true›
       have hlt := Runs.lt hrun
-      step as ⟨deliver, tasks', h⟩
+      step as ⟨effect, tasks', h⟩
       simp [Applied, Caused, source, hrun, h]
     · have hrun : ¬ Runs tasks.val tid.val := fun h => ‹¬ b = true› (hb.mpr h)
       simp [Applied, source, hrun]
@@ -496,7 +638,7 @@ theorem apply_spec (tasks : Slice Task) (channels : Slice Channel) (signals : Sl
     split
     · have hrun := hb.mp ‹b = true›
       have hlt := Runs.lt hrun
-      step as ⟨deliver, tasks', h⟩
+      step as ⟨effect, tasks', h⟩
       simp [Applied, Caused, source, hrun, h]
     · have hrun : ¬ Runs tasks.val tid.val := fun h => ‹¬ b = true› (hb.mpr h)
       simp [Applied, source, hrun]
@@ -508,15 +650,17 @@ theorem apply_spec (tasks : Slice Task) (channels : Slice Channel) (signals : Sl
 -- PROVES: REQ-IPC-003
 -- PROVES: REQ-NTF-001
 -- PROVES: REQ-NTF-002
+-- PROVES: REQ-IRQ-001
+-- PROVES: REQ-IRQ-002
 /-- `step` never fails and does what one kernel entry must do. -/
 @[step]
 theorem step_spec (tasks : Slice Task) (channels : Slice Channel) (signals : Slice Signal)
-    (event : kernel.Event) (now : U64) :
-    kernel.step tasks channels signals event now ⦃ d tasks' =>
-      Step tasks.val channels.val signals.val event now.val tasks'.val (answer d.run)
-        (deadline d.wake_at) d.deliver ⦄ := by
+    (interrupts : Slice Interrupt) (event : kernel.Event) (now : U64) :
+    kernel.step tasks channels signals interrupts event now ⦃ d tasks' =>
+      Step tasks.val channels.val signals.val interrupts.val event now.val tasks'.val
+        (answer d.run) (deadline d.wake_at) d.effect ⦄ := by
   unfold kernel.step
-  step as ⟨deliver, applied, happlied⟩
+  step as ⟨effect, applied, happlied⟩
   step as ⟨tasks', htasks'⟩
   step as ⟨run, hrun⟩
   step as ⟨wakeAt, hwakeAt⟩
@@ -552,21 +696,38 @@ theorem modify_faulted {tasks : List Task} {i j : Nat} {t u : Task} (f : Task �
 
 /-- An event either does nothing, or the task that it comes from runs. -/
 theorem Applied.cases {tasks : List Task} {channels : List Channel} {signals : List Signal}
+    {interrupts : List Interrupt}
     {outcome : Outcome} {event : kernel.Event}
-    (h : Applied tasks channels signals outcome event) :
+    (h : Applied tasks channels signals interrupts outcome event) :
     outcome = (tasks, .Nothing) ∨
       ((∀ tid, source event = some tid → Runs tasks tid) ∧
-        Caused tasks channels signals outcome event) := by
+        Caused tasks channels signals interrupts outcome event) := by
   by_cases hrun : ∀ tid, source event = some tid → Runs tasks tid
   · exact .inr ⟨hrun, h.1 hrun⟩
   · simp only [not_forall] at hrun
     obtain ⟨tid, hsource, hnot⟩ := hrun
     exact .inl (h.2 ⟨tid, hsource, hnot⟩)
 
+/-- Setting notifications leaves every task that has faulted as it is. -/
+theorem setBits_faulted {tasks applied : List Task} {effect : kernel.Effect} {receiver : Usize}
+    {bits : U32} {r : Task} (hr : tasks[receiver.val]? = some r)
+    (h : (applied, effect) = setBits tasks receiver bits r.state) {i : Nat} {t : Task}
+    (hi : tasks[i]? = some t) (hs : t.state = .Faulted) : applied[i]? = some t := by
+  unfold Spec.setBits at h
+  split at h
+  · rename_i hstate
+    obtain ⟨rfl, -⟩ := Prod.mk.inj h
+    exact modify_faulted _ hi hs hr (by simp [hstate])
+  · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+    exact hi
+  · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+    exact modify_faulted _ hi hs hr (by simp_all)
+
 /-- An event leaves every task that has faulted as it is. -/
 theorem Applied.faulted {tasks applied : List Task} {channels : List Channel}
-    {signals : List Signal} {deliver : kernel.Handover} {event : kernel.Event}
-    (h : Applied tasks channels signals (applied, deliver) event) {i : Nat} {t : Task}
+    {signals : List Signal} {interrupts : List Interrupt} {effect : kernel.Effect}
+    {event : kernel.Event}
+    (h : Applied tasks channels signals interrupts (applied, effect) event) {i : Nat} {t : Task}
     (hi : tasks[i]? = some t) (hs : t.state = .Faulted) : applied[i]? = some t := by
   have hcases := Applied.cases h
   clear h
@@ -636,14 +797,30 @@ theorem Applied.faulted {tasks applied : List Task} {channels : List Channel}
     split at h
     · rename_i receiver hreceiver
       split at h
-      · split at h
-        · rename_i hstate
-          obtain ⟨rfl, -⟩ := Prod.mk.inj h
-          exact modify_faulted _ hi hs hreceiver (by simp [hstate])
+      · exact setBits_faulted hreceiver h hi hs
+      · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact stop_faulted hi hs
+    · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+      exact stop_faulted hi hs
+  case Interrupt line =>
+    unfold interrupt at h
+    split at h
+    · split at h
+      · rename_i owner howner
+        split at h
+        · exact setBits_faulted howner h hi hs
         · obtain ⟨rfl, -⟩ := Prod.mk.inj h
           exact hi
-        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
-          exact modify_faulted _ hi hs hreceiver (by simp_all)
+      · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact hi
+    · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+      exact hi
+  case Enable tid line =>
+    unfold enable at h
+    split at h
+    · split at h
+      · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact hi
       · obtain ⟨rfl, -⟩ := Prod.mk.inj h
         exact stop_faulted hi hs
     · obtain ⟨rfl, -⟩ := Prod.mk.inj h
@@ -663,9 +840,10 @@ theorem Applied.faulted {tasks applied : List Task} {channels : List Channel}
 
 /-- What `Step` specifies implies containment of faults. -/
 theorem Step.contained {tasks tasks' : List Task} {channels : List Channel}
-    {signals : List Signal} {event : kernel.Event} {now : Nat} {run wakeAt : Option Nat}
-    {deliver : kernel.Handover}
-    (h : Step tasks channels signals event now tasks' run wakeAt deliver) :
+    {signals : List Signal} {interrupts : List Interrupt} {event : kernel.Event} {now : Nat}
+    {run wakeAt : Option Nat}
+    {effect : kernel.Effect}
+    (h : Step tasks channels signals interrupts event now tasks' run wakeAt effect) :
     Contained tasks tasks' run := by
   constructor
   · intro i t hi hf
@@ -680,10 +858,10 @@ theorem Step.contained {tasks tasks' : List Task} {channels : List Channel}
 -- PROVES: REQ-FLT-001
 /-- `step` never revives a faulted task and never selects one. -/
 theorem step_contains_faults (tasks : Slice Task) (channels : Slice Channel)
-    (signals : Slice Signal) (event : kernel.Event) (now : U64) :
-    kernel.step tasks channels signals event now ⦃ d tasks' =>
+    (signals : Slice Signal) (interrupts : Slice Interrupt) (event : kernel.Event) (now : U64) :
+    kernel.step tasks channels signals interrupts event now ⦃ d tasks' =>
       Contained tasks.val tasks'.val (answer d.run) ⦄ := by
-  apply WP.spec_mono (step_spec tasks channels signals event now)
+  apply WP.spec_mono (step_spec tasks channels signals interrupts event now)
   rintro ⟨d, tasks'⟩ h
   exact Step.contained h
 
@@ -979,10 +1157,26 @@ theorem WaitsPermitted.stop {tasks : List Task} {channels : List Channel}
   · simp [waitsFor, partnerOf, setState] at hp
   · exact hp
 
+/-- Setting notifications keeps the channels respected. -/
+theorem WaitsPermitted.setBits {tasks applied : List Task} {channels : List Channel}
+    (hw : WaitsPermitted tasks channels) {effect : kernel.Effect} {receiver : Usize}
+    {bits : U32} {state : TaskState}
+    (h : (applied, effect) = Spec.setBits tasks receiver bits state) :
+    WaitsPermitted applied channels := by
+  unfold Spec.setBits at h
+  split at h
+  · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+    exact WaitsPermitted.modify hw (by simp [partnerOf])
+  · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+    exact hw
+  · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+    exact WaitsPermitted.keep hw (fun t => by simp [waitsFor, notified])
+
 /-- An event keeps the channels respected. -/
 theorem Applied.permitted {tasks applied : List Task} {channels : List Channel}
-    {signals : List Signal} {deliver : kernel.Handover} {event : kernel.Event}
-    (h : Applied tasks channels signals (applied, deliver) event)
+    {signals : List Signal} {interrupts : List Interrupt} {effect : kernel.Effect}
+    {event : kernel.Event}
+    (h : Applied tasks channels signals interrupts (applied, effect) event)
     (hw : WaitsPermitted tasks channels) : WaitsPermitted applied channels := by
   have hcases := Applied.cases h
   clear h
@@ -1038,13 +1232,29 @@ theorem Applied.permitted {tasks applied : List Task} {channels : List Channel}
     unfold notify at h
     split at h
     · split at h
+      · exact WaitsPermitted.setBits hw h
+      · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact WaitsPermitted.stop hw _
+    · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+      exact WaitsPermitted.stop hw _
+  case Interrupt line =>
+    unfold interrupt at h
+    split at h
+    · split at h
       · split at h
-        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
-          exact WaitsPermitted.modify hw (by simp [partnerOf])
+        · exact WaitsPermitted.setBits hw h
         · obtain ⟨rfl, -⟩ := Prod.mk.inj h
           exact hw
-        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
-          exact WaitsPermitted.keep hw (fun t => by simp [waitsFor, notified])
+      · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact hw
+    · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+      exact hw
+  case Enable tid line =>
+    unfold enable at h
+    split at h
+    · split at h
+      · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact hw
       · obtain ⟨rfl, -⟩ := Prod.mk.inj h
         exact WaitsPermitted.stop hw _
     · obtain ⟨rfl, -⟩ := Prod.mk.inj h
@@ -1096,10 +1306,29 @@ theorem Attentive.stop {tasks : List Task} (h : Attentive tasks) (tid : Nat) :
   · simp [release, hw, setState] at hs
   · simpa [release, hw] using hs
 
+/-- Setting notifications keeps the tasks attentive. -/
+theorem Attentive.setBits {tasks applied : List Task} (ha : Attentive tasks)
+    {effect : kernel.Effect} {receiver : Usize} {bits : U32} {r : Task}
+    (hr : tasks[receiver.val]? = some r)
+    (h : (applied, effect) = Spec.setBits tasks receiver bits r.state) : Attentive applied := by
+  unfold Spec.setBits at h
+  split at h
+  · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+    exact Attentive.modify ha (by intro u _ hs; simp [setState] at hs)
+  · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+    exact ha
+  · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+    refine Attentive.modify ha ?_
+    intro u hu hs
+    rw [hr] at hu
+    cases hu
+    simp_all [notified]
+
 /-- An event keeps the tasks attentive. -/
 theorem Applied.attentive {tasks applied : List Task} {channels : List Channel}
-    {signals : List Signal} {deliver : kernel.Handover} {event : kernel.Event}
-    (h : Applied tasks channels signals (applied, deliver) event)
+    {signals : List Signal} {interrupts : List Interrupt} {effect : kernel.Effect}
+    {event : kernel.Event}
+    (h : Applied tasks channels signals interrupts (applied, effect) event)
     (ha : Attentive tasks) : Attentive applied := by
   have hcases := Applied.cases h
   clear h
@@ -1166,17 +1395,30 @@ theorem Applied.attentive {tasks applied : List Task} {channels : List Channel}
     split at h
     · rename_i receiver hreceiver
       split at h
-      · split at h
-        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
-          exact Attentive.modify ha (by intro u _ hs; simp [setState] at hs)
+      · exact Attentive.setBits ha hreceiver h
+      · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact Attentive.stop ha _
+    · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+      exact Attentive.stop ha _
+  case Interrupt line =>
+    unfold interrupt at h
+    split at h
+    · split at h
+      · rename_i owner howner
+        split at h
+        · exact Attentive.setBits ha howner h
         · obtain ⟨rfl, -⟩ := Prod.mk.inj h
           exact ha
-        · obtain ⟨rfl, -⟩ := Prod.mk.inj h
-          refine Attentive.modify ha ?_
-          intro u hu hs
-          rw [hreceiver] at hu
-          cases hu
-          simp_all [notified]
+      · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact ha
+    · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+      exact ha
+  case Enable tid line =>
+    unfold enable at h
+    split at h
+    · split at h
+      · obtain ⟨rfl, -⟩ := Prod.mk.inj h
+        exact ha
       · obtain ⟨rfl, -⟩ := Prod.mk.inj h
         exact Attentive.stop ha _
     · obtain ⟨rfl, -⟩ := Prod.mk.inj h
@@ -1197,9 +1439,10 @@ theorem wake_receiving {now : Nat} {t : Task} (h : (wake now t).state = .Receivi
 it every task that waited for a task had a channel to it, and none waited
 for a message although it had a notification. -/
 theorem Step.consistent {tasks tasks' : List Task} {channels : List Channel}
-    {signals : List Signal} {event : kernel.Event} {now : Nat} {run wakeAt : Option Nat}
-    {deliver : kernel.Handover}
-    (h : Step tasks channels signals event now tasks' run wakeAt deliver)
+    {signals : List Signal} {interrupts : List Interrupt} {event : kernel.Event} {now : Nat}
+    {run wakeAt : Option Nat}
+    {effect : kernel.Effect}
+    (h : Step tasks channels signals interrupts event now tasks' run wakeAt effect)
     (hw : WaitsPermitted tasks channels) (ha : Attentive tasks) :
     Consistent tasks' channels run now := by
   obtain ⟨applied, happlied, rfl⟩ := h.table
@@ -1217,11 +1460,12 @@ theorem Step.consistent {tasks tasks' : List Task} {channels : List Channel}
 from one, whatever the event. So a state that `consistent` does not accept
 at the next entry was not left by the kernel. -/
 theorem step_leaves_consistent (tasks : Slice Task) (channels : Slice Channel)
-    (signals : Slice Signal) (event : kernel.Event) (now : U64) (current : Option Nat)
+    (signals : Slice Signal) (interrupts : Slice Interrupt) (event : kernel.Event) (now : U64)
+    (current : Option Nat)
     (last : Nat) (h : Consistent tasks.val channels.val current last) :
-    kernel.step tasks channels signals event now ⦃ d tasks' =>
+    kernel.step tasks channels signals interrupts event now ⦃ d tasks' =>
       Consistent tasks'.val channels.val (answer d.run) now.val ⦄ := by
-  apply WP.spec_mono (step_spec tasks channels signals event now)
+  apply WP.spec_mono (step_spec tasks channels signals interrupts event now)
   rintro ⟨d, tasks'⟩ hstep
   exact Step.consistent hstep h.permitted h.attentive
 

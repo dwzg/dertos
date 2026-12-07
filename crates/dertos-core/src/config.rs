@@ -84,6 +84,18 @@ pub struct Signal {
     pub bits: u32,
 }
 
+/// An interrupt line that belongs to a task: when a device raises it, the
+/// task gets the notifications `bits`.
+#[derive(Clone, Copy)]
+pub struct Interrupt {
+    /// The interrupt line, as the board numbers it.
+    pub line: u32,
+    /// The task that it belongs to.
+    pub owner: usize,
+    /// The notifications that it sets: one bit each, and at least one.
+    pub bits: u32,
+}
+
 /// One past the last address there is.
 const ADDRESS_SPACE: u64 = 0x1_0000_0000;
 

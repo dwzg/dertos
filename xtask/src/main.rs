@@ -17,7 +17,7 @@ mod trace;
 use std::error::Error;
 use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
@@ -132,6 +132,7 @@ const SCENARIOS: &[&str] = &[
     "isolation",
     "ipc",
     "notify",
+    "irq",
     "selftest",
 ];
 const EXPECTED_DIR: &str = "boards/qemu/expected";
@@ -349,19 +350,22 @@ fn run_scenario(board: &Board, scenario: &str) -> Result {
         "-monitor",
         "none",
     ];
-    let semihosting = [
+    // What a scenario prints, and what the first UART of the machine
+    // sends, end up in the same file, in the order in which they happen.
+    let printing = [
         "-serial",
-        "none",
+        "stdio",
         "-semihosting-config",
         "enable=on,target=native",
     ];
     let mut emulator = Command::new(board.emulator)
         .args(board.machine)
         .args(emulation)
-        .args(semihosting)
+        .args(printing)
         .arg("-kernel")
         .arg(kernel)
         .args(loaded)
+        .stdin(Stdio::null())
         .stdout(file.try_clone()?)
         .stderr(file)
         .spawn()

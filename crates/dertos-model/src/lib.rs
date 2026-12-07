@@ -26,9 +26,10 @@
 pub mod config;
 pub mod exhaustive;
 
-use dertos_core::config::{Channel, Signal};
+use dertos_core::config::{Channel, Interrupt, Signal};
 use dertos_core::kernel::{
-    self, Decision, Event, Handover, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_SEND, SYS_SLEEP_UNTIL,
+    self, Decision, Effect, Event, SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_SEND,
+    SYS_SLEEP_UNTIL,
 };
 use dertos_core::task::{self, Stored, Task, TaskState};
 use dertos_core::{sched, timer};
@@ -66,15 +67,17 @@ pub fn wake_expired(tasks: &mut [Task], now: u64) {
 }
 
 /// What system call `number` means when task `tid` makes it and names the
-/// task `partner`, the notifications `bits` and the time `time`.
-pub fn syscall(tid: usize, number: u32, partner: usize, bits: u32, time: u64) -> Event {
-    let to = partner;
+/// task `partner` and the time `time`, and gives `word` as the
+/// notifications or the interrupt line that it is about.
+pub fn syscall(tid: usize, number: u32, partner: usize, word: u32, time: u64) -> Event {
+    let (to, bits, line) = (partner, word, word);
     match number {
         SYS_SLEEP_UNTIL => Event::Sleep { tid, wake_at: time },
         SYS_SEND => Event::Send { tid, to },
         SYS_RECEIVE => Event::Receive { tid },
         SYS_REPLY => Event::Reply { tid, to },
         SYS_NOTIFY => Event::Notify { tid, to, bits },
+        SYS_ENABLE => Event::Enable { tid, line },
         _ => Event::Fault { tid },
     }
 }
@@ -115,15 +118,17 @@ fn allowed(signals: &[Signal], from: usize, to: usize, bits: u32) -> bool {
     signals.iter().any(lets)
 }
 
-/// The task that an event comes from, unless it comes from the timer.
+/// The task that an event comes from, unless it comes from the timer or
+/// from a device.
 fn source(event: &Event) -> Option<usize> {
     match *event {
-        Event::Timer => None,
+        Event::Timer | Event::Interrupt { .. } => None,
         Event::Sleep { tid, .. }
         | Event::Send { tid, .. }
         | Event::Receive { tid }
         | Event::Reply { tid, .. }
         | Event::Notify { tid, .. }
+        | Event::Enable { tid, .. }
         | Event::Fault { tid } => Some(tid),
     }
 }
@@ -146,25 +151,70 @@ fn stop(tasks: &mut [Task], tid: usize) {
     }
 }
 
+/// Sets the notifications `bits` for task `to`: a task that waits for a
+/// message gets them at once, a task that has faulted never, and any other
+/// when it next asks for a message.
+fn signal(tasks: &mut [Task], to: usize, bits: u32) -> Effect {
+    let Some(receiver) = tasks.get_mut(to) else {
+        return Effect::Nothing;
+    };
+    match receiver.state {
+        TaskState::Receiving => {
+            receiver.state = TaskState::Runnable;
+            Effect::Notification { to, bits }
+        }
+        TaskState::Faulted => Effect::Nothing,
+        _ => {
+            receiver.pending |= bits;
+            Effect::Nothing
+        }
+    }
+}
+
+/// The task that interrupt `line` belongs to, and the notifications that
+/// it sets: what the first entry of the table for that line says.
+fn owner(interrupts: &[Interrupt], line: u32) -> Option<(usize, u32)> {
+    let entry = interrupts.iter().find(|entry| entry.line == line)?;
+    Some((entry.owner, entry.bits))
+}
+
+/// What an event that comes from no task does to the tasks.
+fn happen(tasks: &mut [Task], tables: Tables, event: &Event) -> Effect {
+    let Event::Interrupt { line } = *event else {
+        return Effect::Nothing;
+    };
+    match owner(tables.interrupts, line) {
+        Some((to, bits)) if bits != 0 => signal(tasks, to, bits),
+        _ => Effect::Nothing,
+    }
+}
+
 /// What `event` does to the tasks, given that the task `tid` that it comes
-/// from is runnable. Returns what is handed to a task.
-fn apply(
-    tasks: &mut [Task],
-    channels: &[Channel],
-    signals: &[Signal],
-    tid: usize,
-    event: Event,
-) -> Handover {
+/// from is runnable. Returns what else the shell is to do.
+fn apply(tasks: &mut [Task], tables: Tables, tid: usize, event: Event) -> Effect {
+    let Tables {
+        channels,
+        signals,
+        interrupts,
+    } = tables;
     let state = |tasks: &[Task], tid: usize| tasks.get(tid).map(|task| task.state);
     match event {
-        Event::Timer => Handover::Nothing,
+        Event::Timer | Event::Interrupt { .. } => Effect::Nothing,
+        Event::Enable { line, .. } => {
+            if owner(interrupts, line).is_some_and(|(owner, _)| owner == tid) {
+                Effect::Enable { line }
+            } else {
+                stop(tasks, tid);
+                Effect::Nothing
+            }
+        }
         Event::Sleep { wake_at, .. } => {
             set(tasks, tid, TaskState::Sleeping(wake_at));
-            Handover::Nothing
+            Effect::Nothing
         }
         Event::Fault { .. } => {
             stop(tasks, tid);
-            Handover::Nothing
+            Effect::Nothing
         }
         Event::Send { to, .. } => {
             let receiver = state(tasks, to).filter(|_| permitted(channels, tid, to));
@@ -173,17 +223,17 @@ fn apply(
                 Some(TaskState::Receiving) => {
                     set(tasks, to, TaskState::Runnable);
                     set(tasks, tid, TaskState::Awaiting(to));
-                    Handover::Message { from: tid, to }
+                    Effect::Message { from: tid, to }
                 }
                 // A message to a task that has faulted fails at once.
-                Some(TaskState::Faulted) => Handover::Nothing,
+                Some(TaskState::Faulted) => Effect::Nothing,
                 Some(_) => {
                     set(tasks, tid, TaskState::Sending(to));
-                    Handover::Nothing
+                    Effect::Nothing
                 }
                 None => {
                     stop(tasks, tid);
-                    Handover::Nothing
+                    Effect::Nothing
                 }
             }
         }
@@ -193,7 +243,7 @@ fn apply(
                 .get_mut(tid)
                 .map_or(0, |task| core::mem::take(&mut task.pending));
             if pending != 0 {
-                return Handover::Notification {
+                return Effect::Notification {
                     to: tid,
                     bits: pending,
                 };
@@ -207,72 +257,54 @@ fn apply(
             match sender {
                 Some(from) => {
                     set(tasks, from, TaskState::Awaiting(tid));
-                    Handover::Message { from, to: tid }
+                    Effect::Message { from, to: tid }
                 }
                 None => {
                     set(tasks, tid, TaskState::Receiving);
-                    Handover::Nothing
+                    Effect::Nothing
                 }
             }
         }
         Event::Reply { to, .. } => {
             if matches!(state(tasks, to), Some(TaskState::Awaiting(of)) if of == tid) {
                 set(tasks, to, TaskState::Runnable);
-                Handover::Message { from: tid, to }
+                Effect::Message { from: tid, to }
             } else {
                 stop(tasks, tid);
-                Handover::Nothing
+                Effect::Nothing
             }
         }
         Event::Notify { to, bits, .. } => {
-            let may = bits != 0 && allowed(signals, tid, to, bits);
-            match tasks.get_mut(to).filter(|_| may) {
-                None => {
-                    stop(tasks, tid);
-                    Handover::Nothing
-                }
-                Some(receiver) => match receiver.state {
-                    // A task that waits for a message gets them at once.
-                    TaskState::Receiving => {
-                        receiver.state = TaskState::Runnable;
-                        Handover::Notification { to, bits }
-                    }
-                    TaskState::Faulted => Handover::Nothing,
-                    _ => {
-                        receiver.pending |= bits;
-                        Handover::Nothing
-                    }
-                },
+            if to < tasks.len() && bits != 0 && allowed(signals, tid, to, bits) {
+                signal(tasks, to, bits)
+            } else {
+                stop(tasks, tid);
+                Effect::Nothing
             }
         }
     }
 }
 
 /// One kernel entry: applies `event`, wakes the tasks that are due at `now`,
-/// and decides what runs, when to wake up next, and what is handed to a
-/// task.
-pub fn step(
-    tasks: &mut [Task],
-    channels: &[Channel],
-    signals: &[Signal],
-    event: Event,
-    now: u64,
-) -> Decision {
+/// and decides what runs, when to wake up next, and what else the shell is
+/// to do.
+pub fn step(tasks: &mut [Task], tables: Tables, event: Event, now: u64) -> Decision {
     // Only a runnable task can cause an event; any other is ignored.
     let runs = |tid: usize| {
         tasks
             .get(tid)
             .is_some_and(|task| matches!(task.state, TaskState::Runnable))
     };
-    let deliver = match source(&event) {
-        Some(tid) if runs(tid) => apply(tasks, channels, signals, tid, event),
-        _ => Handover::Nothing,
+    let effect = match source(&event) {
+        Some(tid) if runs(tid) => apply(tasks, tables, tid, event),
+        Some(_) => Effect::Nothing,
+        None => happen(tasks, tables, &event),
     };
     wake_expired(tasks, now);
     Decision {
         run: pick_next(tasks),
         wake_at: next_deadline(tasks),
-        deliver,
+        effect,
     }
 }
 
@@ -338,21 +370,23 @@ fn same_task(left: &Task, right: &Task) -> bool {
         && left.pending == right.pending
 }
 
-/// Whether the same is handed to the same task.
-pub fn same_handover(left: &Handover, right: &Handover) -> bool {
-    // What is handed over, the tasks that it names, and the notifications.
-    let parts = |handover: &Handover| match *handover {
-        Handover::Nothing => (0, 0, 0, 0),
-        Handover::Message { from, to } => (1, from, to, 0),
-        Handover::Notification { to, bits } => (2, 0, to, bits),
+/// Whether the shell is to do the same.
+pub fn same_effect(left: &Effect, right: &Effect) -> bool {
+    // What it is to do, the tasks that this names, and the notifications
+    // or the interrupt line.
+    let parts = |effect: &Effect| match *effect {
+        Effect::Nothing => (0, 0, 0, 0),
+        Effect::Message { from, to } => (1, from, to, 0),
+        Effect::Notification { to, bits } => (2, 0, to, bits),
+        Effect::Enable { line } => (3, 0, 0, line),
     };
     parts(left) == parts(right)
 }
 
 /// Whether two events are equal.
 pub fn same_event(left: &Event, right: &Event) -> bool {
-    // The kind of event, and the task and the time or the notifications
-    // that it names.
+    // The kind of event, and the task and the time, the notifications or
+    // the interrupt line that it names.
     let parts = |event: &Event| match *event {
         Event::Timer => (0, 0, 0),
         Event::Sleep { wake_at, .. } => (1, 0, wake_at),
@@ -361,17 +395,22 @@ pub fn same_event(left: &Event, right: &Event) -> bool {
         Event::Reply { to, .. } => (4, to, 0),
         Event::Fault { .. } => (5, 0, 0),
         Event::Notify { to, bits, .. } => (6, to, u64::from(bits)),
+        Event::Enable { line, .. } => (7, 0, u64::from(line)),
+        Event::Interrupt { line } => (8, 0, u64::from(line)),
     };
     source(left) == source(right) && parts(left) == parts(right)
 }
 
-/// Who may send to whom, and who may notify whom.
+/// Who may send to whom, who may notify whom, and which interrupt belongs
+/// to whom.
 #[derive(Clone, Copy)]
 pub struct Tables<'a> {
     /// The channels.
     pub channels: &'a [Channel],
     /// The signals.
     pub signals: &'a [Signal],
+    /// The interrupts.
+    pub interrupts: &'a [Interrupt],
 }
 
 /// Runs the core and the model on the same input and names the first
@@ -419,10 +458,14 @@ fn agree_on_wake_expired(tasks: &[Task], now: u64) -> bool {
 }
 
 fn agree_on_step(tasks: &[Task], tables: Tables, event: impl Fn() -> Event, now: u64) -> bool {
-    let Tables { channels, signals } = tables;
+    let Tables {
+        channels,
+        signals,
+        interrupts,
+    } = tables;
     on_two_copies(tasks, |core_tasks, model_tasks| {
-        let decided = kernel::step(core_tasks, channels, signals, event(), now);
-        let expected = step(model_tasks, channels, signals, event(), now);
+        let decided = kernel::step(core_tasks, channels, signals, interrupts, event(), now);
+        let expected = step(model_tasks, tables, event(), now);
         // The core must also accept the state that it has just left, if it
         // started from one in which nobody waited without a channel, or
         // for a message with a notification.
@@ -430,7 +473,7 @@ fn agree_on_step(tasks: &[Task], tables: Tables, event: impl Fn() -> Event, now:
         let found_consistent = waits_permitted(tasks, channels) && attentive(tasks);
         decided.run == expected.run
             && decided.wake_at == expected.wake_at
-            && same_handover(&decided.deliver, &expected.deliver)
+            && same_effect(&decided.effect, &expected.effect)
             && (left_consistent || !found_consistent)
     })
 }
@@ -507,6 +550,16 @@ mod proofs {
         (signals, kani::any_where(|count| *count <= 2))
     }
 
+    /// Up to two interrupts of any tasks.
+    fn any_interrupts() -> ([Interrupt; 2], usize) {
+        let interrupts = core::array::from_fn(|_| Interrupt {
+            line: kani::any(),
+            owner: kani::any(),
+            bits: kani::any(),
+        });
+        (interrupts, kani::any_where(|count| *count <= 2))
+    }
+
     /// Up to two channels between any tasks.
     fn any_channels() -> ([Channel; 2], usize) {
         let channels = core::array::from_fn(|_| Channel {
@@ -554,17 +607,22 @@ mod proofs {
     // MODEL-CHECKS: REQ-IPC-003
     // MODEL-CHECKS: REQ-NTF-001
     // MODEL-CHECKS: REQ-NTF-002
+    // MODEL-CHECKS: REQ-IRQ-001
+    // MODEL-CHECKS: REQ-IRQ-002
     #[kani::proof]
     #[kani::unwind(5)]
     fn step_agrees_with_model() {
         let (table, now) = (any_table(), kani::any());
         let (channels, count) = any_channels();
         let (signals, signal_count) = any_signals();
+        let (interrupts, interrupt_count) = any_interrupts();
         let tables = Tables {
             channels: &channels[..count],
             signals: &signals[..signal_count],
+            interrupts: &interrupts[..interrupt_count],
         };
         let (kind, tid, to, bits, wake_at): (u8, usize, usize, u32, u64) = kani::any();
+        let line = bits;
         let event = || match kind {
             0 => Event::Timer,
             1 => Event::Fault { tid },
@@ -572,6 +630,8 @@ mod proofs {
             3 => Event::Receive { tid },
             4 => Event::Reply { tid, to },
             5 => Event::Notify { tid, to, bits },
+            6 => Event::Enable { tid, line },
+            7 => Event::Interrupt { line },
             _ => Event::Sleep { tid, wake_at },
         };
         for len in 0..=table.len() {

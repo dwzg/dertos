@@ -1,0 +1,34 @@
+# The tasks of the `irq` scenario (tasks/src/bin/irq-*.rs). The driver has
+# the UART of the machine, and the interrupt of the UART notifies it. The
+# client sends it what to print. The other two try what only the driver
+# may.
+
+[[task]]
+name = "driver"
+priority = 0
+criticality = 0
+stack = 1024
+code = 4096
+devices = [{ device = "uart", bits = 0b1 }]
+
+[[task]]
+name = "client"
+priority = 1
+criticality = 0
+stack = 1024
+code = 4096
+sends = ["driver"]
+
+[[task]]
+name = "meddler"
+priority = 2
+criticality = 0
+stack = 1024
+code = 4096
+
+[[task]]
+name = "usurper"
+priority = 3
+criticality = 0
+stack = 1024
+code = 4096
