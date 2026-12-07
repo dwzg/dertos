@@ -45,6 +45,13 @@ task or by entering the safe state (ADR 0010). What each mechanism detects
 on a given chip, and how often it must run, is part of the product's
 analysis.
 
+What Phase 5 could do without a real board is done: time budgets, the
+checksum of the images, injected faults, values kept twice, the bound on
+the kernel's stack, checks at an interval. Where a row below still names
+Phase 5, it is for a mechanism that needs real hardware (a watchdog, a
+second clock, a supply monitor, memory tests) and is built with the first
+board.
+
 | ID | Hazard | Cause in the hardware | Detection and reaction | Requirements |
 |---|---|---|---|---|
 | HAZ-08 | Memory content changes spontaneously | Bit flip in RAM, from radiation, wear or a marginal supply | Kernel state: at every entry the kernel checks that its state is one that an entry can have left, and halts if it is not. The check is proven to raise no false alarm; it notices up to three changed bits in the state of a task, any change to the task that runs, and a sleeper whose time lies before the last entry. The rest (a changed wake-up time, a changed account of a time budget, a notification that appears or vanishes while its task does not wait for a message, saved registers) has no invalid form: everything that the kernel and the emulated boards keep between two entries is therefore kept twice, the second copy with every bit inverted, and the system halts if the two do not fit when a value is used (ADR 0024). Tested on the emulated machines by changing single bits in the kernel's memory while the processor waits (ADR 0023, `cargo xtask inject`), which fails if one of them changes what the system does without halting it: of 150 bits on three architectures, 104 halted the system and 46 changed nothing that a scenario shows (before the second copy: 15 halted, 126 changed nothing and 9 went unnoticed). Not covered: the same bit changed in both copies; a bit that changes while the kernel runs, or on its stack; registers of a task that is not resumed are compared only in a system that declares a time between two checks, and then that often (REQ-CHK-001, ADR 0026); a real board has to keep its own values in the same way. Task memory: tests at start-up and in the background, and memory-error traps treated as faults where the chip has them (Phase 5). Stacks: an overflow is caught by memory protection and by the kernel's check of the stack pointer | REQ-KRN-003, REQ-KRN-004, REQ-CHK-001, REQ-MPU-005, REQ-CTX-002 |
