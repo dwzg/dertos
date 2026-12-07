@@ -115,8 +115,11 @@ functions and no proof that two tables stay the same length.
 - The reference model states the same a second time. Kani compares it
   with the core for each of the three steps (7) and for all values, not
   for a kernel entry in one piece: there any event may turn out to be a
-  fault, which took the solver five times as long. That `step` puts the
-  three together as specified is proven in Lean, and the whole entry is
+  fault, which took the solver five times as long. Since step 5.2 the
+  second step is compared in its two halves for the same reason: what an
+  event does to the tasks, and what is decided for the tasks that this
+  leaves. That `step` and `decide` put their parts together as specified
+  is proven in Lean, and the whole entry is
   compared with the model on the enumerated cases, on every target, and
   on random sequences of events.
 - Not proven as one theorem: that a task runs for no more than its budget

@@ -718,6 +718,7 @@ theorem enable_spec (tasks : Slice Task) (interrupts : Slice Interrupt) (tid : U
       have howner : entry.owner ≠ tid := fun heq => hnot ⟨entry, hentry, heq⟩
       simp [howner, hr]
 
+-- PROVES: REQ-KRN-001
 /-- `apply` never fails and does to the table what the event is specified
 to do. -/
 @[step]

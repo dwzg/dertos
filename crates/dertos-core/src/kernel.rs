@@ -341,8 +341,12 @@ fn overrun(tasks: &[Task], ran: Option<usize>, event: Event) -> Event {
 }
 
 /// Applies an event to the task table. Returns what else it has the shell
-/// do.
-fn apply(
+/// do. The first half of [`decide`], and public so that it can be compared
+/// with the reference model on its own.
+///
+/// Proven in `proofs/DeRTOS/Proofs/Kernel.lean`.
+// IMPLEMENTS: REQ-KRN-001
+pub fn apply(
     tasks: &mut [Task],
     channels: &[Channel],
     signals: &[Signal],
