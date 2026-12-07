@@ -99,6 +99,7 @@ Install the tools listed in `docs/verification/tools.md`, then:
 ```sh
 cargo xtask ci        # every check: format, lint, build, test, Miri, Kani, proofs, QEMU, traceability
 cargo xtask deep      # seed faults and check that each is caught (slow)
+cargo xtask inject    # change bits in running systems and report what becomes of them
 cargo xtask           # list the individual checks and the boards
 cargo xtask qemu mps2-an505   # run the scenarios on one board
 cargo xtask extract   # regenerate the Lean code after changing dertos-core

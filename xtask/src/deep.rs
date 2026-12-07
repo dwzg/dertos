@@ -555,6 +555,7 @@ const NOT_MUTATED: &[&str] = &[
 ];
 
 pub fn check() -> Result {
+    crate::inject::check(None)?;
     seeded_proof_faults()?;
     seeded_shell_faults()?;
     seeded_rust_faults()

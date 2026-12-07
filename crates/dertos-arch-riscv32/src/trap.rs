@@ -257,14 +257,14 @@ dispatch:
     # Idle: machine mode, interrupts on, on the kernel stack.
 idle:
     addi sp, sp, 128
-    la t0, idle_loop
+    la t0, dertos_idle
     csrw mepc, t0
     li t0, 0x1880
     csrs mstatus, t0            # previous privilege: machine; interrupts on
     mret
-idle_loop:
+dertos_idle:
     wfi
-    j idle_loop
+    j dertos_idle
 
 kernel_failure:
     j kernel_failure

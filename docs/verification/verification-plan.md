@@ -20,8 +20,9 @@ Different checks for different parts: mathematics for the thinking part, trying 
 | Traceability | Requirements to code and evidence, hazards and threats to requirements | `cargo xtask trace` | same |
 | Project checks | Dependencies, API documentation, image size, repeatable builds, tool versions, test coverage, what the core uses of the standard library, that tasks contain no unsafe code | cargo-deny, rustdoc, cargo-llvm-cov and `xtask` itself | `cargo xtask deny`, `rustdoc`, `size`, `reproducible`, `tools`, `coverage`, `core-surface` |
 | Seeded faults | The checks themselves | Lean with a planted `sorry` and a planted axiom; the scenarios with planted faults in assembly, timer and memory protection code and in the start-up code of tasks; cargo-mutants on the Rust code | `cargo xtask deep` |
+| Injected faults | A running system on the emulated machines: single bits changed in the images before the start, and in the memory of the kernel while the processor waits (ADR 0023) | `xtask`, through the debug port of QEMU | `cargo xtask inject`, and with `cargo xtask deep` |
 
-`cargo xtask ci` runs all of them except the last, which takes several
+`cargo xtask ci` runs all of them except the last two, which take several
 minutes more. Hosted CI runs both on every change (`ci/Containerfile`
 describes the environment, with every tool at its pinned version). There
 Kani checks two harnesses side by side instead of four (`KANI_JOBS=2`): the

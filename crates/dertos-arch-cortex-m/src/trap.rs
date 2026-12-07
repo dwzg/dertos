@@ -195,12 +195,14 @@ dertos_reset:
     b 6b
 7:  bl dertos_init
     @ Enter the kernel for the first time by making the SysTick exception
-    @ pending. What follows is the idle loop.
+    @ pending. What follows is the idle loop. It has a name for the tool
+    @ that changes bits while the processor waits (`cargo xtask inject`).
     ldr r0, =0xE000ED04         @ interrupt control and state register
     mov r1, #0x04000000         @ PENDSTSET
     str r1, [r0]
-5:  wfi
-    b 5b
+dertos_idle:
+    wfi
+    b dertos_idle
 
     .section .text.dertos_trap_entry, "ax", %progbits
     .type dertos_svcall, %function

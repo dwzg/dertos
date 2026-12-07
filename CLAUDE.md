@@ -39,7 +39,8 @@ the overview and `docs/adr/` for the decisions behind it.
 ```sh
 cargo xtask ci        # everything; must pass before a change is done
 cargo xtask <check>   # one check; `cargo xtask` lists them
-cargo xtask deep      # seeded faults; slow; run when the shell or the checks change
+cargo xtask deep      # seeded and injected faults; slow; run when the shell or the checks change
+cargo xtask inject [board]   # single bits changed in running systems (ADR 0023); part of deep
 cargo xtask qemu <board>   # mps2-an505 (M33), mps2-an386 (M4), riscv32-virt
 cargo xtask extract   # regenerate proofs/DeRTOS/Extracted after changing dertos-core
 ```

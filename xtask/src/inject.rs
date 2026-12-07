@@ -1,0 +1,490 @@
+//! Faults injected into a system while the emulator runs it (ADR 0023).
+//!
+//! One bit is changed through the debug port of the emulator: in the image
+//! of the kernel or of a task before the machine starts, or in the memory
+//! of the kernel while the processor waits for the next trap. What the
+//! scenario prints after that says whether the kernel noticed.
+//!
+//! The memory of the kernel is changed only while no task runs. The
+//! emulator's clock counts instructions, and when the machine is stopped
+//! it moves that clock on to the next alarm: a stop while a task runs
+//! would change what the scenario does. While the processor waits, the
+//! clock goes to the next alarm in any case, and a stop changes nothing.
+
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use std::{fmt, thread};
+
+use crate::{
+    BOARDS, Board, EXPECTED_DIR, Result, build_board, capture, emulator, images, llvm_tool,
+    path_str, root, stamp,
+};
+
+/// The scenarios that faults are injected into: one with messages, and one
+/// with a time budget, a supervisor and a restart.
+const SCENARIOS: &[&str] = &["ipc", "budget"];
+
+/// How many bits are changed in each kind of memory, for each scenario on
+/// each board.
+const FLIPS: usize = 25;
+
+/// How long a scenario with a changed bit may run before it counts as hung.
+/// One that ends takes a fraction of a second.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// The lines with which a board halts because something is wrong.
+const HALTS: &[&str] = &[
+    "bad image",
+    "bad configuration",
+    "kernel state corrupt",
+    "kernel fault",
+];
+
+/// Changes bits in every scenario of `SCENARIOS` on every board, or on the
+/// board of the given name, and reports what became of each. Fails if a
+/// changed bit in the image of a task did not keep the system from starting.
+pub fn check(board: Option<&str>) -> Result {
+    let boards = BOARDS
+        .iter()
+        .filter(|b| board.is_none_or(|name| b.name == name));
+    let mut failures = Vec::new();
+    let mut any = false;
+    for board in boards {
+        any = true;
+        build_board(board)?;
+        for scenario in SCENARIOS {
+            failures.extend(campaign(board, scenario)?);
+        }
+    }
+    if !any {
+        return Err("no such board".into());
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "a changed bit in the image of a task went unnoticed:\n{}",
+            failures.join("\n")
+        )
+        .into())
+    }
+}
+
+/// What became of a changed bit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    /// The system printed what it prints without the change up to some
+    /// line, and then halted because something was wrong.
+    Halted,
+    /// The system printed what it prints without the change.
+    Harmless,
+    /// The system printed something else, and did not halt for it at once.
+    Unnoticed,
+    /// The system did not end.
+    Hung,
+}
+
+/// One changed bit: where, and in which of the waits of the processor,
+/// counted from 1. Wait 0 is before the machine starts.
+#[derive(Clone, Copy)]
+struct Flip {
+    wait: usize,
+    address: u32,
+    bit: u32,
+}
+
+impl fmt::Display for Flip {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let Self { wait, address, bit } = self;
+        write!(f, "wait {wait}, address {address:#x}, bit {bit}")
+    }
+}
+
+/// What a scenario did: what it printed, whether it reported success (or
+/// nothing, because it did not end), and how often the processor waited
+/// while the waits were counted.
+struct Run {
+    printed: String,
+    success: Option<bool>,
+    waits: usize,
+}
+
+/// A range of addresses to change bits in.
+#[derive(Clone, Copy)]
+struct Span {
+    base: u32,
+    bytes: u32,
+}
+
+/// Changes bits in the memory of the kernel, in its image and in the images
+/// of the tasks of `scenario` on `board`. Prints what became of them, and
+/// returns the changes in the image of a task that did not end in the halt
+/// for a bad image before anything else was printed.
+fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
+    let programs = images(board, scenario)?;
+    let programs = programs.iter().map(|image| stamp(board, image));
+    let programs = programs.collect::<Result<Vec<_>>>()?;
+    let (kernel, tasks) = programs.split_first().ok_or("a scenario has a kernel")?;
+    let expected = root().join(EXPECTED_DIR).join(scenario);
+    let expected = fs::read_to_string(expected.with_extension("txt"))?;
+
+    let symbols = capture(
+        &root(),
+        &llvm_tool("llvm-nm")?,
+        &["--demangle", "--print-size", path_str(kernel)?],
+    )?;
+    let idle = symbol(&symbols, "dertos_idle")?.base;
+    let memory = symbol(&symbols, &format!("{scenario}::SYSTEM"))?;
+    let system = System {
+        board,
+        programs: &programs,
+        idle,
+    };
+
+    // Without a change, the scenario prints what is expected, although the
+    // machine is stopped at every wait; this also counts the waits.
+    let clean = system.run(None, true)?;
+    if clean.printed != expected || clean.success != Some(true) {
+        return Err(format!("{} {scenario}: not as expected without a fault", board.name).into());
+    }
+
+    let name = format!("{} {scenario}", board.name);
+    let mut dice = Dice::new(&name);
+    let mut failures = Vec::new();
+    let mut report = |what: &str, spans: &[Span], waits: usize, strict: bool| -> Result {
+        let mut counts = [0_usize; 4];
+        let mut unnoticed = Vec::new();
+        for _ in 0..FLIPS {
+            let flip = dice.flip(spans, waits);
+            let run = system.run(Some(flip), false)?;
+            let verdict = verdict(&expected, &run);
+            if let Some(count) = counts.get_mut(verdict as usize) {
+                *count = count.saturating_add(1);
+            }
+            if matches!(verdict, Verdict::Unnoticed | Verdict::Hung) {
+                unnoticed.push(format!(
+                    "    {flip}: {}",
+                    difference(&expected, &run.printed)
+                ));
+            }
+            if strict && !(verdict == Verdict::Halted && run.printed == "bad image\n") {
+                failures.push(format!("{name}: {flip}"));
+            }
+        }
+        let [halted, harmless, wrong, hung] = counts;
+        println!(
+            "{name}: {what}, {FLIPS} bits: {halted} halted, {harmless} harmless, \
+             {wrong} unnoticed, {hung} hung"
+        );
+        if !unnoticed.is_empty() {
+            println!("{}", unnoticed.join("\n"));
+        }
+        Ok(())
+    };
+
+    report("memory of the kernel", &[memory], clean.waits, false)?;
+    report("image of the kernel", &flash(kernel)?, 0, false)?;
+    let mut of_tasks = Vec::new();
+    for task in tasks {
+        of_tasks.extend(flash(task)?);
+    }
+    report("images of the tasks", &of_tasks, 0, true)?;
+    Ok(failures)
+}
+
+/// What became of a changed bit in a scenario that prints `expected`
+/// without it.
+fn verdict(expected: &str, run: &Run) -> Verdict {
+    let halted_at_once = || {
+        let mut lines: Vec<_> = run.printed.lines().collect();
+        let last = lines.pop();
+        last.is_some_and(|last| HALTS.contains(&last))
+            && lines.iter().zip(expected.lines()).all(|(a, b)| *a == b)
+            && lines.len() <= expected.lines().count()
+    };
+    match run.success {
+        None => Verdict::Hung,
+        Some(true) if run.printed == expected => Verdict::Harmless,
+        Some(false) if halted_at_once() => Verdict::Halted,
+        Some(_) => Verdict::Unnoticed,
+    }
+}
+
+/// Where what was printed leaves what was expected: the number of the line,
+/// and the line that was printed there.
+fn difference(expected: &str, printed: &str) -> String {
+    let mut expected = expected.lines();
+    for (number, line) in printed.lines().enumerate() {
+        if expected.next() != Some(line) {
+            return format!("line {} is `{line}`", number.saturating_add(1));
+        }
+    }
+    format!("nothing after line {}", printed.lines().count())
+}
+
+/// Where the symbol `name` is, and how large it is, from what `llvm-nm`
+/// prints: address, size if the symbol has one, kind and name on each line.
+fn symbol(symbols: &str, name: &str) -> Result<Span> {
+    let found = symbols.lines().find_map(|line| {
+        let (line, _) = line.rsplit_once(' ').filter(|(_, found)| *found == name)?;
+        // What is left is the address, perhaps the size, and the kind.
+        let mut numbers = line.split(' ').filter(|part| part.len() > 1);
+        let mut number = || u32::from_str_radix(numbers.next()?, 16).ok();
+        Some(Span {
+            base: number()?,
+            bytes: number().unwrap_or(0),
+        })
+    });
+    found.ok_or_else(|| format!("no symbol `{name}`").into())
+}
+
+/// The flash that the stamped program `program` takes: its image, and the
+/// trailer of its code region.
+fn flash(program: &Path) -> Result<Vec<Span>> {
+    // Name, size and address of each section, in decimal.
+    let sections = capture(
+        &root(),
+        &llvm_tool("llvm-size")?,
+        &["-A", path_str(program)?],
+    )?;
+    let address = |section: &str| {
+        sections.lines().find_map(|line| {
+            let mut parts = line.split_whitespace();
+            let (name, _, address) = (parts.next()?, parts.next()?, parts.next()?);
+            (name == section).then(|| address.parse::<u32>().ok())?
+        })
+    };
+    // An image starts with the vector table on Cortex-M, and with code
+    // anywhere else.
+    let base = address(".vector_table").or_else(|| address(".text"));
+    let base = base.ok_or("a program has code")?;
+    let trailer = address(".trailer").ok_or("a program has a trailer")?;
+    // `stamp` has left the bytes of the image next to the program.
+    let mut bytes = program.as_os_str().to_owned();
+    bytes.push(".bytes");
+    let bytes = u32::try_from(fs::metadata(PathBuf::from(bytes))?.len())?;
+    Ok([
+        Span { base, bytes },
+        Span {
+            base: trailer,
+            bytes: 8,
+        },
+    ]
+    .into())
+}
+
+/// A scenario on a board, ready to be run: its programs, and where the
+/// processor waits while no task runs.
+struct System<'a> {
+    board: &'a Board,
+    programs: &'a [PathBuf],
+    idle: u32,
+}
+
+impl System<'_> {
+    /// Runs the scenario, with the bit of `flip` changed if there is one.
+    /// With `count`, the waits of the processor are counted all the way.
+    fn run(&self, flip: Option<Flip>, count: bool) -> Result<Run> {
+        let dir = root().join("target/inject");
+        fs::create_dir_all(&dir)?;
+        let (socket, output) = (dir.join("port"), dir.join("printed.txt"));
+        if socket.exists() {
+            fs::remove_file(&socket)?;
+        }
+        let file = File::create(&output)?;
+        // The emulator waits for the debugger before the first instruction.
+        let port = format!(
+            "socket,path={},server=on,wait=off,id=port",
+            path_str(&socket)?
+        );
+        let mut emulator = emulator(self.board, self.programs)?
+            .args(["-S", "-chardev", &port, "-gdb", "chardev:port"])
+            .stdout(file.try_clone()?)
+            .stderr(file)
+            .spawn()
+            .map_err(|error| format!("cannot run {}: {error}", self.board.emulator))?;
+
+        let driven = self.drive(&socket, flip, count);
+        let success = match &driven {
+            Ok((true, _)) => Some(emulator.wait()?.success()),
+            Ok((false, _)) | Err(_) => {
+                emulator.kill()?;
+                emulator.wait()?;
+                None
+            }
+        };
+        let (_, waits) = driven?;
+        // The emulator complains that nothing waits while its clock does
+        // not; that is not what the scenario prints.
+        let printed = fs::read_to_string(&output)?;
+        let printed = printed
+            .lines()
+            .filter(|line| !line.starts_with("qemu-system"));
+        let printed = printed.map(|line| format!("{line}\n")).collect();
+        Ok(Run {
+            printed,
+            success,
+            waits,
+        })
+    }
+
+    /// Does through the debug port what `run` is asked. Returns whether the
+    /// scenario ended, and how many waits were seen.
+    fn drive(&self, socket: &Path, flip: Option<Flip>, count: bool) -> Result<(bool, usize)> {
+        let mut port = Port::open(socket)?;
+        let stops_at = flip.map_or(0, |flip| flip.wait);
+        let mut waits = 0;
+        if count || stops_at > 0 {
+            // The machine stops whenever the processor is about to wait.
+            port.ask(&format!("Z1,{:x},2", self.idle))?;
+            while count || waits < stops_at {
+                match port.resume()? {
+                    Stop::Breakpoint => waits = waits.saturating_add(1),
+                    Stop::Ended => return Ok((true, waits)),
+                    Stop::Never => return Ok((false, waits)),
+                }
+            }
+            port.ask(&format!("z1,{:x},2", self.idle))?;
+        }
+        if let Some(Flip { address, bit, .. }) = flip {
+            let held = port.ask(&format!("m{address:x},1"))?;
+            let held = u8::from_str_radix(&held, 16)
+                .map_err(|_| format!("cannot read the byte at {address:#x}: {held}"))?;
+            let changed = held ^ 1_u8.checked_shl(bit).ok_or("a byte has eight bits")?;
+            let answer = port.ask(&format!("M{address:x},1:{changed:02x}"))?;
+            if answer != "OK" {
+                return Err(format!("cannot write the byte at {address:#x}: {answer}").into());
+            }
+        }
+        Ok((port.resume()? == Stop::Ended, waits))
+    }
+}
+
+/// Why the emulator has stopped running the scenario, or that it has not.
+#[derive(PartialEq, Eq)]
+enum Stop {
+    Breakpoint,
+    Ended,
+    Never,
+}
+
+/// The debug port of an emulator. It speaks the remote protocol of GDB: a
+/// request is `$`, text, `#` and two digits of a sum, and so is its answer.
+struct Port {
+    stream: UnixStream,
+    received: Vec<u8>,
+}
+
+impl Port {
+    /// Connects to the port that an emulator is about to open at `socket`.
+    fn open(socket: &Path) -> Result<Self> {
+        let start = Instant::now();
+        loop {
+            match UnixStream::connect(socket) {
+                Ok(stream) => {
+                    stream.set_read_timeout(Some(PATIENCE))?;
+                    return Ok(Self {
+                        stream,
+                        received: Vec::new(),
+                    });
+                }
+                Err(error) if start.elapsed() > PATIENCE => {
+                    return Err(format!("no debug port: {error}").into());
+                }
+                Err(_) => thread::sleep(Duration::from_millis(5)),
+            }
+        }
+    }
+
+    /// Sends a request and returns its answer, or `None` if none comes in
+    /// time or the emulator has gone.
+    fn exchange(&mut self, request: &str) -> Result<Option<String>> {
+        let sum = request.bytes().fold(0_u8, u8::wrapping_add);
+        write!(self.stream, "${request}#{sum:02x}")?;
+        loop {
+            let start = self.received.iter().position(|byte| *byte == b'$');
+            let end = self.received.iter().position(|byte| *byte == b'#');
+            if let (Some(start), Some(end)) = (start, end)
+                && let Some(text) = self.received.get(start.saturating_add(1)..end)
+                && self.received.len() >= end.saturating_add(3)
+            {
+                let answer = String::from_utf8_lossy(text).into_owned();
+                self.received.clear();
+                // An emulator that has just said that the scenario ended may
+                // be gone before it is told that it was heard.
+                let _ = self.stream.write_all(b"+");
+                return Ok(Some(answer));
+            }
+            let mut chunk = [0; 256];
+            match self.stream.read(&mut chunk) {
+                Ok(0) | Err(_) => return Ok(None),
+                Ok(length) => self.received.extend(chunk.iter().take(length)),
+            }
+        }
+    }
+
+    /// Sends a request that the emulator answers at once.
+    fn ask(&mut self, request: &str) -> Result<String> {
+        let answer = self.exchange(request)?;
+        answer.ok_or_else(|| format!("the debug port does not answer `{request}`").into())
+    }
+
+    /// Lets the machine run until it stops.
+    fn resume(&mut self) -> Result<Stop> {
+        Ok(match self.exchange("c")? {
+            // The scenario has ended the emulation.
+            Some(answer) if answer.starts_with('W') || answer.starts_with('X') => Stop::Ended,
+            Some(_) => Stop::Breakpoint,
+            None => Stop::Never,
+        })
+    }
+}
+
+/// Numbers that look random and are the same in every run, so that a run
+/// can be repeated: xorshift, begun from the name of what is tested.
+struct Dice(u64);
+
+impl Dice {
+    fn new(name: &str) -> Self {
+        let seed = name.bytes().fold(0x9E37_79B9_7F4A_7C15_u64, |seed, byte| {
+            (seed ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3)
+        });
+        Self(seed | 1)
+    }
+
+    /// A number below `limit`, or 0 if there is none.
+    fn below(&mut self, limit: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0.checked_rem(limit).unwrap_or(0)
+    }
+
+    /// A bit somewhere in `spans`, to be changed in one of the waits 1 to
+    /// `waits`, or before the start if there are none.
+    fn flip(&mut self, spans: &[Span], waits: usize) -> Flip {
+        let total: u64 = spans.iter().map(|span| u64::from(span.bytes)).sum();
+        let mut offset = self.below(total);
+        let mut address = 0;
+        for span in spans {
+            if offset < u64::from(span.bytes) {
+                address = span.base.wrapping_add(u32::try_from(offset).unwrap_or(0));
+                break;
+            }
+            offset = offset.saturating_sub(u64::from(span.bytes));
+        }
+        let wait = usize::try_from(self.below(waits as u64)).unwrap_or(0);
+        Flip {
+            wait: if waits == 0 {
+                0
+            } else {
+                wait.saturating_add(1)
+            },
+            address,
+            bit: u32::try_from(self.below(8)).unwrap_or(0),
+        }
+    }
+}

@@ -11,6 +11,7 @@
 mod assurance;
 mod deep;
 mod documents;
+mod inject;
 mod tasks;
 mod trace;
 
@@ -184,6 +185,7 @@ fn main() {
         ("deep", _) => deep::check(),
         ("extract", _) => extract(&root().join(EXTRACTED_DIR)),
         ("qemu", Some(board)) if board != "--all" => qemu(&board),
+        ("inject", board) => inject::check(board.as_deref()),
         ("trace", Some(accept)) if accept == "accept" => trace::accept(),
         (name, _) => match CHECKS.iter().find(|(check, ..)| *check == name) {
             Some((_, _, run)) => run(),
@@ -209,6 +211,10 @@ fn usage() {
     println!(
         "  {:<14} seed faults and check that each is caught (slow)",
         "deep"
+    );
+    println!(
+        "  {:<14} change bits in running systems and report what becomes of them",
+        "inject [board]"
     );
     println!(
         "  {:<14} record the traceability state as reviewed",
@@ -392,26 +398,17 @@ fn run_board(board: &Board) -> Result {
         .try_for_each(|scenario| run_scenario(board, scenario))
 }
 
-/// Runs `scenario` on `board` and compares what it prints with what is
-/// expected. A scenario ends the emulation itself and reports success or
-/// failure through the emulator's exit status; the scenario with the
-/// spoiled image must report failure.
-fn run_scenario(board: &Board, scenario: &str) -> Result {
-    let name = format!("{} {scenario}", board.name);
-    let images = images(board, scenario)?;
-    let images = images.iter().map(|image| stamp(board, image));
-    let images = images.collect::<Result<Vec<_>>>()?;
-    let (kernel, tasks) = images.split_first().ok_or("a scenario has a kernel")?;
+/// The emulator of `board`, told to run the kernel image that is the first
+/// of `programs` with the tasks that are the others. Where what it prints
+/// goes is for the caller to say.
+fn emulator(board: &Board, programs: &[PathBuf]) -> Result<Command> {
+    let (kernel, tasks) = programs.split_first().ok_or("a scenario has a kernel")?;
     // The emulator puts each task where it is linked, next to the kernel.
     let mut loaded = Vec::new();
     for task in tasks {
         loaded.push("-device".to_owned());
         loaded.push(format!("loader,file={}", path_str(task)?));
     }
-    let output = root().join(format!("target/qemu/{}-{scenario}.txt", board.name));
-    fs::create_dir_all(output.parent().expect("output path has a parent"))?;
-    let file = File::create(&output)?;
-
     // Counting instructions instead of real time makes the run repeatable.
     let emulation = [
         "-icount",
@@ -429,14 +426,31 @@ fn run_scenario(board: &Board, scenario: &str) -> Result {
         "-semihosting-config",
         "enable=on,target=native",
     ];
-    let mut emulator = Command::new(board.emulator)
+    let mut emulator = Command::new(board.emulator);
+    emulator
         .args(board.machine)
         .args(emulation)
         .args(printing)
         .arg("-kernel")
         .arg(kernel)
         .args(loaded)
-        .stdin(Stdio::null())
+        .stdin(Stdio::null());
+    Ok(emulator)
+}
+
+/// Runs `scenario` on `board` and compares what it prints with what is
+/// expected. A scenario ends the emulation itself and reports success or
+/// failure through the emulator's exit status; the scenario with the
+/// spoiled image must report failure.
+fn run_scenario(board: &Board, scenario: &str) -> Result {
+    let name = format!("{} {scenario}", board.name);
+    let images = images(board, scenario)?;
+    let images = images.iter().map(|image| stamp(board, image));
+    let images = images.collect::<Result<Vec<_>>>()?;
+    let output = root().join(format!("target/qemu/{}-{scenario}.txt", board.name));
+    fs::create_dir_all(output.parent().expect("output path has a parent"))?;
+    let file = File::create(&output)?;
+    let mut emulator = emulator(board, &images)?
         .stdout(file.try_clone()?)
         .stderr(file)
         .spawn()
