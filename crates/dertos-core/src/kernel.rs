@@ -4,7 +4,7 @@
 //! is one call to [`step`]. The shell then does what the returned
 //! [`Decision`] says and nothing else.
 
-use crate::config::{Channel, Interrupt, Signal};
+use crate::config::{Channel, Interrupt, OnFault, Signal};
 use crate::sched::{most_urgent, pick_next};
 use crate::task::{Task, TaskState};
 use crate::timer::{next_deadline, wake_expired};
@@ -21,6 +21,8 @@ pub const SYS_REPLY: u32 = 3;
 pub const SYS_NOTIFY: u32 = 4;
 /// System call number: let an interrupt of the calling task through again.
 pub const SYS_ENABLE: u32 = 5;
+/// System call number: restart a task that has faulted.
+pub const SYS_RESTART: u32 = 6;
 
 /// Something the kernel must react to.
 ///
@@ -70,6 +72,13 @@ pub enum Event {
         /// The interrupt line.
         line: u32,
     },
+    /// A task restarts task `task`, whose supervisor it is.
+    Restart {
+        /// The task that asks.
+        tid: usize,
+        /// The task to restart.
+        task: usize,
+    },
     /// A task faulted or made an invalid request.
     Fault {
         /// The task at fault.
@@ -97,8 +106,8 @@ pub struct Decision {
 }
 
 /// What the shell does at the end of a kernel entry, besides running a
-/// task and setting the timer: it hands something to a task, or lets an
-/// interrupt through again.
+/// task and setting the timer: it hands something to a task, lets an
+/// interrupt through again, starts a task anew, or stops the system.
 #[cfg_attr(test, derive(Debug, PartialEq))]
 pub enum Effect {
     /// Nothing.
@@ -122,11 +131,20 @@ pub enum Effect {
         /// The interrupt line.
         line: u32,
     },
+    /// Task `task` starts anew: with the registers that it had when the
+    /// system started.
+    Restart {
+        /// The task that starts anew.
+        task: usize,
+    },
+    /// The system goes to its safe state: a task has faulted whose fault
+    /// means that.
+    Halt,
 }
 
 /// Turns a system call made by task `tid` into an event. `partner` is the
-/// task that the call names and `time` the time. `word` is the
-/// notifications that it names, or the interrupt line.
+/// task that the call names, to notify or to restart, and `time` the time.
+/// `word` is the notifications that it names, or the interrupt line.
 ///
 /// An unknown system call number is a fault of the calling task.
 ///
@@ -150,6 +168,8 @@ pub fn syscall(tid: usize, number: u32, partner: usize, word: u32, time: u64) ->
         }
     } else if number == SYS_ENABLE {
         Event::Enable { tid, line: word }
+    } else if number == SYS_RESTART {
+        Event::Restart { tid, task: partner }
     } else {
         Event::Fault { tid }
     }
@@ -165,7 +185,8 @@ pub fn syscall(tid: usize, number: u32, partner: usize, word: u32, time: u64) ->
 ///
 /// Only a runnable task can cause an event, so an event in the name of a
 /// task that waits, has faulted or is outside the table is ignored. This is
-/// what keeps a faulted task from ever running again.
+/// what keeps a faulted task from running again, until its supervisor
+/// restarts it.
 ///
 /// Proven in `proofs/DeRTOS/Proofs/Kernel.lean`.
 // IMPLEMENTS: REQ-KRN-002
@@ -177,6 +198,8 @@ pub fn syscall(tid: usize, number: u32, partner: usize, word: u32, time: u64) ->
 // IMPLEMENTS: REQ-NTF-002
 // IMPLEMENTS: REQ-IRQ-001
 // IMPLEMENTS: REQ-IRQ-002
+// IMPLEMENTS: REQ-SUP-001
+// IMPLEMENTS: REQ-SUP-002
 // IMPLEMENTS: REQ-KRN-001
 pub fn step(
     tasks: &mut [Task],
@@ -246,11 +269,19 @@ fn apply(
                 Effect::Nothing
             }
         }
+        Event::Restart { tid, task: target } => {
+            if runnable(tasks, tid) {
+                restart(tasks, tid, target)
+            } else {
+                Effect::Nothing
+            }
+        }
         Event::Fault { tid } => {
             if runnable(tasks, tid) {
-                fault(tasks, tid);
+                fault(tasks, tid)
+            } else {
+                Effect::Nothing
             }
-            Effect::Nothing
         }
         Event::Interrupt { line } => interrupt(tasks, interrupts, line),
         Event::Timer => Effect::Nothing,
@@ -323,10 +354,30 @@ fn partner(state: TaskState) -> Option<usize> {
 }
 
 /// Stops the runnable task `tid`. Every task that waits for it continues;
-/// the message of such a task has failed.
-fn fault(tasks: &mut [Task], tid: usize) {
+/// the message of such a task has failed. Then what its fault means is
+/// done.
+fn fault(tasks: &mut [Task], tid: usize) -> Effect {
     tasks[tid].state = TaskState::Faulted;
     release(tasks, tid);
+    report(tasks, tid)
+}
+
+/// What the fault of task `tid` means: nothing more, the safe state of the
+/// system, or notifications for its supervisor. A supervisor that does not
+/// exist, or no notification, is nothing more.
+fn report(tasks: &mut [Task], tid: usize) -> Effect {
+    let policy = tasks[tid].on_fault;
+    match policy {
+        OnFault::Stop => Effect::Nothing,
+        OnFault::Halt => Effect::Halt,
+        OnFault::Report { to, bits } => {
+            if to < tasks.len() && bits != 0 {
+                set(tasks, to, bits)
+            } else {
+                Effect::Nothing
+            }
+        }
+    }
 }
 
 /// Makes every task runnable that waits for task `tid`.
@@ -365,8 +416,7 @@ fn send(tasks: &mut [Task], channels: &[Channel], tid: usize, to: usize) -> Effe
             }
         }
     } else {
-        fault(tasks, tid);
-        Effect::Nothing
+        fault(tasks, tid)
     }
 }
 
@@ -400,8 +450,7 @@ fn reply(tasks: &mut [Task], tid: usize, to: usize) -> Effect {
         tasks[to].state = TaskState::Runnable;
         Effect::Message { from: tid, to }
     } else {
-        fault(tasks, tid);
-        Effect::Nothing
+        fault(tasks, tid)
     }
 }
 
@@ -416,8 +465,7 @@ fn notify(tasks: &mut [Task], signals: &[Signal], tid: usize, to: usize, bits: u
     if to < tasks.len() && bits != 0 && allowed(signals, tid, to, bits) {
         set(tasks, to, bits)
     } else {
-        fault(tasks, tid);
-        Effect::Nothing
+        fault(tasks, tid)
     }
 }
 
@@ -460,8 +508,40 @@ fn enable(tasks: &mut [Task], interrupts: &[Interrupt], tid: usize, line: u32) -
     if owns(interrupts, tid, line) {
         Effect::Enable { line }
     } else {
-        fault(tasks, tid);
-        Effect::Nothing
+        fault(tasks, tid)
+    }
+}
+
+/// The runnable task `tid` restarts task `target`, which has faulted: it
+/// is runnable again, with no notification kept for it. A task that has
+/// not faulted is left alone. A task that restarts a task whose supervisor
+/// it is not is stopped.
+fn restart(tasks: &mut [Task], tid: usize, target: usize) -> Effect {
+    if supervises(tasks, tid, target) {
+        let state = tasks[target].state;
+        match state {
+            TaskState::Faulted => {
+                tasks[target].state = TaskState::Runnable;
+                tasks[target].pending = 0;
+                Effect::Restart { task: target }
+            }
+            _ => Effect::Nothing,
+        }
+    } else {
+        fault(tasks, tid)
+    }
+}
+
+/// Whether task `target` exists and task `tid` is its supervisor.
+fn supervises(tasks: &[Task], tid: usize, target: usize) -> bool {
+    if target < tasks.len() {
+        let policy = tasks[target].on_fault;
+        match policy {
+            OnFault::Report { to, .. } => to == tid,
+            _ => false,
+        }
+    } else {
+        false
     }
 }
 
@@ -574,6 +654,7 @@ pub fn consistent(tasks: &[Task], channels: &[Channel], current: Option<usize>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::task::store;
 
     /// Task 1 may send to task 0, and so may task 2.
     const CHANNELS: [Channel; 2] = [Channel { from: 1, to: 0 }, Channel { from: 2, to: 0 }];
@@ -646,6 +727,7 @@ mod tests {
     const fn task(priority: u8, state: TaskState) -> Task {
         Task {
             priority,
+            on_fault: OnFault::Stop,
             state,
             pending: 0,
         }
@@ -661,18 +743,7 @@ mod tests {
     }
 
     fn table() -> [Task; 2] {
-        [
-            Task {
-                priority: 0,
-                state: TaskState::Runnable,
-                pending: 0,
-            },
-            Task {
-                priority: 1,
-                state: TaskState::Runnable,
-                pending: 0,
-            },
-        ]
+        [task(0, TaskState::Runnable), task(1, TaskState::Runnable)]
     }
 
     // TESTS: REQ-SYS-001
@@ -692,7 +763,7 @@ mod tests {
     #[test]
     fn unknown_call_is_a_fault() {
         assert!(matches!(syscall(1, 99, 0, 0, 0), Event::Fault { tid: 1 }));
-        assert!(matches!(syscall(1, 6, 0, 0, 0), Event::Fault { tid: 1 }));
+        assert!(matches!(syscall(1, 7, 0, 0, 0), Event::Fault { tid: 1 }));
     }
 
     // TESTS: REQ-SYS-001
@@ -1152,9 +1223,8 @@ mod tests {
     fn a_task_that_waits_although_it_has_a_notification_is_not_consistent() {
         let with = |state, pending| {
             let other = Task {
-                priority: 1,
-                state,
                 pending,
+                ..task(1, state)
             };
             consistent(&[task(0, TaskState::Runnable), other], Some(0), 0)
         };
@@ -1250,6 +1320,209 @@ mod tests {
             let refused = step(&mut tasks, Event::Enable { tid, line }, 0);
             assert_eq!(refused.effect, Effect::Nothing);
             assert!(matches!(tasks[tid].state, TaskState::Faulted));
+        }
+    }
+
+    // TESTS: REQ-SYS-001
+    #[test]
+    fn the_call_to_restart_names_the_task() {
+        let restart = syscall(1, SYS_RESTART, 2, 3, 500);
+        assert!(matches!(restart, Event::Restart { tid: 1, task: 2 }));
+    }
+
+    /// Three tasks, of which task 0 is the supervisor of task 1. The fault
+    /// of task 0 means the safe state, and that of task 2 nothing.
+    fn supervised() -> [Task; 3] {
+        let report = OnFault::Report { to: 0, bits: 0b100 };
+        [
+            Task {
+                on_fault: OnFault::Halt,
+                ..task(0, TaskState::Runnable)
+            },
+            Task {
+                on_fault: report,
+                ..task(1, TaskState::Runnable)
+            },
+            task(2, TaskState::Runnable),
+        ]
+    }
+
+    // TESTS: REQ-SUP-001
+    #[test]
+    fn a_fault_notifies_the_supervisor_of_the_task() {
+        // At once, if the supervisor waits for a message.
+        let mut tasks = supervised();
+        step(&mut tasks, Event::Receive { tid: 0 }, 0);
+        let faulted = step(&mut tasks, Event::Fault { tid: 1 }, 0);
+        let notification = Effect::Notification { to: 0, bits: 0b100 };
+        assert_eq!((faulted.run, faulted.effect), (Some(0), notification));
+        assert!(matches!(tasks[0].state, TaskState::Runnable));
+        assert!(matches!(tasks[1].state, TaskState::Faulted));
+
+        // Otherwise it is kept: whatever stops the task.
+        let stops = [
+            Event::Fault { tid: 1 },
+            Event::Send { tid: 1, to: 2 },
+            Event::Reply { tid: 1, to: 0 },
+            Event::Notify {
+                tid: 1,
+                to: 0,
+                bits: 0b10,
+            },
+            Event::Enable { tid: 1, line: 9 },
+            Event::Restart { tid: 1, task: 2 },
+        ];
+        for event in stops {
+            let mut tasks = supervised();
+            let faulted = step(&mut tasks, event, 0);
+            assert_eq!((faulted.run, faulted.effect), (Some(0), Effect::Nothing));
+            assert!(matches!(tasks[1].state, TaskState::Faulted));
+            assert_eq!(tasks[0].pending, 0b100);
+            assert_eq!(tasks[2].pending, 0);
+        }
+
+        // A supervisor that waited for the task continues, and finds the
+        // notification when it asks for a message.
+        let mut tasks = supervised();
+        tasks[0].state = TaskState::Sending(1);
+        let faulted = step(&mut tasks, Event::Fault { tid: 1 }, 0);
+        assert_eq!((faulted.run, faulted.effect), (Some(0), Effect::Nothing));
+        assert!(matches!(tasks[0].state, TaskState::Runnable));
+        assert_eq!(tasks[0].pending, 0b100);
+    }
+
+    // TESTS: REQ-SUP-001
+    #[test]
+    fn a_fault_that_has_nobody_to_tell_tells_nobody() {
+        // No supervisor, a supervisor that has faulted, one that does not
+        // exist, and no notification.
+        let policies = [
+            OnFault::Stop,
+            OnFault::Report { to: 2, bits: 1 },
+            OnFault::Report { to: 3, bits: 1 },
+            OnFault::Report { to: 0, bits: 0 },
+        ];
+        for on_fault in policies {
+            let mut tasks = supervised();
+            tasks[1].on_fault = on_fault;
+            step(&mut tasks, Event::Fault { tid: 2 }, 0);
+            let faulted = step(&mut tasks, Event::Fault { tid: 1 }, 0);
+            assert_eq!((faulted.run, faulted.effect), (Some(0), Effect::Nothing));
+            assert!(tasks.iter().all(|task| task.pending == 0));
+            assert!(matches!(tasks[0].state, TaskState::Runnable));
+        }
+    }
+
+    // TESTS: REQ-SUP-001
+    #[test]
+    fn a_fault_that_means_the_safe_state_halts_the_system() {
+        // Whatever stops the task.
+        for event in [
+            Event::Fault { tid: 0 },
+            Event::Send { tid: 0, to: 1 },
+            Event::Restart { tid: 0, task: 2 },
+        ] {
+            let mut tasks = supervised();
+            let halted = step(&mut tasks, event, 0);
+            assert_eq!(halted.effect, Effect::Halt);
+            assert!(matches!(tasks[0].state, TaskState::Faulted));
+        }
+        // A fault in the name of a task that does not run is none.
+        let mut tasks = supervised();
+        step(&mut tasks, Event::Receive { tid: 0 }, 0);
+        let ignored = step(&mut tasks, Event::Fault { tid: 0 }, 0);
+        assert_eq!(ignored.effect, Effect::Nothing);
+    }
+
+    // TESTS: REQ-SUP-002
+    // TESTS: REQ-FLT-001
+    #[test]
+    fn a_supervisor_restarts_a_task_that_has_faulted() {
+        let mut tasks = supervised();
+        step(&mut tasks, Event::Sleep { tid: 0, wake_at: 5 }, 0);
+        // What is kept for a task when it faults does not outlive it.
+        tasks[1].pending = 0b1;
+        step(&mut tasks, Event::Fault { tid: 1 }, 0);
+        // Nothing but the restart lets it run again.
+        let later = step(&mut tasks, Event::Timer, 5);
+        assert_eq!(later.run, Some(0));
+        assert!(matches!(tasks[1].state, TaskState::Faulted));
+
+        let restarted = step(&mut tasks, Event::Restart { tid: 0, task: 1 }, 6);
+        assert_eq!(
+            (restarted.run, restarted.effect),
+            (Some(0), Effect::Restart { task: 1 })
+        );
+        assert!(matches!(tasks[1].state, TaskState::Runnable));
+        assert_eq!(tasks[1].pending, 0);
+        // The notification of the fault is still the supervisor's.
+        assert_eq!(tasks[0].pending, 0b100);
+
+        // A task that has not faulted is left alone, whatever it does.
+        for state in [
+            TaskState::Runnable,
+            TaskState::Sleeping(9),
+            TaskState::Receiving,
+            TaskState::Sending(0),
+            TaskState::Awaiting(0),
+        ] {
+            let mut tasks = supervised();
+            tasks[1].state = state;
+            let ignored = step(&mut tasks, Event::Restart { tid: 0, task: 1 }, 0);
+            assert_eq!(ignored.effect, Effect::Nothing);
+            assert!(matches!(tasks[0].state, TaskState::Runnable));
+            let (kept, was) = (store(tasks[1].state), store(state));
+            assert_eq!(
+                (kept.kind, kept.time, kept.partner),
+                (was.kind, was.time, was.partner)
+            );
+        }
+    }
+
+    // TESTS: REQ-SUP-002
+    #[test]
+    fn a_task_that_restarts_a_task_of_another_is_stopped() {
+        // A task that is not the supervisor, a task without a supervisor,
+        // the supervisor itself, and a task that does not exist.
+        for (tid, task) in [(2, 1), (0, 2), (1, 0), (0, 3), (0, usize::MAX)] {
+            let mut tasks = supervised();
+            step(&mut tasks, Event::Fault { tid: 2 }, 0);
+            tasks[2].state = if tid == 2 {
+                TaskState::Runnable
+            } else {
+                TaskState::Faulted
+            };
+            tasks[1].state = if tid == 1 {
+                TaskState::Runnable
+            } else {
+                TaskState::Faulted
+            };
+            let refused = step(&mut tasks, Event::Restart { tid, task }, 0);
+            assert!(!matches!(refused.effect, Effect::Restart { .. }));
+            assert!(matches!(tasks[tid].state, TaskState::Faulted));
+            // Nothing that had faulted runs again.
+            assert!(tid == 1 || matches!(tasks[1].state, TaskState::Faulted));
+            assert!(tid == 2 || matches!(tasks[2].state, TaskState::Faulted));
+        }
+    }
+
+    // TESTS: REQ-KRN-003
+    #[test]
+    fn faults_and_restarts_leave_a_consistent_state() {
+        let mut tasks = supervised();
+        let events = [
+            Event::Receive { tid: 0 },
+            Event::Fault { tid: 1 },
+            Event::Restart { tid: 0, task: 1 },
+            Event::Receive { tid: 0 },
+            Event::Restart { tid: 2, task: 1 },
+            Event::Send { tid: 1, to: 2 },
+            Event::Restart { tid: 0, task: 1 },
+            Event::Fault { tid: 0 },
+        ];
+        for (now, event) in (0..).zip(events) {
+            let decision = step(&mut tasks, event, now);
+            assert!(consistent(&tasks, decision.run, now));
         }
     }
 

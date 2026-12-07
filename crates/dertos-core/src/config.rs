@@ -5,8 +5,8 @@
 //! tasks, its memory regions, and its channels, which say who may send
 //! messages to whom. [`validate`] accepts a configuration only if no task
 //! can disturb the kernel or a more critical task through memory, through
-//! its priority or by making it wait (ADR 0009). It runs when a system is
-//! built and again when it boots.
+//! its priority, by making it wait or by its fault (ADR 0009). It runs when
+//! a system is built and again when it boots.
 //!
 //! Proven in `proofs/DeRTOS/Proofs/Config.lean`.
 
@@ -50,6 +50,23 @@ pub struct Region {
     pub shared: bool,
 }
 
+/// What the fault of a task means for the rest of the system.
+#[derive(Clone, Copy)]
+pub enum OnFault {
+    /// Nothing: the task is stopped, and stays so.
+    Stop,
+    /// The system goes to its safe state.
+    Halt,
+    /// Task `to`, the supervisor of the task, is notified with `bits`, and
+    /// may restart the task.
+    Report {
+        /// The supervisor.
+        to: usize,
+        /// The notifications that it gets: one bit each.
+        bits: u32,
+    },
+}
+
 /// One entry of the static task table.
 #[derive(Clone, Copy)]
 pub struct TaskConfig {
@@ -59,6 +76,8 @@ pub struct TaskConfig {
     pub criticality: u8,
     /// The index of the region that holds the task's stack.
     pub stack: usize,
+    /// What a fault of the task means.
+    pub on_fault: OnFault,
 }
 
 /// One entry of the static channel table: a task that may send messages,
@@ -245,17 +264,55 @@ fn yields_to_all(tasks: &[TaskConfig], a: TaskConfig) -> bool {
     ok
 }
 
-/// Whether every task has a valid stack and yields to every more critical
-/// task.
+/// Whether no task is more critical than `level`.
+fn most_critical(tasks: &[TaskConfig], level: u8) -> bool {
+    let mut ok = true;
+    let mut i: usize = 0;
+    while i < tasks.len() {
+        let other = tasks[i];
+        if level < other.criticality {
+            ok = false;
+        }
+        i += 1;
+    }
+    ok
+}
+
+/// Whether a fault of the task `entry` stops or restarts no task that is
+/// more critical than it: if its fault means the safe state of the system,
+/// no task is more critical, and if it has a supervisor, that task exists
+/// and is at least as critical.
+fn fault_valid(tasks: &[TaskConfig], entry: TaskConfig) -> bool {
+    let policy = entry.on_fault;
+    match policy {
+        OnFault::Stop => true,
+        OnFault::Halt => most_critical(tasks, entry.criticality),
+        OnFault::Report { to, .. } => {
+            if to < tasks.len() {
+                let supervisor = tasks[to];
+                entry.criticality <= supervisor.criticality
+            } else {
+                false
+            }
+        }
+    }
+}
+
+/// Whether every task has a valid stack, yields to every more critical
+/// task, and stops or restarts none by its fault.
 // IMPLEMENTS: REQ-CFG-002
 // IMPLEMENTS: REQ-CFG-003
+// IMPLEMENTS: REQ-CFG-009
 // IMPLEMENTS: REQ-KRN-001
 pub fn tasks_valid(tasks: &[TaskConfig], regions: &[Region]) -> bool {
     let mut ok = true;
     let mut i: usize = 0;
     while i < tasks.len() {
         let entry = tasks[i];
-        if !(stack_valid(regions, i, entry) && yields_to_all(tasks, entry)) {
+        if !(stack_valid(regions, i, entry)
+            && yields_to_all(tasks, entry)
+            && fault_valid(tasks, entry))
+        {
             ok = false;
         }
         i += 1;
@@ -345,6 +402,7 @@ mod tests {
             priority,
             criticality,
             stack,
+            on_fault: OnFault::Stop,
         }
     }
 
@@ -516,6 +574,55 @@ mod tests {
         };
         assert!(!stack_of(TASKS, executable));
         assert!(!stack_of(TASKS, shared(STACK_1)));
+    }
+
+    // TESTS: REQ-CFG-009
+    #[test]
+    fn a_fault_stops_or_restarts_no_more_critical_task() {
+        let with = |first: OnFault, second: OnFault| {
+            let tasks = [
+                TaskConfig {
+                    on_fault: first,
+                    ..task(0, 2, 1)
+                },
+                TaskConfig {
+                    on_fault: second,
+                    ..task(1, 1, 2)
+                },
+            ];
+            validate(&tasks, &REGIONS)
+        };
+        let report = |to| OnFault::Report { to, bits: 1 };
+        // The fault of the most critical task may mean the safe state; that
+        // of a less critical task may not.
+        assert!(with(OnFault::Halt, OnFault::Stop));
+        assert!(!with(OnFault::Stop, OnFault::Halt));
+        assert!(!with(OnFault::Halt, OnFault::Halt));
+        // A supervisor is at least as critical as the task, and exists.
+        assert!(with(OnFault::Stop, report(0)));
+        assert!(with(OnFault::Halt, report(0)));
+        assert!(!with(report(1), OnFault::Stop));
+        assert!(with(report(0), report(1)));
+        assert!(!with(OnFault::Stop, report(2)));
+        assert!(!with(report(usize::MAX), OnFault::Stop));
+
+        // Among equally critical tasks, each may mean the safe state and
+        // each may supervise the other.
+        let equals = |first: OnFault, second: OnFault| {
+            let tasks = [
+                TaskConfig {
+                    on_fault: first,
+                    ..task(0, 1, 1)
+                },
+                TaskConfig {
+                    on_fault: second,
+                    ..task(1, 1, 2)
+                },
+            ];
+            validate(&tasks, &REGIONS)
+        };
+        assert!(equals(OnFault::Halt, OnFault::Halt));
+        assert!(equals(report(1), report(0)));
     }
 
     // TESTS: REQ-CFG-003

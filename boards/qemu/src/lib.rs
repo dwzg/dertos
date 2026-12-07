@@ -117,8 +117,7 @@ impl<const N: usize> System<N> {
         }
     }
 
-    /// Starts the kernel of the system that the tables describe. Each task
-    /// starts where its code starts.
+    /// Starts the kernel of the system that the tables describe.
     ///
     /// # Safety
     ///
@@ -126,7 +125,6 @@ impl<const N: usize> System<N> {
     /// with the tables that the build script generated for this image: the
     /// regions of the tasks are then memory, and the linker keeps the
     /// kernel out of it.
-    // IMPLEMENTS: REQ-TSK-001
     pub unsafe fn init(
         &self,
         tasks: &'static [TaskConfig; N],
@@ -144,29 +142,19 @@ impl<const N: usize> System<N> {
         // kernel or to the protection table yet.
         let (kernel, protection) =
             unsafe { (&mut *self.kernel.get(), &mut *self.protection.get()) };
-        let start = |tid: usize, stack: Region| {
-            // A task whose regions the protection unit cannot hold exactly
-            // does not start.
-            *protection.get_mut(tid)? = protect(regions, tid)?;
-            let (base, bytes) = (stack.base as *mut u32, stack.size as usize);
-            if base.is_null() || !base.is_aligned() || base.addr().checked_add(bytes).is_none() {
-                return None;
-            }
-            // SAFETY: the kernel calls this only for the stack region of a
-            // task in a configuration that it has validated, so neither the
-            // kernel nor another task uses the region; the caller guarantees
-            // that it is memory and that nothing else uses it. The pointer
-            // is aligned and not null, and the region does not wrap around.
-            // No reference to the memory exists, because the task has not
-            // run yet.
-            let stack = unsafe { slice::from_raw_parts_mut(base, bytes / 4) };
-            Context::new(stack, entry_of(regions, tid)?)
-        };
-        let board = Qemu {
+        let mut board = Qemu {
             clock: CLOCK,
             lines: LINES,
             entries: 0,
         };
+        // A system with a task whose regions the protection unit cannot
+        // hold exactly does not start.
+        for (tid, held) in protection.iter_mut().enumerate() {
+            match protect(regions, tid) {
+                Some(exact) => *held = exact,
+                None => board.halt(Halt::BadConfig),
+            }
+        }
         kernel.write(Kernel::boot(
             board, tasks, regions, channels, signals, interrupts, start,
         ));
@@ -208,6 +196,25 @@ impl<const N: usize> System<N> {
     }
 }
 
+/// Prepares task `tid` for a run from its start, on its stack region
+/// `stack`: it starts where its code starts.
+// IMPLEMENTS: REQ-TSK-001
+fn start(regions: &[Region], tid: usize, stack: Region) -> Option<Context> {
+    let (base, bytes) = (stack.base as *mut u32, stack.size as usize);
+    if base.is_null() || !base.is_aligned() || base.addr().checked_add(bytes).is_none() {
+        return None;
+    }
+    // SAFETY: only the kernel that `init` boots calls this, and only for
+    // the stack region of a task in a configuration that it has validated,
+    // so neither the kernel nor another task uses the region; the caller of
+    // `init` guarantees that it is memory and that nothing else uses it.
+    // The pointer is aligned and not null, and the region does not wrap
+    // around. No reference to the memory exists, because the task does not
+    // run: it has not started yet, or it has faulted.
+    let stack = unsafe { slice::from_raw_parts_mut(base, bytes / 4) };
+    Context::new(stack, entry_of(regions, tid)?)
+}
+
 struct Qemu {
     clock: Clock,
     lines: Lines,
@@ -246,16 +253,19 @@ impl Board for Qemu {
         };
     }
 
-    /// A scenario ends when every task has stopped; anything else is a
-    /// failure.
+    /// A scenario ends when every task has stopped, or when the fault of a
+    /// task means the safe state; anything else is a failure.
     fn halt(&mut self, reason: Halt) -> ! {
         let _ = match reason {
             Halt::NothingToRun => writeln!(Console, "done after {} kernel entries", self.entries),
             Halt::KernelFault => writeln!(Console, "kernel fault"),
             Halt::BadConfig => writeln!(Console, "bad configuration"),
             Halt::StateCorrupt => writeln!(Console, "kernel state corrupt"),
+            Halt::TaskFault => {
+                writeln!(Console, "safe state after {} kernel entries", self.entries)
+            }
         };
-        exit(reason == Halt::NothingToRun)
+        exit(matches!(reason, Halt::NothingToRun | Halt::TaskFault))
     }
 }
 

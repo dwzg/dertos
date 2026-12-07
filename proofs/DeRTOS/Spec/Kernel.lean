@@ -15,9 +15,9 @@ open Aeneas.Std
 open dertos_core dertos_core.task dertos_core.config
 
 /-- The event a system call stands for: 0 is "sleep until", 1 "send", 2
-"receive", 3 "reply", 4 "notify", 5 "enable"; every other number is a fault
-of the caller. `word` is the notifications of "notify" and the interrupt
-line of "enable". -/
+"receive", 3 "reply", 4 "notify", 5 "enable", 6 "restart"; every other
+number is a fault of the caller. `word` is the notifications of "notify"
+and the interrupt line of "enable". -/
 def decode (tid : Usize) (number : U32) (partner : Usize) (word : U32) (time : U64) :
     kernel.Event :=
   if number.val = 0 then .Sleep tid time
@@ -26,6 +26,7 @@ def decode (tid : Usize) (number : U32) (partner : Usize) (word : U32) (time : U
   else if number.val = 3 then .Reply tid partner
   else if number.val = 4 then .Notify tid partner word
   else if number.val = 5 then .Enable tid word
+  else if number.val = 6 then .Restart tid partner
   else .Fault tid
 
 /-- Task `tid` is in the table and runnable. Only such a task can cause an
@@ -72,8 +73,8 @@ def notified (bits : U32) (t : Task) : Task := { t with pending := t.pending |||
 /-- The task once it has taken its notifications. -/
 def heard (t : Task) : Task := { t with pending := 0#u32 }
 
-/-- A table and what else the shell does: it hands something to a task, or
-lets an interrupt through again. -/
+/-- A table and what else the shell does: it hands something to a task,
+lets an interrupt through again, starts a task anew, or stops the system. -/
 abbrev Outcome := List Task × kernel.Effect
 
 /-- The notifications `bits` are set for task `receiver`, which is in
@@ -88,6 +89,46 @@ def setBits (tasks : List Task) (receiver : Usize) (bits : U32) : TaskState → 
 line. -/
 def entryOf (interrupts : List Interrupt) (line : U32) : Option Interrupt :=
   interrupts.find? (fun entry => entry.line = line)
+
+/-- What the fault of a task means, once the task has been stopped: nothing
+more, the safe state of the system, or notifications for its supervisor. A
+supervisor that is not in the table, or no notification, is nothing more. -/
+def reported (tasks : List Task) : OnFault → Outcome
+  | .Stop => (tasks, .Nothing)
+  | .Halt => (tasks, .Halt)
+  | .Report supervisor bits =>
+    match tasks[supervisor.val]? with
+    | some s => if bits ≠ 0#u32 then setBits tasks supervisor bits s.state else (tasks, .Nothing)
+    | none => (tasks, .Nothing)
+
+/-- Task `tid` is stopped, and what its fault means is done. -/
+noncomputable def faulted (tasks : List Task) (tid : Nat) : Outcome :=
+  match tasks[tid]? with
+  | some t => reported (stop tasks tid) t.on_fault
+  | none => (tasks, .Nothing)
+
+/-- The supervisor of a task: the task that is told of its faults, and may
+restart it. -/
+def supervisorOf (t : Task) : Option Nat :=
+  match t.on_fault with
+  | .Report supervisor _ => some supervisor.val
+  | _ => none
+
+/-- The task once it has been restarted: runnable, with no notification. -/
+def restarted (t : Task) : Task := { t with state := .Runnable, pending := 0#u32 }
+
+open Classical in
+/-- Task `tid` restarts task `partner`. If it is not the supervisor of that
+task, it is stopped. Otherwise the task starts anew if it has faulted, and
+is left alone if it has not. -/
+noncomputable def restart (tasks : List Task) (tid partner : Usize) : Outcome :=
+  match tasks[partner.val]? with
+  | some t =>
+    if supervisorOf t = some tid.val then
+      if t.state = .Faulted then (tasks.modify partner.val restarted, .Restart partner)
+      else (tasks, .Nothing)
+    else faulted tasks tid.val
+  | none => faulted tasks tid.val
 
 open Classical in
 /-- Task `tid` sends to task `partner`. Without a channel, the sender is stopped.
@@ -107,8 +148,8 @@ noncomputable def send (tasks : List Task) (channels : List Channel) (tid partne
           .Message tid partner)
       | .Faulted => (tasks, .Nothing)
       | _ => (tasks.modify tid.val (setState (.Sending partner)), .Nothing)
-    else (stop tasks tid.val, .Nothing)
-  | none => (stop tasks tid.val, .Nothing)
+    else faulted tasks tid.val
+  | none => faulted tasks tid.val
 
 /-- Task `tid` asks for a message. If it has notifications that it has not
 taken, it gets all of them. If not, it gets the message of the most urgent
@@ -133,8 +174,8 @@ noncomputable def reply (tasks : List Task) (tid partner : Usize) : Outcome :=
   | some client =>
     if client.state = .Awaiting tid then
       (tasks.modify partner.val (setState .Runnable), .Message tid partner)
-    else (stop tasks tid.val, .Nothing)
-  | none => (stop tasks tid.val, .Nothing)
+    else faulted tasks tid.val
+  | none => faulted tasks tid.val
 
 open Classical in
 /-- Task `tid` sets the notifications `bits` for task `partner`. Without a
@@ -146,8 +187,8 @@ noncomputable def notify (tasks : List Task) (signals : List Signal) (tid partne
   | some receiver =>
     if bits ≠ 0#u32 ∧ Allowed signals tid.val partner.val bits then
       setBits tasks partner bits receiver.state
-    else (stop tasks tid.val, .Nothing)
-  | none => (stop tasks tid.val, .Nothing)
+    else faulted tasks tid.val
+  | none => faulted tasks tid.val
 
 /-- A device raises interrupt `line`. The notifications that the table
 gives the line are set for the task that it belongs to. A line that the
@@ -169,8 +210,8 @@ noncomputable def enable (tasks : List Task) (interrupts : List Interrupt) (tid 
     (line : U32) : Outcome :=
   match entryOf interrupts line with
   | some entry =>
-    if entry.owner = tid then (tasks, .Enable line) else (stop tasks tid.val, .Nothing)
-  | none => (stop tasks tid.val, .Nothing)
+    if entry.owner = tid then (tasks, .Enable line) else faulted tasks tid.val
+  | none => faulted tasks tid.val
 
 /-- The task that an event comes from. The timer's event and an interrupt
 come from none. -/
@@ -183,6 +224,7 @@ def source : kernel.Event → Option Nat
   | .Reply tid _ => some tid.val
   | .Notify tid _ _ => some tid.val
   | .Enable tid _ => some tid.val
+  | .Restart tid _ => some tid.val
   | .Fault tid => some tid.val
 
 /-- What an event does to the task table when the task that it comes from
@@ -198,7 +240,8 @@ def Caused (tasks : List Task) (channels : List Channel) (signals : List Signal)
   | .Reply tid partner => outcome = reply tasks tid partner
   | .Notify tid partner bits => outcome = notify tasks signals tid partner bits
   | .Enable tid line => outcome = enable tasks interrupts tid line
-  | .Fault tid => outcome = (stop tasks tid.val, .Nothing)
+  | .Restart tid partner => outcome = restart tasks tid partner
+  | .Fault tid => outcome = faulted tasks tid.val
 
 /-- What an event does to the task table, and what else it has the shell
 do. Only a runnable task can cause an event: one that comes from any other
@@ -222,11 +265,15 @@ structure Step (tasks : List Task) (channels : List Channel) (signals : List Sig
   wakeAt : NextDeadline tasks' wakeAt
 
 /-- What a kernel entry must never do: it leaves every faulted task exactly
-as it was, and the task it selects, if any, is runnable. Together: a faulted
-task never runs again. -/
-structure Contained (tasks tasks' : List Task) (run : Option Nat) : Prop where
+as it was, unless the event is that the supervisor of the task, which runs,
+restarts it; and the task it selects, if any, is runnable. Together: a
+faulted task does not run again until its supervisor restarts it. -/
+structure Contained (tasks tasks' : List Task) (event : kernel.Event) (run : Option Nat) :
+    Prop where
   faulted : ∀ (i : Nat) (t : Task),
-    tasks[i]? = some t → t.state = .Faulted → tasks'[i]? = some t
+    tasks[i]? = some t → t.state = .Faulted → tasks'[i]? = some t ∨
+      ∃ tid partner, event = .Restart tid partner ∧ partner.val = i ∧
+        supervisorOf t = some tid.val ∧ Runs tasks tid.val ∧ tasks'[i]? = some (restarted t)
   run : ∀ (i : Nat), run = some i → ∃ t, tasks'[i]? = some t ∧ Runnable t
 
 /-- The form in which the kernel keeps a task state between two entries: a

@@ -56,10 +56,12 @@ pub fn wake_expired(tasks: &mut [Task], now: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::OnFault;
 
     const fn task(priority: u8, state: TaskState) -> Task {
         Task {
             priority,
+            on_fault: OnFault::Stop,
             state,
             pending: 0,
         }

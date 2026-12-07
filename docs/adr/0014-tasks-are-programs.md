@@ -89,7 +89,9 @@ Tasks were functions of the kernel image and could contain any code.
   only by the compiler's lint, and a listed file is reviewed, not checked.
 - What the tests cannot show: the emulator's memory is zero when a system
   starts, so start-up code that failed to zero variables would not be
-  noticed. Copying first values is tested, with a seeded fault. Zeroing
-  becomes testable when tasks can be restarted (Phase 3).
+  noticed at its first start. Copying first values is tested, with a
+  seeded fault. Zeroing is tested since tasks can be restarted
+  (ADR 0018): a restarted task finds a variable zero that it had
+  changed, also with a seeded fault.
 - QEMU emulates RISC-V slowly where a region is smaller than a page of
   4096 bytes, so the code of each task in the scenarios is given one page.

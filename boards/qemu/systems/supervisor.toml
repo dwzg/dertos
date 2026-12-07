@@ -1,0 +1,36 @@
+# The tasks of the `supervisor` scenario (tasks/src/bin/supervisor-*.rs).
+# `watch` is the supervisor of `flaky` and `steady`: it is notified of their
+# faults and may restart them. Its own fault means the safe state of the
+# system. `meddler` tries what only a supervisor may.
+
+[[task]]
+name = "watch"
+priority = 0
+criticality = 1
+stack = 1024
+code = 4096
+fault = "halt"
+
+[[task]]
+name = "flaky"
+priority = 1
+criticality = 0
+stack = 1024
+code = 4096
+data = 32
+fault = { task = "watch", bits = 0b01 }
+
+[[task]]
+name = "steady"
+priority = 2
+criticality = 0
+stack = 1024
+code = 4096
+fault = { task = "watch", bits = 0b10 }
+
+[[task]]
+name = "meddler"
+priority = 3
+criticality = 0
+stack = 1024
+code = 4096

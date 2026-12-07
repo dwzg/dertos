@@ -3,7 +3,7 @@
 
 use core::ops::Range;
 
-use dertos_core::config::{self, Access, Channel, Owner, Region, TaskConfig};
+use dertos_core::config::{self, Access, Channel, OnFault, Owner, Region, TaskConfig};
 
 /// The task that owns a region, unless the kernel does.
 fn task_of(region: &Region) -> Option<usize> {
@@ -59,8 +59,10 @@ pub fn regions_valid(tasks: &[TaskConfig], regions: &[Region]) -> bool {
             .all(|a| regions.iter().all(|b| apart(a, b) && !injects(a, b)))
 }
 
-/// Whether every task has a private, writable stack of its own, and no task
-/// is more urgent than a more critical one.
+/// Whether every task has a private, writable stack of its own, no task is
+/// more urgent than a more critical one, and the fault of a task neither
+/// stops the system while a more critical task exists, nor is left to a
+/// supervisor that does not exist or is less critical.
 pub fn tasks_valid(tasks: &[TaskConfig], regions: &[Region]) -> bool {
     let own_stack = |(tid, task): (usize, &TaskConfig)| {
         regions
@@ -69,8 +71,17 @@ pub fn tasks_valid(tasks: &[TaskConfig], regions: &[Region]) -> bool {
     };
     let in_order =
         |a: &TaskConfig, b: &TaskConfig| a.criticality >= b.criticality || a.priority >= b.priority;
+    let at_least = |level: u8| move |other: &TaskConfig| other.criticality >= level;
+    let contained = |task: &TaskConfig| match task.on_fault {
+        OnFault::Stop => true,
+        OnFault::Halt => !tasks
+            .iter()
+            .any(|other| other.criticality > task.criticality),
+        OnFault::Report { to, .. } => tasks.get(to).is_some_and(at_least(task.criticality)),
+    };
     tasks.iter().enumerate().all(own_stack)
         && tasks.iter().all(|a| tasks.iter().all(|b| in_order(a, b)))
+        && tasks.iter().all(contained)
 }
 
 /// Whether every channel leads from a task to a more urgent one.
@@ -137,8 +148,10 @@ pub fn compare(
 
 /// A valid configuration: a critical task and a less critical one, each
 /// with a stack, the kernel's memory, and a buffer that the first writes and
-/// the second reads. The second may send messages to the first.
-const TASKS: [TaskConfig; 2] = [task(0, 1, 1), task(1, 0, 2)];
+/// the second reads. The second may send messages to the first. A fault of
+/// the first stops the system, and the first is the supervisor of the
+/// second.
+const TASKS: [TaskConfig; 2] = [task(0, 1, 1, OnFault::Halt), task(1, 0, 2, report(0))];
 const REGIONS: [Region; 5] = [
     region(Owner::Kernel, 0x2000_0000, 0x1000, false),
     region(Owner::Task(0), 0x2000_1000, 0x400, false),
@@ -152,12 +165,17 @@ const REGIONS: [Region; 5] = [
 
 const CHANNELS: [Channel; 1] = [Channel { from: 1, to: 0 }];
 
-const fn task(priority: u8, criticality: u8, stack: usize) -> TaskConfig {
+const fn task(priority: u8, criticality: u8, stack: usize, on_fault: OnFault) -> TaskConfig {
     TaskConfig {
         priority,
         criticality,
         stack,
+        on_fault,
     }
+}
+
+const fn report(to: usize) -> OnFault {
+    OnFault::Report { to, bits: 1 }
 }
 
 const fn region(owner: Owner, base: u32, size: u32, shared: bool) -> Region {
@@ -173,6 +191,13 @@ const fn region(owner: Owner, base: u32, size: u32, shared: bool) -> Region {
 /// The values that a change gives to a field.
 const SMALL: [u8; 3] = [0, 1, u8::MAX];
 const STACKS: [usize; 3] = [0, 2, REGIONS.len()];
+const POLICIES: [OnFault; 5] = [
+    OnFault::Stop,
+    OnFault::Halt,
+    report(0),
+    report(1),
+    report(TASKS.len()),
+];
 const OWNERS: [Owner; 4] = [
     Owner::Kernel,
     Owner::Task(0),
@@ -200,7 +225,7 @@ const RANGES: [(u64, u64); 6] = [
 /// The number of ways to change one field of a task, of a region, of a
 /// channel, and of the configuration; the last one of these is to change
 /// nothing.
-const TASK_CHANGES: usize = SMALL.len() + SMALL.len() + STACKS.len();
+const TASK_CHANGES: usize = SMALL.len() + SMALL.len() + STACKS.len() + POLICIES.len();
 const REGION_CHANGES: usize =
     OWNERS.len() + BASES.len() + SIZES.len() + ACCESSES.len() + SHARED.len();
 const CHANNEL_CHANGES: usize = ENDS.len() + ENDS.len();
@@ -221,7 +246,8 @@ fn apply(
         match (field / SMALL.len(), field % SMALL.len()) {
             (0, value) => task.priority = SMALL[value],
             (1, value) => task.criticality = SMALL[value],
-            (_, value) => task.stack = STACKS[value],
+            (2, value) => task.stack = STACKS[value],
+            _ => task.on_fault = POLICIES[field - 3 * SMALL.len()],
         }
         return;
     }
@@ -296,6 +322,7 @@ mod tests {
     // TESTS: REQ-CFG-002
     // TESTS: REQ-CFG-003
     // TESTS: REQ-CFG-007
+    // TESTS: REQ-CFG-009
     #[test]
     fn core_agrees_with_model_on_every_small_change_of_a_valid_configuration() {
         let (cases, valid) = check().unwrap();
@@ -334,6 +361,7 @@ mod proofs {
     // MODEL-CHECKS: REQ-CFG-003
     // MODEL-CHECKS: REQ-CFG-006
     // MODEL-CHECKS: REQ-CFG-007
+    // MODEL-CHECKS: REQ-CFG-009
     #[kani::proof]
     #[kani::unwind(5)]
     fn validate_agrees_with_model() {
@@ -341,6 +369,7 @@ mod proofs {
             priority: kani::any(),
             criticality: kani::any(),
             stack: kani::any(),
+            on_fault: crate::proofs::any_policy(),
         });
         let regions: [Region; MAX_REGIONS] = core::array::from_fn(|_| Region {
             owner: if kani::any() {
@@ -377,6 +406,7 @@ mod proofs {
             priority: 0,
             criticality: 0,
             stack: kani::any(),
+            on_fault: OnFault::Stop,
         });
         let regions: [Region; MAX_REGIONS] = core::array::from_fn(|_| Region {
             owner: Owner::Kernel,

@@ -5,8 +5,10 @@
 //! time, hands the event to the verified core (`dertos-core`), and carries
 //! out the decision: hand a message from the registers of one task to those
 //! of another, or notifications to the registers of a task, let an
-//! interrupt through again, program the timer, and hand back the registers
-//! of the task to resume. It makes no decisions of its own.
+//! interrupt through again, give a task that is restarted the registers
+//! that it started with, stop the system when the fault of a task means
+//! that, program the timer, and hand back the registers of the task to
+//! resume. It makes no decisions of its own.
 //!
 //! Before it uses its own state, it checks that the state is one that the
 //! core can have left (ADR 0010). The state is therefore kept as plain
@@ -105,6 +107,22 @@ pub enum Halt {
     /// The kernel's state is not one that the kernel can have left: its
     /// memory has changed by a fault of the hardware, or by an attack on it.
     StateCorrupt,
+    /// A task has faulted whose fault means the safe state of the system.
+    TaskFault,
+}
+
+/// Prepares a task for a run from its start: given the regions of the
+/// system, the task's index and its stack region, returns the registers to
+/// start the task with, or `None` if the region cannot hold a stack. The
+/// kernel calls it only for a configuration that is valid, in which the
+/// region is private, writable memory of that task, and only while the
+/// task does not run: before its first run, and when it is restarted.
+pub type Start<C> = fn(&[Region], usize, Region) -> Option<C>;
+
+/// The registers with which task `tid` starts.
+fn started<C>(config: &[TaskConfig], regions: &[Region], start: Start<C>, tid: usize) -> Option<C> {
+    let stack = regions.get(config.get(tid)?.stack)?;
+    start(regions, tid, *stack)
 }
 
 /// What `current` holds while no task runs. No task has this index.
@@ -147,6 +165,7 @@ pub struct Kernel<'a, B: Board, C: Registers, const N: usize> {
     channels: &'a [Channel],
     signals: &'a [Signal],
     interrupts: &'a [Interrupt],
+    start: Start<C>,
     /// The state of each task, in the form that can be examined.
     states: [Stored; N],
     /// The notifications of each task that it has not taken yet.
@@ -161,13 +180,8 @@ pub struct Kernel<'a, B: Board, C: Registers, const N: usize> {
 impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     /// Creates the kernel of the system that the five tables describe, or
     /// halts if the validator does not accept them. Every interrupt of the
-    /// table is let through from now on.
-    ///
-    /// `start` prepares a task for its first run: given the task's index and
-    /// its stack region, it returns the registers to start the task with, or
-    /// `None` if the region cannot hold a stack. It is called only for a
-    /// configuration that is valid, in which the region is private, writable
-    /// memory of that task.
+    /// table is let through from now on. Halts as well if `start` cannot
+    /// prepare a task.
     // IMPLEMENTS: REQ-CFG-004
     // IMPLEMENTS: REQ-IRQ-003
     pub fn boot(
@@ -177,17 +191,14 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
         channels: &'a [Channel],
         signals: &'a [Signal],
         interrupts: &'a [Interrupt],
-        mut start: impl FnMut(usize, Region) -> Option<C>,
+        start: Start<C>,
     ) -> Self {
         if !validate(config, regions, channels) {
             board.halt(Halt::BadConfig);
         }
-        let contexts = core::array::from_fn(|tid| {
-            let stack = config.get(tid).and_then(|task| regions.get(task.stack));
-            match stack.and_then(|stack| start(tid, *stack)) {
-                Some(context) => context,
-                None => board.halt(Halt::BadConfig),
-            }
+        let contexts = core::array::from_fn(|tid| match started(config, regions, start, tid) {
+            Some(context) => context,
+            None => board.halt(Halt::BadConfig),
         });
         for interrupt in interrupts {
             board.enable(interrupt.line);
@@ -199,6 +210,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
             channels,
             signals,
             interrupts,
+            start,
             // Every task is due at time zero and none runs: a state that
             // the check at the first entry accepts, and that the first
             // entry turns into every task being runnable.
@@ -217,6 +229,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     fn resume(&mut self) -> ([Task; N], Option<usize>) {
         let mut tasks = self.config.map(|task| Task {
             priority: task.priority,
+            on_fault: task.on_fault,
             state: TaskState::Faulted,
             pending: 0,
         });
@@ -251,6 +264,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     // IMPLEMENTS: REQ-IPC-005
     // IMPLEMENTS: REQ-NTF-004
     // IMPLEMENTS: REQ-IRQ-003
+    // IMPLEMENTS: REQ-SUP-003
     pub fn enter(&mut self, trap: Trap, context: &mut C, stack: Range<u64>) -> Option<usize> {
         let now = self.board.now();
         let (mut tasks, current) = self.resume();
@@ -315,16 +329,29 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     // IMPLEMENTS: REQ-IPC-005
     // IMPLEMENTS: REQ-NTF-004
     // IMPLEMENTS: REQ-IRQ-003
+    // IMPLEMENTS: REQ-SUP-003
     /// Does what else the core has decided. The four words of a message go
     /// from the registers of the one task to those of the other, which also
     /// finds there that a message has come, and from whom. Notifications go
     /// into the registers of the task that gets them, which also finds
     /// there that they are notifications. An interrupt is let through
-    /// again.
+    /// again. A task that is restarted gets the registers that it started
+    /// with. The system stops when the fault of a task means that.
     fn perform(&mut self, effect: Effect) {
         let (to, words) = match effect {
             Effect::Nothing => return,
             Effect::Enable { line } => return self.board.enable(line),
+            Effect::Halt => self.board.halt(Halt::TaskFault),
+            Effect::Restart { task } => {
+                let fresh = started(self.config, self.regions, self.start, task);
+                match (self.contexts.get_mut(task), fresh) {
+                    (Some(context), Some(fresh)) => *context = fresh,
+                    // The task started on this stack before, so the
+                    // configuration is not what it was then.
+                    _ => self.board.halt(Halt::StateCorrupt),
+                }
+                return;
+            }
             Effect::Message { from, to } => {
                 let (Some(sender), Ok(name)) = (self.contexts.get(from), u32::try_from(from))
                 else {
@@ -351,7 +378,11 @@ mod tests {
 
     use super::*;
     use dertos_core::config::Access;
-    use dertos_core::kernel::{SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_SLEEP_UNTIL};
+    use dertos_core::config::OnFault;
+    use dertos_core::kernel::{
+        SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_RESTART, SYS_SLEEP_UNTIL,
+    };
+    use std::cell::Cell;
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::string::String;
     use std::vec::Vec;
@@ -401,6 +432,7 @@ mod tests {
             priority,
             criticality: 0,
             stack,
+            on_fault: OnFault::Stop,
         }
     }
 
@@ -455,7 +487,7 @@ mod tests {
 
     /// A kernel for `TASKS`, each starting at the top of its stack.
     fn boot(board: &mut TestBoard) -> TestKernel<'_> {
-        Kernel::boot(board, &TASKS, &REGIONS, &[], &[], &[], |_, stack| {
+        Kernel::boot(board, &TASKS, &REGIONS, &[], &[], &[], |_, _, stack| {
             Some(at(u64::from(stack.base) + u64::from(stack.size)))
         })
     }
@@ -606,7 +638,7 @@ mod tests {
             &CHANNELS,
             &SIGNALS,
             &INTERRUPTS,
-            |_, stack| Some(at(u64::from(stack.base))),
+            |_, _, stack| Some(at(u64::from(stack.base))),
         );
         enter(&mut kernel, Trap::Timer, at(0));
         kernel
@@ -984,13 +1016,13 @@ mod tests {
     #[test]
     fn each_task_starts_on_the_stack_of_its_own_region() {
         let mut board = TestBoard::default();
-        let mut seen = Vec::new();
+        let start: Start<Context> = |regions, tid, stack| {
+            // The region is the one that the configuration names.
+            assert_eq!((regions[tid].base, stack.size), (stack.base, 0x100));
+            Some(at(u64::from(stack.base)))
+        };
         let mut kernel: TestKernel =
-            Kernel::boot(&mut board, &TASKS, &REGIONS, &[], &[], &[], |tid, stack| {
-                seen.push((tid, stack.base, stack.size));
-                Some(at(u64::from(stack.base)))
-            });
-        assert_eq!(seen, [(0, 0x100, 0x100), (1, 0x200, 0x100)]);
+            Kernel::boot(&mut board, &TASKS, &REGIONS, &[], &[], &[], start);
         assert_eq!(enter(&mut kernel, Trap::Timer, at(0)), Some(0x100));
         assert_eq!(sleep(&mut kernel, 0x100, 50), Some(0x200));
     }
@@ -1002,7 +1034,7 @@ mod tests {
         // The second task's stack reaches into the first one's.
         let regions = [stack(0, 0x100), stack(1, 0x180)];
         let mut board = TestBoard::default();
-        let _: TestKernel = Kernel::boot(&mut board, &TASKS, &regions, &[], &[], &[], |_, _| {
+        let _: TestKernel = Kernel::boot(&mut board, &TASKS, &regions, &[], &[], &[], |_, _, _| {
             unreachable!("no stack is touched before the configuration is known to be valid")
         });
     }
@@ -1014,10 +1046,17 @@ mod tests {
     fn halts_when_a_task_may_send_to_a_less_urgent_one() {
         let channels = [Channel { from: 0, to: 1 }];
         let mut board = TestBoard::default();
-        let _: TestKernel =
-            Kernel::boot(&mut board, &TASKS, &REGIONS, &channels, &[], &[], |_, _| {
+        let _: TestKernel = Kernel::boot(
+            &mut board,
+            &TASKS,
+            &REGIONS,
+            &channels,
+            &[],
+            &[],
+            |_, _, _| {
                 unreachable!("no stack is touched before the configuration is known to be valid")
-            });
+            },
+        );
     }
 
     // TESTS: REQ-CFG-004
@@ -1025,9 +1064,92 @@ mod tests {
     #[should_panic(expected = "halt: BadConfig")]
     fn halts_when_a_task_cannot_start_on_its_stack() {
         let mut board = TestBoard::default();
-        let _: TestKernel = Kernel::boot(&mut board, &TASKS, &REGIONS, &[], &[], &[], |tid, _| {
-            (tid == 0).then_some(at(0))
-        });
+        let _: TestKernel =
+            Kernel::boot(&mut board, &TASKS, &REGIONS, &[], &[], &[], |_, tid, _| {
+                (tid == 0).then_some(at(0))
+            });
+    }
+
+    /// Task 0 is the supervisor of task 1, and its own fault means the safe
+    /// state.
+    const SUPERVISED: [TaskConfig; 2] = [
+        TaskConfig {
+            on_fault: OnFault::Halt,
+            ..task(0, 0)
+        },
+        TaskConfig {
+            on_fault: OnFault::Report { to: 0, bits: 0b100 },
+            ..task(1, 1)
+        },
+    ];
+
+    std::thread_local! {
+        /// Whether a task can be started.
+        static STARTS: Cell<bool> = const { Cell::new(true) };
+    }
+
+    /// A kernel for `SUPERVISED`, in which task 0 waits for a message and
+    /// task 1 runs. Each starts at the base of its stack.
+    fn supervised(board: &mut TestBoard) -> TestKernel<'_> {
+        STARTS.set(true);
+        let start: Start<Context> = |_, _, stack| STARTS.get().then_some(at(u64::from(stack.base)));
+        let mut kernel: TestKernel =
+            Kernel::boot(board, &SUPERVISED, &REGIONS, &[], &[], &[], start);
+        enter(&mut kernel, Trap::Timer, at(0));
+        assert_eq!(
+            call(&mut kernel, server([SYS_RECEIVE, 0, 0, 0, 0, 0])).0,
+            Some(1)
+        );
+        kernel
+    }
+
+    // TESTS: REQ-SUP-003
+    // TESTS: REQ-SUP-001
+    // TESTS: REQ-SUP-002
+    #[test]
+    fn a_supervisor_is_told_of_a_fault_and_the_task_it_restarts_starts_anew() {
+        let mut board = TestBoard::default();
+        let mut kernel = supervised(&mut board);
+
+        // Task 1 faults somewhere in its stack: its supervisor continues,
+        // and finds the notification of the fault.
+        let mut context = client([1, 2, 3, 4, 5, 6]);
+        context.stack_pointer = 0x2C0;
+        let resumes = kernel.enter(Trap::Fault, &mut context, 0x2C0..0x2C8);
+        assert_eq!(
+            (resumes, context),
+            (Some(0), server([NOTIFIED, 0, 0b100, 0, 0, 0]))
+        );
+
+        // It restarts the task, and runs on with its registers as they were.
+        let restart = server([SYS_RESTART, 1, 0, 0, 0, 0]);
+        assert_eq!(call(&mut kernel, restart), (Some(0), restart));
+        // When it waits again, the task runs with the registers that it
+        // started with, not those that it faulted with.
+        let (resumes, context) = call(&mut kernel, server([SYS_RECEIVE, 0, 0, 0, 0, 0]));
+        assert_eq!((resumes, context), (Some(1), at(0x200)));
+    }
+
+    // TESTS: REQ-SUP-003
+    #[test]
+    #[should_panic(expected = "halt: TaskFault")]
+    fn the_system_stops_when_the_fault_of_a_task_means_the_safe_state() {
+        let mut board = TestBoard::default();
+        let mut kernel = supervised(&mut board);
+        enter(&mut kernel, Trap::Fault, client([0; 6]));
+        // The supervisor runs, and faults itself.
+        enter(&mut kernel, Trap::Fault, server([0; 6]));
+    }
+
+    // TESTS: REQ-SUP-003
+    #[test]
+    #[should_panic(expected = "halt: StateCorrupt")]
+    fn halts_when_a_task_that_is_restarted_cannot_start_again() {
+        let mut board = TestBoard::default();
+        let mut kernel = supervised(&mut board);
+        enter(&mut kernel, Trap::Fault, client([0; 6]));
+        STARTS.set(false);
+        call(&mut kernel, server([SYS_RESTART, 1, 0, 0, 0, 0]));
     }
 
     // TESTS: REQ-MPU-005

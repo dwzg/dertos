@@ -26,10 +26,10 @@
 pub mod config;
 pub mod exhaustive;
 
-use dertos_core::config::{Channel, Interrupt, Signal};
+use dertos_core::config::{Channel, Interrupt, OnFault, Signal};
 use dertos_core::kernel::{
-    self, Decision, Effect, Event, SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_SEND,
-    SYS_SLEEP_UNTIL,
+    self, Decision, Effect, Event, SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_RESTART,
+    SYS_SEND, SYS_SLEEP_UNTIL,
 };
 use dertos_core::task::{self, Stored, Task, TaskState};
 use dertos_core::{sched, timer};
@@ -70,7 +70,7 @@ pub fn wake_expired(tasks: &mut [Task], now: u64) {
 /// task `partner` and the time `time`, and gives `word` as the
 /// notifications or the interrupt line that it is about.
 pub fn syscall(tid: usize, number: u32, partner: usize, word: u32, time: u64) -> Event {
-    let (to, bits, line) = (partner, word, word);
+    let (to, task, bits, line) = (partner, partner, word, word);
     match number {
         SYS_SLEEP_UNTIL => Event::Sleep { tid, wake_at: time },
         SYS_SEND => Event::Send { tid, to },
@@ -78,6 +78,7 @@ pub fn syscall(tid: usize, number: u32, partner: usize, word: u32, time: u64) ->
         SYS_REPLY => Event::Reply { tid, to },
         SYS_NOTIFY => Event::Notify { tid, to, bits },
         SYS_ENABLE => Event::Enable { tid, line },
+        SYS_RESTART => Event::Restart { tid, task },
         _ => Event::Fault { tid },
     }
 }
@@ -129,6 +130,7 @@ fn source(event: &Event) -> Option<usize> {
         | Event::Reply { tid, .. }
         | Event::Notify { tid, .. }
         | Event::Enable { tid, .. }
+        | Event::Restart { tid, .. }
         | Event::Fault { tid } => Some(tid),
     }
 }
@@ -178,6 +180,17 @@ fn owner(interrupts: &[Interrupt], line: u32) -> Option<(usize, u32)> {
     Some((entry.owner, entry.bits))
 }
 
+/// Stops task `tid`, and does what its fault means: nothing more, the safe
+/// state of the system, or notifications for its supervisor.
+fn fault(tasks: &mut [Task], tid: usize) -> Effect {
+    stop(tasks, tid);
+    match tasks.get(tid).map(|task| task.on_fault) {
+        Some(OnFault::Halt) => Effect::Halt,
+        Some(OnFault::Report { to, bits }) if bits != 0 => signal(tasks, to, bits),
+        _ => Effect::Nothing,
+    }
+}
+
 /// What an event that comes from no task does to the tasks.
 fn happen(tasks: &mut [Task], tables: Tables, event: &Event) -> Effect {
     let Event::Interrupt { line } = *event else {
@@ -204,17 +217,26 @@ fn apply(tasks: &mut [Task], tables: Tables, tid: usize, event: Event) -> Effect
             if owner(interrupts, line).is_some_and(|(owner, _)| owner == tid) {
                 Effect::Enable { line }
             } else {
-                stop(tasks, tid);
-                Effect::Nothing
+                fault(tasks, tid)
             }
         }
         Event::Sleep { wake_at, .. } => {
             set(tasks, tid, TaskState::Sleeping(wake_at));
             Effect::Nothing
         }
-        Event::Fault { .. } => {
-            stop(tasks, tid);
-            Effect::Nothing
+        Event::Fault { .. } => fault(tasks, tid),
+        Event::Restart { task, .. } => {
+            let supervised = |found: &&mut Task| matches!(found.on_fault, OnFault::Report { to, .. } if to == tid);
+            match tasks.get_mut(task).filter(supervised) {
+                // A task that has faulted starts anew, with no notification.
+                Some(found) if matches!(found.state, TaskState::Faulted) => {
+                    found.state = TaskState::Runnable;
+                    found.pending = 0;
+                    Effect::Restart { task }
+                }
+                Some(_) => Effect::Nothing,
+                None => fault(tasks, tid),
+            }
         }
         Event::Send { to, .. } => {
             let receiver = state(tasks, to).filter(|_| permitted(channels, tid, to));
@@ -231,10 +253,7 @@ fn apply(tasks: &mut [Task], tables: Tables, tid: usize, event: Event) -> Effect
                     set(tasks, tid, TaskState::Sending(to));
                     Effect::Nothing
                 }
-                None => {
-                    stop(tasks, tid);
-                    Effect::Nothing
-                }
+                None => fault(tasks, tid),
             }
         }
         Event::Receive { .. } => {
@@ -270,16 +289,14 @@ fn apply(tasks: &mut [Task], tables: Tables, tid: usize, event: Event) -> Effect
                 set(tasks, to, TaskState::Runnable);
                 Effect::Message { from: tid, to }
             } else {
-                stop(tasks, tid);
-                Effect::Nothing
+                fault(tasks, tid)
             }
         }
         Event::Notify { to, bits, .. } => {
             if to < tasks.len() && bits != 0 && allowed(signals, tid, to, bits) {
                 signal(tasks, to, bits)
             } else {
-                stop(tasks, tid);
-                Effect::Nothing
+                fault(tasks, tid)
             }
         }
     }
@@ -365,7 +382,14 @@ pub fn same_tasks(left: &[Task], right: &[Task]) -> bool {
 }
 
 fn same_task(left: &Task, right: &Task) -> bool {
+    // What a fault means, the supervisor and the notifications for it.
+    let policy = |task: &Task| match task.on_fault {
+        OnFault::Stop => (0, 0, 0),
+        OnFault::Halt => (1, 0, 0),
+        OnFault::Report { to, bits } => (2, to, bits),
+    };
     left.priority == right.priority
+        && policy(left) == policy(right)
         && stored(left.state) == stored(right.state)
         && left.pending == right.pending
 }
@@ -379,6 +403,8 @@ pub fn same_effect(left: &Effect, right: &Effect) -> bool {
         Effect::Message { from, to } => (1, from, to, 0),
         Effect::Notification { to, bits } => (2, 0, to, bits),
         Effect::Enable { line } => (3, 0, 0, line),
+        Effect::Restart { task } => (4, 0, task, 0),
+        Effect::Halt => (5, 0, 0, 0),
     };
     parts(left) == parts(right)
 }
@@ -397,6 +423,7 @@ pub fn same_event(left: &Event, right: &Event) -> bool {
         Event::Notify { to, bits, .. } => (6, to, u64::from(bits)),
         Event::Enable { line, .. } => (7, 0, u64::from(line)),
         Event::Interrupt { line } => (8, 0, u64::from(line)),
+        Event::Restart { task, .. } => (9, task, 0),
     };
     source(left) == source(right) && parts(left) == parts(right)
 }
@@ -506,6 +533,7 @@ fn on_two_copies(tasks: &[Task], run: impl FnOnce(&mut [Task], &mut [Task]) -> b
 
 const IDLE: Task = Task {
     priority: 0,
+    on_fault: OnFault::Stop,
     state: TaskState::Faulted,
     pending: 0,
 };
@@ -532,9 +560,21 @@ mod proofs {
         }
     }
 
+    pub(crate) fn any_policy() -> OnFault {
+        match kani::any::<u8>() {
+            0 => OnFault::Stop,
+            1 => OnFault::Halt,
+            _ => OnFault::Report {
+                to: kani::any(),
+                bits: kani::any(),
+            },
+        }
+    }
+
     fn any_table() -> [Task; exhaustive::MAX_TASKS] {
         core::array::from_fn(|_| Task {
             priority: kani::any(),
+            on_fault: any_policy(),
             state: any_state(),
             pending: kani::any(),
         })
@@ -609,6 +649,8 @@ mod proofs {
     // MODEL-CHECKS: REQ-NTF-002
     // MODEL-CHECKS: REQ-IRQ-001
     // MODEL-CHECKS: REQ-IRQ-002
+    // MODEL-CHECKS: REQ-SUP-001
+    // MODEL-CHECKS: REQ-SUP-002
     #[kani::proof]
     #[kani::unwind(5)]
     fn step_agrees_with_model() {
@@ -632,6 +674,7 @@ mod proofs {
             5 => Event::Notify { tid, to, bits },
             6 => Event::Enable { tid, line },
             7 => Event::Interrupt { line },
+            8 => Event::Restart { tid, task: to },
             _ => Event::Sleep { tid, wake_at },
         };
         for len in 0..=table.len() {

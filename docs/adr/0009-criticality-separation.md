@@ -1,8 +1,8 @@
 # ADR 0009: Separating tasks of different criticality
 
-Date: 2026-12-06. Status: accepted. The rules about memory, urgency and
-dependencies are in the validator (ADR 0011, ADR 0015); the rule about
-faults follows with the supervisor in Phase 3, and time budgets in Phase 5.
+Date: 2026-12-06. Status: accepted. The rules about memory, urgency,
+dependencies and faults are in the validator (ADR 0011, ADR 0015,
+ADR 0018); time budgets follow in Phase 5.
 
 ## TL;DR
 
@@ -43,7 +43,9 @@ task is wrong or hostile.
    - *Dependencies.* The more critical task never waits for the less
      critical one: it does not call it and does not block on it.
    - *Faults.* The fault of the less critical task never stops or restarts
-     the more critical one. The supervisor is at the highest level.
+     the more critical one. Only the fault of a task that no other is more
+     critical than may stop the system, and a supervisor is at least as
+     critical as each task that it supervises.
 3. **The validator is part of the core**: proven in Lean, run at build
    time, and run again at boot before the first task starts.
 4. **No run-time mechanism.** The kernel does not know about criticality.
@@ -66,4 +68,4 @@ task is wrong or hostile.
   the configuration format of ADR 0011. The dependency rule follows from
   REQ-CFG-003 and REQ-CFG-007: a task waits only for a more urgent task,
   which is at least as critical (`Valid.sends_upwards`, ADR 0015). The
-  fault rule follows with the supervisor in Phase 3.
+  fault rule is REQ-CFG-009, proven with the fault policy of ADR 0018.

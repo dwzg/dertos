@@ -133,6 +133,7 @@ const SCENARIOS: &[&str] = &[
     "ipc",
     "notify",
     "irq",
+    "supervisor",
     "selftest",
 ];
 const EXPECTED_DIR: &str = "boards/qemu/expected";

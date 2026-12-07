@@ -17,6 +17,12 @@
 //! notifies = [{ task = "store", bits = 0b11 }]
 //!                     # the tasks it may notify, each with the notifications
 //!                     # it may set for it (one bit each), or left out
+//! fault = { task = "watch", bits = 0b1 }
+//!                     # what a fault of the task means: "stop", only the
+//!                     # task stops (so if left out); "halt", the system
+//!                     # goes to its safe state; or the task that
+//!                     # supervises it, which is notified so and may
+//!                     # restart it
 //! devices = [{ device = "uart", bits = 0b100 }]
 //!                     # the devices of the machine that are its own, each
 //!                     # with the notification that its interrupt sets (left
@@ -45,7 +51,7 @@
 use std::fmt::{self, Display, Formatter};
 
 use dertos_core::config::{
-    Access, Channel, Interrupt, Owner, Region, Signal, TaskConfig, validate,
+    Access, Channel, Interrupt, OnFault, Owner, Region, Signal, TaskConfig, validate,
 };
 use serde::Deserialize;
 
@@ -130,6 +136,23 @@ struct TaskDescription {
     notifies: Vec<SignalDescription>,
     #[serde(default)]
     devices: Vec<DeviceDescription>,
+    #[serde(default)]
+    fault: FaultDescription,
+}
+
+/// What a fault of a task means: `"stop"`, `"halt"`, or its supervisor and
+/// the notifications that the supervisor gets.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum FaultDescription {
+    Named(String),
+    Report(SignalDescription),
+}
+
+impl Default for FaultDescription {
+    fn default() -> Self {
+        Self::Named("stop".to_owned())
+    }
 }
 
 #[derive(Deserialize)]
@@ -188,6 +211,7 @@ impl System {
         let description: Description = toml::from_str(description).map_err(|e| e.to_string())?;
         let described = &description.tasks;
         let (mut channels, mut signals) = (vec![], vec![]);
+        let mut policies = vec![];
         // The devices that tasks have, each with its task.
         let mut owned: Vec<(usize, &Device)> = vec![];
         let mut interrupts = vec![];
@@ -240,6 +264,7 @@ impl System {
                     bits,
                 });
             }
+            policies.push(policy(described, task)?);
             for given in &task.devices {
                 let (name, bits) = (&given.device, given.bits);
                 let refuse = |why| Err(format!("task `{}` has device `{name}`, {why}", task.name));
@@ -340,11 +365,12 @@ impl System {
             ));
         }
 
-        let tasks: Vec<_> = (described.iter().zip(first_stack..))
-            .map(|(task, stack)| TaskConfig {
+        let tasks: Vec<_> = (described.iter().zip(first_stack..).zip(policies))
+            .map(|((task, stack), on_fault)| TaskConfig {
                 priority: task.priority,
                 criticality: task.criticality,
                 stack,
+                on_fault,
             })
             .collect();
         assert!(
@@ -376,6 +402,51 @@ pub fn names(description: &str) -> Result<Vec<String>, String> {
     let description: Description = toml::from_str(description).map_err(|e| e.to_string())?;
     let tasks = description.tasks.into_iter();
     Ok(tasks.map(|task| task.name).collect())
+}
+
+/// What a fault of `task` means, as its description says. Refuses what
+/// could stop or restart a task that is more critical than it.
+// IMPLEMENTS: REQ-CFG-010
+fn policy(described: &[TaskDescription], task: &TaskDescription) -> Result<OnFault, String> {
+    let name = &task.name;
+    match &task.fault {
+        FaultDescription::Named(fault) if fault == "stop" => Ok(OnFault::Stop),
+        FaultDescription::Named(fault) if fault == "halt" => {
+            match described
+                .iter()
+                .find(|other| other.criticality > task.criticality)
+            {
+                Some(other) => Err(format!(
+                    "a fault of task `{name}` halts the system, but task `{}` is more critical",
+                    other.name
+                )),
+                None => Ok(OnFault::Halt),
+            }
+        }
+        FaultDescription::Named(fault) => Err(format!(
+            "a fault of task `{name}` means `{fault}`, which is neither `stop` nor `halt`"
+        )),
+        FaultDescription::Report(SignalDescription {
+            task: supervisor,
+            bits,
+        }) => {
+            let refuse = |why| {
+                Err(format!(
+                    "task `{name}` is supervised by `{supervisor}`, {why}"
+                ))
+            };
+            let Some(to) = described.iter().position(|other| other.name == *supervisor) else {
+                return refuse("which is not a task of this system");
+            };
+            if described[to].criticality < task.criticality {
+                return refuse("which is less critical");
+            }
+            if *bits == 0 {
+                return refuse("but with no notification");
+            }
+            Ok(OnFault::Report { to, bits: *bits })
+        }
+    }
 }
 
 /// Whether a task can be given `registers` as a region: a power of two of
@@ -454,7 +525,7 @@ impl Display for System {
         writeln!(f, "// Generated by dertos-config. Do not edit.")?;
         writeln!(
             f,
-            "use dertos_kernel::config::{{Access, Channel, Interrupt, Owner, Region, Signal, TaskConfig}};"
+            "use dertos_kernel::config::{{\n    Access, Channel, Interrupt, OnFault, Owner, Region, Signal, TaskConfig,\n}};"
         )?;
 
         writeln!(f, "\nconst TASKS: [TaskConfig; {}] = [", self.tasks.len())?;
@@ -463,10 +534,18 @@ impl Display for System {
                 priority,
                 criticality,
                 stack,
+                on_fault,
             } = task;
+            let on_fault = match on_fault {
+                OnFault::Stop => "OnFault::Stop".to_owned(),
+                OnFault::Halt => "OnFault::Halt".to_owned(),
+                OnFault::Report { to, bits } => {
+                    format!("OnFault::Report {{ to: {to}, bits: {bits:#x} }}")
+                }
+            };
             writeln!(
                 f,
-                "    TaskConfig {{ priority: {priority}, criticality: {criticality}, stack: {stack} }},"
+                "    TaskConfig {{ priority: {priority}, criticality: {criticality}, stack: {stack}, on_fault: {on_fault} }},"
             )?;
         }
         writeln!(f, "];")?;
@@ -891,6 +970,65 @@ mod tests {
         );
     }
 
+    // TESTS: REQ-CFG-010
+    #[test]
+    fn a_task_says_what_its_fault_means() {
+        let tasks = task("store", 0, 1, 256) + &task("clock", 1, 0, 256);
+        // Of the more critical task and of the less critical one.
+        let faults = |first: &str, second: &str| {
+            let first = format!("code = 1024\nfault = {first}\n");
+            tasks.replacen("code = 1024\n", &first, 1) + &format!("fault = {second}\n")
+        };
+        let policies = |description: &str| {
+            let system = laid_out(description, RAM).unwrap();
+            let policy = |task: &TaskConfig| match task.on_fault {
+                OnFault::Stop => (0, 0, 0),
+                OnFault::Halt => (1, 0, 0),
+                OnFault::Report { to, bits } => (2, to, bits),
+            };
+            system.tasks.iter().map(policy).collect::<Vec<_>>()
+        };
+        // Nothing said: the task stops, and nothing else happens.
+        assert_eq!(policies(&tasks), [(0, 0, 0), (0, 0, 0)]);
+        assert_eq!(
+            policies(&faults(r#""halt""#, r#""stop""#)),
+            [(1, 0, 0), (0, 0, 0)]
+        );
+        let supervised = r#"{ task = "store", bits = 0b110 }"#;
+        assert_eq!(
+            policies(&faults(supervised, supervised)),
+            [(2, 0, 0b110), (2, 0, 0b110)]
+        );
+
+        let refused = |first: &str, second: &str| reason(&faults(first, second), RAM);
+        assert_eq!(
+            refused(r#""stop""#, r#""halt""#),
+            "a fault of task `clock` halts the system, but task `store` is more critical"
+        );
+        assert_eq!(
+            refused(r#""restart""#, r#""stop""#),
+            "a fault of task `store` means `restart`, which is neither `stop` nor `halt`"
+        );
+        assert_eq!(
+            refused(r#"{ task = "clock", bits = 1 }"#, r#""stop""#),
+            "task `store` is supervised by `clock`, which is less critical"
+        );
+        assert_eq!(
+            refused(r#""stop""#, r#"{ task = "watch", bits = 1 }"#),
+            "task `clock` is supervised by `watch`, which is not a task of this system"
+        );
+        assert_eq!(
+            refused(r#""stop""#, r#"{ task = "store", bits = 0 }"#),
+            "task `clock` is supervised by `store`, but with no notification"
+        );
+        // Among equally critical tasks, either may halt the system.
+        let equals = task("store", 0, 1, 256) + "fault = \"halt\"\n" + &task("clock", 1, 1, 256);
+        assert_eq!(
+            policies(&(equals + "fault = \"halt\"\n")),
+            [(1, 0, 0), (1, 0, 0)]
+        );
+    }
+
     // TESTS: REQ-CFG-008
     #[test]
     fn a_task_names_the_devices_that_are_its_own() {
@@ -983,7 +1121,10 @@ mod tests {
         let description = task("measure", 0, 1, 1024)
             + &task("report", 1, 0, 256)
             + "sends = [\"measure\"]\nnotifies = [{ task = \"measure\", bits = 6 }]\n"
-            + "devices = [{ device = \"uart\", bits = 8 }]\n";
+            + "devices = [{ device = \"uart\", bits = 8 }]\n"
+            + "fault = { task = \"measure\", bits = 16 }\n";
+        let description =
+            description.replacen("code = 1024\n", "code = 1024\nfault = \"halt\"\n", 1);
         let mut system = laid_out(&description, RAM).unwrap();
         // The generator makes no read-only and no shared region so far; one
         // is printed all the same.
@@ -991,11 +1132,13 @@ mod tests {
         system.regions[2].shared = true;
 
         let expected = r#"// Generated by dertos-config. Do not edit.
-use dertos_kernel::config::{Access, Channel, Interrupt, Owner, Region, Signal, TaskConfig};
+use dertos_kernel::config::{
+    Access, Channel, Interrupt, OnFault, Owner, Region, Signal, TaskConfig,
+};
 
 const TASKS: [TaskConfig; 2] = [
-    TaskConfig { priority: 0, criticality: 1, stack: 2 },
-    TaskConfig { priority: 1, criticality: 0, stack: 3 },
+    TaskConfig { priority: 0, criticality: 1, stack: 2, on_fault: OnFault::Halt },
+    TaskConfig { priority: 1, criticality: 0, stack: 3, on_fault: OnFault::Report { to: 0, bits: 0x10 } },
 ];
 
 const REGIONS: [Region; 7] = [

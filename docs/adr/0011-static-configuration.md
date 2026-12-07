@@ -83,8 +83,8 @@ in a generated file.
   once at build time and once at boot.
 - Who may send messages to whom is a third flat table, `channels`, added
   with ADR 0015. It carries the rule of ADR 0009 about dependencies. The
-  rule about faults is not in the tables yet; it needs the fault policy
-  of Phase 3.
+  rule about faults came with ADR 0018: what a fault of a task means is
+  a field of the task's entry, and the validator judges it.
 - Who may notify whom, and with what, is a fourth flat table, `signals`,
   added with ADR 0016. The validator does not judge it: a notification
   makes nobody wait, so no rule about urgency or criticality applies.

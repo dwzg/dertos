@@ -179,6 +179,24 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
     ),
     (
         Fault {
+            about: "Cortex-M: the other variables of a task are not set to zero",
+            file: USER,
+            original: "    str r2, [r0], #4\n    b 1b\n",
+            seeded: "    adds r0, r0, #4\n    b 1b\n",
+        },
+        "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "RISC-V: the other variables of a task are not set to zero",
+            file: USER,
+            original: "    sw zero, 0(t0)\n    addi t0, t0, 4\n    j 1b\n",
+            seeded: "    addi t0, t0, 4\n    j 1b\n",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
             about: "RISC-V: a task can execute what it can write",
             file: PMP,
             original: "Access::ReadWrite => READ | WRITE,",
@@ -394,6 +412,33 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
             seeded: "[line.wrapping_add(1), 0, 0, 0]",
         },
         "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "A supervisor restarts the task next to the one it names",
+            file: USER,
+            original: "syscall(SYS_RESTART, task, [0; 4]);",
+            seeded: "syscall(SYS_RESTART, task.wrapping_add(1), [0; 4]);",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "A task that is restarted continues where it faulted",
+            file: KERNEL,
+            original: "(Some(context), Some(fresh)) => *context = fresh,",
+            seeded: "(Some(_), Some(_)) => {}",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "The fault of a task that means the safe state stops only the task",
+            file: KERNEL,
+            original: "Effect::Halt => self.board.halt(Halt::TaskFault),",
+            seeded: "Effect::Halt => return,",
+        },
+        "mps2-an386",
     ),
 ];
 

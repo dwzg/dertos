@@ -1,13 +1,14 @@
 //! Comparison of the core with the model by enumeration.
 //!
 //! Tables of up to [`MAX_TASKS`] tasks, with combinations of a few
-//! representative priorities, states and notifications, are put through
-//! every function with every representative event and time: every table of
-//! up to two tasks, and every seventeenth of those of three. No memory
+//! representative priorities, states and notifications, and with two ways
+//! in which their faults are dealt with, are put through every function
+//! with every representative event and time: every table of up to two
+//! tasks, and every fifty-third of those of three. No memory
 //! allocation and no randomness, so the same check runs on the development
 //! machine and on every target, and visits the same cases everywhere.
 
-use dertos_core::config::{Channel, Interrupt, Signal};
+use dertos_core::config::{Channel, Interrupt, OnFault, Signal};
 use dertos_core::kernel::{self, Event};
 use dertos_core::task::{Task, TaskState};
 
@@ -24,7 +25,7 @@ pub const MAX_TASKS: usize = 3;
 const PRIORITIES: [u8; 2] = [0, u8::MAX];
 const TIMES: [u64; 2] = [0, u64::MAX];
 const TIDS: [usize; 5] = [0, 1, 2, MAX_TASKS, usize::MAX];
-const NUMBERS: [u32; 8] = [0, 1, 2, 3, 4, 5, 6, u32::MAX];
+const NUMBERS: [u32; 9] = [0, 1, 2, 3, 4, 5, 6, 7, u32::MAX];
 
 /// The tasks that a task is made to wait for, and that a message or an
 /// answer is addressed to: two that can exist, and one that cannot.
@@ -76,6 +77,19 @@ const INTERRUPTS: [Interrupt; 3] = [
     },
 ];
 
+/// What the faults of the tasks of a table mean, in two ways. The safe
+/// state for the first task, which is the supervisor of the second, which
+/// is that of the third but gets no notification. And a supervisor that
+/// comes later in the table, one that cannot exist, and none.
+const POLICIES: [[OnFault; MAX_TASKS]; 2] = [
+    [OnFault::Halt, report(0, 0b1000), report(1, 0)],
+    [report(1, 0b1000), report(MAX_TASKS, 0b1000), OnFault::Stop],
+];
+
+const fn report(to: usize, bits: u32) -> OnFault {
+    OnFault::Report { to, bits }
+}
+
 /// The interrupt lines: those of the table, and one that it does not have.
 const LINES: [u32; 3] = [0, 1, 2];
 
@@ -97,7 +111,7 @@ const VARIANTS: usize = PRIORITIES.len() * PENDING.len() * STATES;
 /// Of the tables of each length, every how manyeth is visited. The step for
 /// the longest has no divisor in common with [`VARIANTS`], so every kind of
 /// task is still met at every place in the table.
-const EVERY: [usize; MAX_TASKS + 1] = [1, 1, 1, 17];
+const EVERY: [usize; MAX_TASKS + 1] = [1, 1, 1, 53];
 
 /// The task with the given number below [`VARIANTS`].
 fn task(variant: usize) -> Task {
@@ -114,6 +128,7 @@ fn task(variant: usize) -> Task {
     };
     Task {
         priority,
+        on_fault: OnFault::Stop,
         state,
         pending,
     }
@@ -133,6 +148,9 @@ fn for_each_event(
             visit(&|| Event::Enable { tid, line })?;
         }
         visit(&|| Event::Fault { tid })?;
+        for task in PARTNERS {
+            visit(&|| Event::Restart { tid, task })?;
+        }
         visit(&|| Event::Receive { tid })?;
         for wake_at in TIMES {
             visit(&|| Event::Sleep { tid, wake_at })?;
@@ -191,17 +209,22 @@ pub fn check() -> Result<u32, &'static str> {
     for len in 0..=MAX_TASKS {
         // Each table of this length is a number with one digit per task.
         for table in (0..VARIANTS.pow(len as u32)).step_by(EVERY[len]) {
-            let mut tasks = [IDLE; MAX_TASKS];
-            let mut digits = table;
-            for slot in &mut tasks[..len] {
-                *slot = task(digits % VARIANTS);
-                digits /= VARIANTS;
-            }
-            for now in TIMES {
-                for_each_event(|event| {
-                    cases += 1;
-                    compare(&tasks[..len], TABLES, event, now)
-                })?;
+            for policies in POLICIES {
+                let mut tasks = [IDLE; MAX_TASKS];
+                let mut digits = table;
+                for (slot, on_fault) in tasks[..len].iter_mut().zip(policies) {
+                    *slot = Task {
+                        on_fault,
+                        ..task(digits % VARIANTS)
+                    };
+                    digits /= VARIANTS;
+                }
+                for now in TIMES {
+                    for_each_event(|event| {
+                        cases += 1;
+                        compare(&tasks[..len], TABLES, event, now)
+                    })?;
+                }
             }
         }
     }
@@ -220,11 +243,12 @@ mod tests {
         assert_eq!(check(), Ok(CASES));
     }
 
-    /// What `check` returns, worked out by hand: 360 system calls, 44 states
+    /// What `check` returns, worked out by hand: 405 system calls, 44 states
     /// and 256 times 6 contents of what is kept of one, and for each of
-    /// 1 + 44 + 1936 + 5011 tables, 2 times and 114 events. The `selftest`
-    /// scenario prints the same number on every target.
-    const CASES: u32 = 360 + 44 + 256 * 6 + 6992 * 2 * 114;
+    /// 1 + 44 + 1936 + 1608 tables, 2 ways to deal with faults, 2 times and
+    /// 129 events. The `selftest` scenario prints the same number on every
+    /// target.
+    const CASES: u32 = 405 + 44 + 256 * 6 + 3589 * 2 * 2 * 129;
 
     #[test]
     fn every_kind_of_task_is_enumerated() {

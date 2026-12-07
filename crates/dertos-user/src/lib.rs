@@ -33,7 +33,7 @@ use core::arch::asm;
 use core::panic::PanicInfo;
 
 use dertos_core::kernel::{
-    SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_SEND, SYS_SLEEP_UNTIL,
+    SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_RESTART, SYS_SEND, SYS_SLEEP_UNTIL,
 };
 
 /// What a task sends to another, and what it gets as an answer: four words,
@@ -127,6 +127,15 @@ pub fn notify(to: usize, bits: u32) {
 // IMPLEMENTS: REQ-IRQ-003
 pub fn enable(line: u32) {
     syscall(SYS_ENABLE, 0, [line, 0, 0, 0]);
+}
+
+/// Restarts task `task`, which has faulted and whose supervisor the caller
+/// is: it starts anew, with its variables as at its first start and no
+/// notification. A task that has not faulted is left alone. A task that
+/// restarts a task whose supervisor it is not is stopped.
+// IMPLEMENTS: REQ-SUP-003
+pub fn restart(task: usize) {
+    syscall(SYS_RESTART, task, [0; 4]);
 }
 
 /// Answers the message of task `to`, which continues with `message`. A task

@@ -58,10 +58,12 @@ pub fn pick_next(tasks: &[Task]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::OnFault;
 
     const fn task(priority: u8, state: TaskState) -> Task {
         Task {
             priority,
+            on_fault: OnFault::Stop,
             state,
             pending: 0,
         }

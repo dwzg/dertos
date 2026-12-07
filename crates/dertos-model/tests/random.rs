@@ -12,9 +12,10 @@
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use dertos_core::config::{Access, Channel, Interrupt, Owner, Region, Signal, TaskConfig};
+use dertos_core::config::{Access, Channel, Interrupt, OnFault, Owner, Region, Signal, TaskConfig};
 use dertos_core::kernel::{
-    self, Effect, Event, SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_SEND, SYS_SLEEP_UNTIL,
+    self, Effect, Event, SYS_ENABLE, SYS_NOTIFY, SYS_RECEIVE, SYS_REPLY, SYS_RESTART, SYS_SEND,
+    SYS_SLEEP_UNTIL,
 };
 use dertos_core::task::{Task, TaskState};
 use dertos_kernel::{Board, Halt, Kernel, NOTIFIED, OK, Registers, Trap};
@@ -27,7 +28,34 @@ const TASKS: usize = 6;
 /// copied freely (nothing in the kernel needs it), so the tests generate
 /// recipes and build the real values from them.
 #[derive(Clone, Copy, Debug)]
-struct TaskRecipe(u8, StateRecipe, u32);
+struct TaskRecipe(u8, StateRecipe, u32, PolicyRecipe);
+
+/// What the fault of a task means.
+#[derive(Clone, Copy, Debug)]
+enum PolicyRecipe {
+    Stop,
+    Halt,
+    Report(usize, u32),
+}
+
+impl PolicyRecipe {
+    fn on_fault(self) -> OnFault {
+        match self {
+            PolicyRecipe::Stop => OnFault::Stop,
+            PolicyRecipe::Halt => OnFault::Halt,
+            PolicyRecipe::Report(to, bits) => OnFault::Report { to, bits },
+        }
+    }
+}
+
+/// Any fault policy with a supervisor below `tasks`.
+fn any_policy(tasks: usize) -> impl Strategy<Value = PolicyRecipe> {
+    prop_oneof![
+        Just(PolicyRecipe::Stop),
+        Just(PolicyRecipe::Halt),
+        (0..tasks, 0..8u32).prop_map(|(to, bits)| PolicyRecipe::Report(to, bits)),
+    ]
+}
 
 #[derive(Clone, Copy, Debug)]
 enum StateRecipe {
@@ -51,6 +79,7 @@ impl TaskRecipe {
         };
         Task {
             priority: self.0,
+            on_fault: self.3.on_fault(),
             state,
             pending: self.2,
         }
@@ -68,8 +97,9 @@ fn any_task() -> impl Strategy<Value = TaskRecipe> {
         (0..TASKS + 1).prop_map(StateRecipe::Awaiting),
     ];
     let pending = prop_oneof![Just(0u32), 0..8u32, any::<u32>()];
-    (0..4u8, state, pending)
-        .prop_map(|(priority, state, pending)| TaskRecipe(priority, state, pending))
+    // Now and then the supervisor is a task that does not exist.
+    (0..4u8, state, pending, any_policy(TASKS + 1))
+        .prop_map(|(priority, state, pending, policy)| TaskRecipe(priority, state, pending, policy))
 }
 
 /// A recipe for an event.
@@ -84,6 +114,7 @@ enum Recipe {
     Notify(usize, usize, u32),
     Enable(usize, u32),
     Interrupt(u32),
+    Restart(usize, usize),
 }
 
 impl Recipe {
@@ -98,6 +129,7 @@ impl Recipe {
             Recipe::Notify(tid, to, bits) => Event::Notify { tid, to, bits },
             Recipe::Enable(tid, line) => Event::Enable { tid, line },
             Recipe::Interrupt(line) => Event::Interrupt { line },
+            Recipe::Restart(tid, task) => Event::Restart { tid, task },
         }
     }
 }
@@ -150,7 +182,9 @@ fn any_recipe() -> impl Strategy<Value = Recipe> {
         (tid.clone(), to.clone()).prop_map(|(tid, to)| Recipe::Send(tid, to)),
         tid.clone().prop_map(Recipe::Receive),
         (tid.clone(), to.clone()).prop_map(|(tid, to)| Recipe::Reply(tid, to)),
-        (tid.clone(), to, 0..8u32).prop_map(|(tid, to, bits)| Recipe::Notify(tid, to, bits)),
+        (tid.clone(), to.clone(), 0..8u32)
+            .prop_map(|(tid, to, bits)| Recipe::Notify(tid, to, bits)),
+        (tid.clone(), to).prop_map(|(tid, task)| Recipe::Restart(tid, task)),
         (tid, 0..LINES + 1).prop_map(|(tid, line)| Recipe::Enable(tid, line)),
         (0..LINES + 1).prop_map(Recipe::Interrupt),
     ]
@@ -169,6 +203,8 @@ proptest! {
     // TESTS: REQ-NTF-002
     // TESTS: REQ-IRQ-001
     // TESTS: REQ-IRQ-002
+    // TESTS: REQ-SUP-001
+    // TESTS: REQ-SUP-002
     #[test]
     fn core_follows_the_model_through_a_sequence_of_events(
         tasks in prop::collection::vec(any_task(), 0..=TASKS),
@@ -203,7 +239,7 @@ proptest! {
     #[test]
     fn syscall_decoding_follows_the_model(
         tid: usize,
-        number in 0..8u32,
+        number in 0..9u32,
         partner: usize,
         bits: u32,
         time: u64,
@@ -289,6 +325,7 @@ fn any_action() -> impl Strategy<Value = Action> {
         3 => Just(SYS_REPLY),
         3 => Just(SYS_NOTIFY),
         3 => Just(SYS_ENABLE),
+        3 => Just(SYS_RESTART),
         1 => any::<u32>(),
     ];
     let partner = prop_oneof![8 => 0..TASKS as u32 + 1, 1 => any::<u32>()];
@@ -318,23 +355,27 @@ proptest! {
     // TESTS: REQ-IPC-005
     // TESTS: REQ-NTF-004
     // TESTS: REQ-IRQ-003
+    // TESTS: REQ-SUP-003
     #[test]
     fn kernel_glue_carries_out_what_the_model_decides(
         priorities in prop::array::uniform::<_, TASKS>(0..3u8),
+        policies in prop::array::uniform::<_, TASKS>(any_policy(TASKS)),
         pairs in prop::collection::vec((0..TASKS, 0..TASKS), 0..16),
         grants in prop::collection::vec((0..TASKS, 0..TASKS, 0..8u32), 0..16),
         owners in any_owners(),
         actions in prop::collection::vec((any_action(), 0..20u64), 1..80),
     ) {
-        let tasks = priorities.map(|priority| Task {
-            priority,
+        let tasks: [Task; TASKS] = std::array::from_fn(|tid| Task {
+            priority: priorities[tid],
+            on_fault: policies[tid].on_fault(),
             state: TaskState::Runnable,
             pending: 0,
         });
         // The registers of a task are one number here. It is unique and
         // changes every time the task is interrupted, so a mixed-up or
         // stale one is noticed.
-        let mut registers: [usize; TASKS] = std::array::from_fn(|tid| 1000 * (tid + 1));
+        let fresh = |tid: usize| 1000 * (tid + 1);
+        let mut registers: [usize; TASKS] = std::array::from_fn(fresh);
         // The six words that each task finds when it continues.
         let mut words = [[0u32; 6]; TASKS];
         // Of the pairs of tasks, those that may be channels.
@@ -356,11 +397,13 @@ proptest! {
         let mut current: Option<usize> = None;
 
         let board = TestBoard::default();
-        // A stack of its own for each task makes the configuration valid.
+        // A stack of its own for each task makes the configuration valid:
+        // no task is more critical than another, so any fault policy is.
         let config: [TaskConfig; TASKS] = std::array::from_fn(|tid| TaskConfig {
             priority: priorities[tid],
             criticality: 0,
             stack: tid,
+            on_fault: policies[tid].on_fault(),
         });
         let regions: [Region; TASKS] = std::array::from_fn(|tid| Region {
             owner: Owner::Task(tid),
@@ -369,9 +412,15 @@ proptest! {
             access: Access::ReadWrite,
             shared: false,
         });
-        let start = |tid: usize, _| Some(Saved { id: registers[tid], words: words[tid] });
-        let mut kernel =
-            Kernel::boot(&board, &config, &regions, &channels, &signals, &interrupts, start);
+        let mut kernel = Kernel::boot(
+            &board,
+            &config,
+            &regions,
+            &channels,
+            &signals,
+            &interrupts,
+            |_, tid, _| Some(Saved { id: 1000 * (tid + 1), words: [0; 6] }),
+        );
         prop_assert_eq!(board.enabled.get(), enabled);
         // A position in the stack of a task, and one in no stack.
         let in_stack = |tid: usize| {
@@ -419,10 +468,15 @@ proptest! {
                 words[tid] = call;
             }
             let expected = model::step(&mut model_tasks, tables, event, now);
-            // What is handed to a task replaces its words; nothing else
-            // changes any.
+            // What is handed to a task replaces its words, and a task that
+            // is restarted has the registers that it started with; nothing
+            // else changes any.
             match expected.effect {
-                Effect::Nothing => {}
+                Effect::Nothing | Effect::Halt => {}
+                Effect::Restart { task } => {
+                    registers[task] = fresh(task);
+                    words[task] = nothing;
+                }
                 Effect::Enable { line } => enabled |= 1 << line,
                 Effect::Message { from, to } => {
                     let [_, _, message @ ..] = words[from];
@@ -437,12 +491,23 @@ proptest! {
             let entered = catch_unwind(AssertUnwindSafe(|| {
                 kernel.enter(trap, &mut context, stack)
             }));
-            let Ok(resumes) = entered else {
-                // The kernel halted: only right when nothing can run again.
-                prop_assert!(expected.run.is_none() && expected.wake_at.is_none());
-                break;
+            // The kernel halts when the fault of a task means that, and
+            // when nothing can run again; never else.
+            let halts = match expected.effect {
+                Effect::Halt => Some(Halt::TaskFault),
+                _ if expected.run.is_none() && expected.wake_at.is_none() => {
+                    Some(Halt::NothingToRun)
+                }
+                _ => None,
             };
-            prop_assert!(expected.run.is_some() || expected.wake_at.is_some());
+            let resumes = match entered {
+                Ok(resumes) => resumes,
+                Err(reason) => {
+                    prop_assert_eq!(reason.downcast_ref::<Halt>().copied(), halts);
+                    break;
+                }
+            };
+            prop_assert_eq!(halts, None);
             prop_assert_eq!(resumes, expected.run);
             prop_assert_eq!(resumes.map(|_| context.id), expected.run.map(|tid| registers[tid]));
             prop_assert_eq!(resumes.map(|_| context.words), expected.run.map(|tid| words[tid]));

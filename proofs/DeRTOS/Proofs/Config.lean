@@ -266,10 +266,61 @@ theorem yields_to_all_spec (tasks : Slice TaskConfig) (a : TaskConfig) :
   apply yields_to_all_loop_spec
   simp
 
+/-- The loop of `most_critical`. Invariant: `ok1` says whether none of the
+first `i` tasks is more critical than `level`. -/
+theorem most_critical_loop_spec (tasks : Slice TaskConfig) (level : U8)
+    (ok1 : Bool) (i : Usize)
+    (h : ok1 = true ↔ ∀ b ∈ tasks.val.take i.val, b.criticality.val ≤ level.val) :
+    config.most_critical_loop tasks level ok1 i
+      ⦃ r => r = true ↔ ∀ b ∈ tasks.val, b.criticality.val ≤ level.val ⦄ := by
+  unfold config.most_critical_loop
+  apply loop.spec_decr_nat (fun p => tasks.length - p.2.val)
+    (fun p => p.1 = true ↔ ∀ b ∈ tasks.val.take p.2.val, b.criticality.val ≤ level.val)
+    _ _ _ ?_ h
+  rintro ⟨ok1, i⟩ h
+  simp only [config.most_critical_loop.body]
+  simp only at h
+  split
+  case isFalse =>
+    have : tasks.val.take i.val = tasks.val := List.take_of_length_le (by scalar_tac)
+    simp_all
+  case isTrue =>
+    have hlt : i.val < tasks.val.length := by scalar_tac
+    step as ⟨b, hb⟩
+    split <;> step as ⟨i2, hi2⟩ <;>
+      refine ⟨?_, by scalar_tac⟩ <;>
+      simp_all [forall_take_succ hlt]
+
+@[step]
+theorem most_critical_spec (tasks : Slice TaskConfig) (level : U8) :
+    config.most_critical tasks level
+      ⦃ r => r = true ↔ ∀ b ∈ tasks.val, b.criticality.val ≤ level.val ⦄ := by
+  unfold config.most_critical
+  apply most_critical_loop_spec
+  simp
+
+@[step]
+theorem fault_valid_spec (tasks : Slice TaskConfig) (entry : TaskConfig) :
+    config.fault_valid tasks entry ⦃ r => r = true ↔ FaultOk tasks.val entry ⦄ := by
+  unfold config.fault_valid
+  cases hp : entry.on_fault <;> simp only []
+  · simp [FaultOk, hp]
+  · step as ⟨b, hb⟩
+    simp [FaultOk, hp, hb]
+  · rename_i supervisor bits
+    split
+    · have hlt : supervisor.val < tasks.val.length := by scalar_tac
+      step as ⟨s, hs⟩
+      have hget : tasks.val[supervisor.val]? = some s := by
+        rw [List.getElem?_eq_getElem hlt, hs]
+      simp [FaultOk, hp, hget]
+    · have : tasks.val[supervisor.val]? = none := by simp; scalar_tac
+      simp [FaultOk, hp, this]
+
 /-- What `tasks_valid` checks for the task at position `tid`. -/
 abbrev TaskOk (tasks : List TaskConfig) (regions : List Region) (tid : Nat)
     (entry : TaskConfig) : Prop :=
-  HasStack regions tid entry ∧ ∀ b ∈ tasks, Yields entry b
+  HasStack regions tid entry ∧ (∀ b ∈ tasks, Yields entry b) ∧ FaultOk tasks entry
 
 /-- The loop of `tasks_valid`. Invariant: `ok1` says whether the first `i`
 tasks are in order. -/
@@ -303,8 +354,13 @@ theorem tasks_valid_loop_spec (tasks : Slice TaskConfig) (regions : Slice Region
     step as ⟨b, hb⟩
     split
     · step as ⟨b1, hb1⟩
-      split <;> step as ⟨i2, hi2⟩ <;>
-        refine ⟨?_, by scalar_tac⟩ <;>
+      split
+      · step as ⟨b2, hb2⟩
+        split <;> step as ⟨i2, hi2⟩ <;>
+          refine ⟨?_, by scalar_tac⟩ <;>
+          simp_all [forall_lt_succ hlt, TaskOk]
+      · step as ⟨i2, hi2⟩
+        refine ⟨?_, by scalar_tac⟩
         simp_all [forall_lt_succ hlt, TaskOk]
     · step as ⟨i2, hi2⟩
       refine ⟨?_, by scalar_tac⟩
@@ -391,18 +447,24 @@ theorem valid_iff (tasks : List TaskConfig) (regions : List Region) (channels : 
   constructor
   · intro h
     exact ⟨fun r hr => ⟨h.wellFormed r hr, h.apart r hr⟩,
-      fun t x hx => ⟨h.ownStack t x hx, h.yields x (List.mem_of_getElem? hx)⟩, h.channels⟩
+      fun t x hx => ⟨h.ownStack t x hx, h.yields x (List.mem_of_getElem? hx),
+        h.faults x (List.mem_of_getElem? hx)⟩, h.channels⟩
   · rintro ⟨hr, ht, hc⟩
-    refine ⟨fun r h => (hr r h).1, fun a h => (hr a h).2, fun t x hx => (ht t x hx).1, ?_, hc⟩
-    intro a ha
-    obtain ⟨t, hx⟩ := List.getElem?_of_mem ha
-    exact (ht t a hx).2
+    refine ⟨fun r h => (hr r h).1, fun a h => (hr a h).2, fun t x hx => (ht t x hx).1, ?_, ?_,
+      hc⟩
+    · intro a ha
+      obtain ⟨t, hx⟩ := List.getElem?_of_mem ha
+      exact (ht t a hx).2.1
+    · intro a ha
+      obtain ⟨t, hx⟩ := List.getElem?_of_mem ha
+      exact (ht t a hx).2.2
 
 -- PROVES: REQ-KRN-001
 -- PROVES: REQ-CFG-001
 -- PROVES: REQ-CFG-002
 -- PROVES: REQ-CFG-003
 -- PROVES: REQ-CFG-007
+-- PROVES: REQ-CFG-009
 /-- `validate` never fails, and accepts exactly the valid configurations. -/
 @[step]
 theorem validate_spec (tasks : Slice TaskConfig) (regions : Slice Region)

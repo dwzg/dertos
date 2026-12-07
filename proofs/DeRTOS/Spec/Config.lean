@@ -68,6 +68,17 @@ A smaller number is a more urgent priority. -/
 def Yields (a b : TaskConfig) : Prop :=
   a.criticality.val < b.criticality.val → b.priority.val ≤ a.priority.val
 
+/-- A fault of the task stops or restarts no task that is more critical
+than it. If its fault means the safe state of the system, no task is more
+critical. If it has a supervisor, that task exists and is at least as
+critical. -/
+def FaultOk (tasks : List TaskConfig) (entry : TaskConfig) : Prop :=
+  match entry.on_fault with
+  | .Stop => True
+  | .Halt => ∀ b ∈ tasks, b.criticality.val ≤ entry.criticality.val
+  | .Report supervisor _ =>
+    ∃ s, tasks[supervisor.val]? = some s ∧ entry.criticality.val ≤ s.criticality.val
+
 /-- Both tasks of the channel exist, and the receiver is more urgent than
 the sender. A smaller number is a more urgent priority. -/
 def ChannelOk (tasks : List TaskConfig) (c : Channel) : Prop :=
@@ -87,6 +98,8 @@ structure Valid (tasks : List TaskConfig) (regions : List Region) (channels : Li
     HasStack regions tid entry
   -- Every task yields to every more critical task.
   yields : ∀ a ∈ tasks, ∀ b ∈ tasks, Yields a b
+  -- The fault of a task stops or restarts no more critical task.
+  faults : ∀ a ∈ tasks, FaultOk tasks a
   -- Every task sends only to more urgent tasks.
   channels : ∀ c ∈ channels, ChannelOk tasks c
 

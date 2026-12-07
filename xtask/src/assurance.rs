@@ -17,7 +17,7 @@ use crate::{build_board, capture, images, root, run, run_with, tools_dir};
 /// system describes, and does not link if it is larger.
 fn flash_budget(scenario: &str) -> u64 {
     if scenario == "selftest" {
-        16 * 1024
+        20 * 1024
     } else {
         10 * 1024
     }

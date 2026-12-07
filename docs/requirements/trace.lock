@@ -128,7 +128,7 @@ TESTS = "crates/dertos-arch-riscv32/src/pmp.rs: fn regions_that_the_entries_cann
 TESTS = "crates/dertos-kernel/src/lib.rs: fn the_regions_of_a_task_are_those_it_owns"
 
 [REQ-KRN-002]
-requirement = "b63da7746752221c"
+requirement = "ee4ddaf267b34c44"
 IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn step"
 PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem step_spec 42e1c6b31b844a8c"
 MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn step_agrees_with_model"
@@ -160,6 +160,7 @@ TESTS = "crates/dertos-core/src/kernel.rs: fn a_state_that_no_step_leaves_is_not
 TESTS = "crates/dertos-core/src/kernel.rs: fn a_step_leaves_a_consistent_state"
 TESTS = "crates/dertos-core/src/kernel.rs: fn a_task_that_waits_although_it_has_a_notification_is_not_consistent"
 TESTS = "crates/dertos-core/src/kernel.rs: fn a_task_that_waits_where_it_has_no_channel_is_not_consistent"
+TESTS = "crates/dertos-core/src/kernel.rs: fn faults_and_restarts_leave_a_consistent_state"
 TESTS = "crates/dertos-core/src/kernel.rs: fn interrupts_leave_a_consistent_state"
 TESTS = "crates/dertos-core/src/kernel.rs: fn messages_leave_a_consistent_state"
 TESTS = "crates/dertos-core/src/kernel.rs: fn notifications_leave_a_consistent_state"
@@ -177,12 +178,13 @@ TESTS = "crates/dertos-kernel/src/lib.rs: fn a_time_that_the_kernel_would_not_ha
 TESTS = "crates/dertos-model/src/exhaustive.rs: fn core_agrees_with_model_on_every_enumerated_case"
 
 [REQ-SYS-001]
-requirement = "51eaf8c88f99c026"
+requirement = "9e83de5efdcc273f"
 IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn syscall"
 PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem syscall_spec 8bf3985c2edc9d1e"
 MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn syscall_agrees_with_model"
 TESTS = "crates/dertos-core/src/kernel.rs: fn sleep_call_becomes_sleep_event"
 TESTS = "crates/dertos-core/src/kernel.rs: fn the_call_for_an_interrupt_names_its_line"
+TESTS = "crates/dertos-core/src/kernel.rs: fn the_call_to_restart_names_the_task"
 TESTS = "crates/dertos-core/src/kernel.rs: fn the_calls_for_messages_name_their_partner"
 TESTS = "crates/dertos-core/src/kernel.rs: fn unknown_call_is_a_fault"
 TESTS = "crates/dertos-model/src/exhaustive.rs: fn core_agrees_with_model_on_every_enumerated_case"
@@ -372,8 +374,45 @@ TESTS = "crates/dertos-arch-riscv32/src/plic.rs: fn a_source_has_one_bit_in_one_
 TESTS = "crates/dertos-arch-riscv32/src/plic.rs: fn what_is_no_source_has_none"
 TESTS = "crates/dertos-arch-riscv32/src/trap.rs: fn traps_are_decoded"
 
+[REQ-SUP-001]
+requirement = "14e7bfc0c44974d6"
+IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn step"
+PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem fault_spec 48fc506c81a9ab4a"
+MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn step_agrees_with_model"
+TESTS = "boards/qemu/tasks/src/bin/supervisor-watch.rs: fn main"
+TESTS = "crates/dertos-core/src/kernel.rs: fn a_fault_notifies_the_supervisor_of_the_task"
+TESTS = "crates/dertos-core/src/kernel.rs: fn a_fault_that_has_nobody_to_tell_tells_nobody"
+TESTS = "crates/dertos-core/src/kernel.rs: fn a_fault_that_means_the_safe_state_halts_the_system"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn a_supervisor_is_told_of_a_fault_and_the_task_it_restarts_starts_anew"
+TESTS = "crates/dertos-model/tests/random.rs: fn core_follows_the_model_through_a_sequence_of_events"
+
+[REQ-SUP-002]
+requirement = "97dca65f055e4192"
+IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn step"
+PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem restart_spec 3230d9ada1322e76"
+PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem step_contains_faults fe7af9b0f03071a0"
+MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn step_agrees_with_model"
+TESTS = "boards/qemu/tasks/src/bin/supervisor-meddler.rs: fn main"
+TESTS = "boards/qemu/tasks/src/bin/supervisor-watch.rs: fn main"
+TESTS = "crates/dertos-core/src/kernel.rs: fn a_supervisor_restarts_a_task_that_has_faulted"
+TESTS = "crates/dertos-core/src/kernel.rs: fn a_task_that_restarts_a_task_of_another_is_stopped"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn a_supervisor_is_told_of_a_fault_and_the_task_it_restarts_starts_anew"
+TESTS = "crates/dertos-model/tests/random.rs: fn core_follows_the_model_through_a_sequence_of_events"
+
+[REQ-SUP-003]
+requirement = "a7fe44a66c939934"
+IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn enter"
+IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn perform"
+IMPLEMENTS = "crates/dertos-user/src/lib.rs: fn restart"
+TESTS = "boards/qemu/tasks/src/bin/supervisor-flaky.rs: fn main"
+TESTS = "boards/qemu/tasks/src/bin/supervisor-watch.rs: fn main"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn a_supervisor_is_told_of_a_fault_and_the_task_it_restarts_starts_anew"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn halts_when_a_task_that_is_restarted_cannot_start_again"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn the_system_stops_when_the_fault_of_a_task_means_the_safe_state"
+TESTS = "crates/dertos-model/tests/random.rs: fn kernel_glue_carries_out_what_the_model_decides"
+
 [REQ-SHL-001]
-requirement = "991778b0791df53c"
+requirement = "07fad081c5d59bd6"
 IMPLEMENTS = "crates/dertos-arch-cortex-m/src/trap.rs: fn decode"
 IMPLEMENTS = "crates/dertos-arch-cortex-m/src/trap.rs: impl Registers"
 IMPLEMENTS = "crates/dertos-arch-riscv32/src/trap.rs: fn decode"
@@ -422,13 +461,14 @@ TESTS = "boards/qemu/tasks/src/bin/isolation-reads.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/schedule-fast.rs: fn main"
 
 [REQ-FLT-001]
-requirement = "4b3e6816119ee601"
+requirement = "373215ebcf28f6af"
 IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn step"
-PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem step_contains_faults bce9e37e6772c5f8"
+PROVES = "proofs/DeRTOS/Proofs/Kernel.lean: theorem step_contains_faults fe7af9b0f03071a0"
 MODEL-CHECKS = "crates/dertos-model/src/lib.rs: fn step_agrees_with_model"
 TESTS = "boards/qemu/tasks/src/bin/faults-tampers.rs: fn main"
 TESTS = "crates/dertos-core/src/kernel.rs: fn a_faulted_task_cannot_be_revived"
 TESTS = "crates/dertos-core/src/kernel.rs: fn a_notification_for_a_task_that_has_faulted_is_dropped"
+TESTS = "crates/dertos-core/src/kernel.rs: fn a_supervisor_restarts_a_task_that_has_faulted"
 
 [REQ-FLT-002]
 requirement = "1451686158f84804"
@@ -522,9 +562,22 @@ TESTS = "crates/dertos-config/src/lib.rs: fn a_task_names_the_devices_that_are_i
 TESTS = "crates/dertos-config/src/lib.rs: fn registers_that_no_task_can_be_given_are_told_apart"
 TESTS = "crates/dertos-config/src/lib.rs: fn the_tables_are_printed_as_rust_source"
 
+[REQ-CFG-009]
+requirement = "965f2b49164f0710"
+IMPLEMENTS = "crates/dertos-core/src/config.rs: fn tasks_valid"
+PROVES = "proofs/DeRTOS/Proofs/Config.lean: theorem validate_spec fe9dc4d62ef2629b"
+MODEL-CHECKS = "crates/dertos-model/src/config.rs: fn validate_agrees_with_model"
+TESTS = "crates/dertos-core/src/config.rs: fn a_fault_stops_or_restarts_no_more_critical_task"
+TESTS = "crates/dertos-model/src/config.rs: fn core_agrees_with_model_on_every_small_change_of_a_valid_configuration"
+
+[REQ-CFG-010]
+requirement = "44f913db0246df05"
+IMPLEMENTS = "crates/dertos-config/src/lib.rs: fn policy"
+TESTS = "crates/dertos-config/src/lib.rs: fn a_task_says_what_its_fault_means"
+
 [REQ-TSK-001]
 requirement = "3d4c800f2bfda307"
-IMPLEMENTS = "boards/qemu/src/lib.rs: fn init"
+IMPLEMENTS = "boards/qemu/src/lib.rs: fn start"
 IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn entry_of"
 TESTS = "boards/qemu/tasks/src/bin/isolation-snoops.rs: fn main"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn a_task_starts_where_its_code_starts"
@@ -533,6 +586,7 @@ TESTS = "crates/dertos-kernel/src/lib.rs: fn a_task_starts_where_its_code_starts
 requirement = "d32ba1f092aa7b35"
 IMPLEMENTS = "crates/dertos-user/src/lib.rs: mod start"
 TESTS = "boards/qemu/tasks/src/bin/schedule-slow.rs: fn main"
+TESTS = "boards/qemu/tasks/src/bin/supervisor-flaky.rs: fn main"
 
 [REQ-CTX-001]
 requirement = "9889984c44951b07"
@@ -565,7 +619,7 @@ TESTS = "crates/dertos-model/src/config.rs: fn the_ranges_looked_for_lie_in_a_st
 TESTS = "crates/dertos-model/tests/random.rs: fn kernel_glue_carries_out_what_the_model_decides"
 
 [specification]
-"proofs/DeRTOS/Spec/Config.lean" = "c716e0e14e7cb858"
-"proofs/DeRTOS/Spec/Kernel.lean" = "2880b55d6aa19ef0"
+"proofs/DeRTOS/Spec/Config.lean" = "fdba9c5d1e47660a"
+"proofs/DeRTOS/Spec/Kernel.lean" = "02ad33030c2427ca"
 "proofs/DeRTOS/Spec/Sched.lean" = "01ac61897cc58aeb"
 "proofs/DeRTOS/Spec/Timer.lean" = "1e4b93a9b4df7895"

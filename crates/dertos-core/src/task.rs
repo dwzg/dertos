@@ -1,6 +1,8 @@
 //! Task descriptors, and the form in which the kernel keeps the state of a
 //! task between two entries.
 
+use crate::config::OnFault;
+
 /// What a task is currently doing.
 #[derive(Clone, Copy)]
 pub enum TaskState {
@@ -8,7 +10,7 @@ pub enum TaskState {
     Runnable,
     /// Waiting until kernel time reaches the given tick count.
     Sleeping(u64),
-    /// Stopped after a fault; only the supervisor can restart it.
+    /// Stopped after a fault; only its supervisor can restart it.
     Faulted,
     /// Waiting for a message from any task that may send it one.
     Receiving,
@@ -25,6 +27,8 @@ pub struct Task {
     /// Scheduling priority. 0 is the most urgent; larger numbers are less
     /// urgent.
     pub priority: u8,
+    /// What a fault of the task means.
+    pub on_fault: OnFault,
     /// Current state.
     pub state: TaskState,
     /// The notifications that the task has not taken yet: one bit each.

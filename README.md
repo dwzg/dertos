@@ -20,7 +20,10 @@ for each other, and a task whose partner has been stopped continues with
 an error. In any direction that the description allows, a task can
 notify another without waiting. A task can be given a device of the
 machine: only it reaches the registers of the device, and the interrupt of
-the device reaches it as a notification. At every entry the kernel checks that its own state
+the device reaches it as a notification. What a fault of a task means is
+part of the description too: only the task stops, the system goes to its
+safe state, or a supervisor task is told and may restart it; no fault
+and no restart reaches a more critical task. At every entry the kernel checks that its own state
 is one the proofs say is possible, and halts if a hardware fault has
 changed it. The same scenarios produce the same trace on all three
 architectures. Requirements, code, proofs and tests are tied together by

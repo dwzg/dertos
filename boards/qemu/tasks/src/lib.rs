@@ -25,6 +25,15 @@ pub mod irq {
     pub const SENT: u32 = 0b1;
 }
 
+/// The tasks of the scenario `supervisor`, as its system numbers them, and
+/// the notification that a fault of `flaky` sets for its supervisor.
+pub mod supervisor {
+    include!(concat!(env!("OUT_DIR"), "/supervisor.rs"));
+
+    /// `flaky` has faulted.
+    pub const FLAKY_FAULTED: u32 = 0b01;
+}
+
 /// The tasks of the scenario `notify`, as its system numbers them.
 pub mod notify {
     include!(concat!(env!("OUT_DIR"), "/notify.rs"));

@@ -80,6 +80,7 @@ pub const SCENARIOS: &[&str] = &[
     "ipc",
     "notify",
     "irq",
+    "supervisor",
     "selftest",
 ];
 
