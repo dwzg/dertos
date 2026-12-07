@@ -27,7 +27,7 @@ evidence that they work.
 |---|---|
 | Systematic faults in kernel logic | Formal proof of the core against its specification (ADR 0002) |
 | Systematic faults in hardware-facing code | Minimal shell, model checking, tests on three architectures |
-| Faults in one task spreading to others | Memory isolation, static configuration, supervisor task (ADR 0003) |
+| Faults in one task spreading to others | Memory isolation, static configuration, and a declared meaning of each task's fault: stop, safe state, or a supervisor task that may restart it (ADR 0003, ADR 0018) |
 | Resource exhaustion | No dynamic allocation; all resources fixed and checked at build time |
 | Timing faults | Fixed-priority scheduling, proven wake-up behaviour, later per-task time budgets and a watchdog |
 | Random hardware faults | Detected and reacted to, since they cannot be prevented (ADR 0010): kernel state checked against its proven invariant at every kernel entry (REQ-KRN-003); watchdog, memory, clock and supply diagnostics (Phase 5) |

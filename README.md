@@ -5,8 +5,8 @@ written in Rust and formally verified from the first line of kernel code. It
 is built for low energy consumption, functional safety and cyber security,
 using only open-source tools.
 
-**Status: Phase 2 (isolation) is complete; Phase 3 (communication between
-tasks) is under way.** DeRTOS boots on three emulated boards and schedules
+**Status: Phase 3 (communication between tasks) is complete; Phase 4
+(energy, and a first real board) is next.** DeRTOS boots on three emulated boards and schedules
 unprivileged tasks by priority and time, without a periodic tick. A system
 is generated from a description of its tasks; the check that the result
 keeps tasks apart is proven and runs again at boot, and memory protection
@@ -38,7 +38,7 @@ board has run DeRTOS yet (Phase 4).
 
 ## TL;DR
 
-DeRTOS is a small real-time operating system for industrial sensors, written in Rust. The part that makes decisions is mathematically proven; the part that touches hardware is small and tested on three processor types. Today it boots, schedules tasks and isolates them from each other in an emulator; communication between tasks comes next.
+DeRTOS is a small real-time operating system for industrial sensors, written in Rust. The part that makes decisions is mathematically proven; the part that touches hardware is small and tested on three processor types. Today it boots, schedules tasks, isolates them from each other and lets them work together (messages, notifications, device interrupts, and a supervisor for faults), all in an emulator; saving energy and a first real board come next.
 
 ## ELI5
 

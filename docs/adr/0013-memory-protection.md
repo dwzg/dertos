@@ -78,8 +78,8 @@ protection units.
   unsafe code, and a check enforces it (ADR 0014). The safety argument
   does not lean on this rule: it is a property of the source that the
   kernel cannot verify.
-- A task has no access to any peripheral. Drivers get device regions with
-  Phase 3.
+- A task has no access to any peripheral but the devices that its system
+  gives it, whose registers are regions like any other (ADR 0017).
 - Loading costs a handful of register writes per kernel entry. With no
   periodic tick, entries are rare.
 - A task has at most four regions, and uses up to three: stack, code and
