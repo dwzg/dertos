@@ -50,8 +50,10 @@ jobs:
       - name: Fetch the prebuilt Mathlib
         run: docker run --rm -v "$PWD:/work" -w /work/proofs dertos-ci lake exe cache get
 
+      # A runner has 16 GiB of memory and nowhere to swap to: two of the
+      # largest Kani harnesses fit, four do not.
       - name: Run every check
-        run: docker run --rm -v "$PWD:/work" -w /work dertos-ci cargo xtask ci
+        run: docker run --rm -e KANI_JOBS=2 -v "$PWD:/work" -w /work dertos-ci cargo xtask ci
 
       - name: Seed faults and check that each is caught
         run: docker run --rm -v "$PWD:/work" -w /work dertos-ci cargo xtask deep

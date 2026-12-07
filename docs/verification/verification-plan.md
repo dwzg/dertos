@@ -23,7 +23,9 @@ Different checks for different parts: mathematics for the thinking part, trying 
 
 `cargo xtask ci` runs all of them except the last, which takes several
 minutes more. Hosted CI runs both on every change (`ci/Containerfile`
-describes the environment, with every tool at its pinned version).
+describes the environment, with every tool at its pinned version). There
+Kani checks two harnesses side by side instead of four (`KANI_JOBS=2`): the
+largest one needs 8 GiB of memory, and a hosted runner has 16.
 
 ## How a proof is connected to the code
 

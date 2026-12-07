@@ -284,8 +284,11 @@ fn miri() -> Result {
 
 /// Model-checks the pure functions of the shell, and the core against its
 /// reference model: four harnesses side by side, which the short form of
-/// the output allows.
+/// the output allows. The largest harness needs 8 GiB of memory, so a
+/// machine that cannot spare four times that runs fewer: as many as
+/// `KANI_JOBS` says.
 fn kani() -> Result {
+    let jobs = env::var("KANI_JOBS").unwrap_or_else(|_| "4".to_owned());
     let args = [
         "kani",
         "-p",
@@ -295,7 +298,7 @@ fn kani() -> Result {
         "-p",
         "dertos-model",
         "--jobs",
-        "4",
+        &jobs,
         "--output-format",
         "terse",
     ];
