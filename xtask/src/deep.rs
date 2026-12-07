@@ -590,7 +590,10 @@ const STACK_FAULTS: &[(Fault, &str)] = &[
             about: "The compiler may jump through tables",
             file: ".cargo/config.toml",
             original: r#"rustflags = ["-C", "jump-tables=no"]"#,
-            seeded: "rustflags = []",
+            // Not an empty list: the copy lies below the repository, whose
+            // own flags cargo puts before those of the copy. The last one
+            // counts.
+            seeded: r#"rustflags = ["-C", "jump-tables=yes"]"#,
         },
         "riscv32-virt",
     ),
