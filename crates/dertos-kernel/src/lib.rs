@@ -14,7 +14,9 @@
 //! Before it uses its own state, it checks that the state is one that the
 //! core can have left (ADR 0010). The state is therefore kept as plain
 //! numbers, so that whatever a hardware fault has made of it can be
-//! examined.
+//! examined. Every one of them, and the registers of every task, is kept
+//! twice, the second time with every bit inverted, and used only if the
+//! two copies still fit ([`Twice`], ADR 0024).
 //!
 //! The architecture crates turn hardware traps into [`Trap`] values and
 //! save and restore registers, which the kernel keeps in its own memory
@@ -24,8 +26,11 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod twice;
+
 use core::ops::Range;
 pub use dertos_core::config;
+pub use twice::{Mirror, Twice};
 
 use dertos_core::checksum::{NONE, TRAILER, with};
 use dertos_core::config::{
@@ -50,7 +55,7 @@ pub enum Trap {
 }
 
 /// The registers of an interrupted task, as an architecture saves them in
-/// kernel memory.
+/// kernel memory. The kernel keeps them twice ([`Mirror`]).
 ///
 /// Six of them carry a system call and what comes back from it: its number
 /// (see [`dertos_core::kernel`]), the task that it names, and four words of
@@ -62,7 +67,7 @@ pub enum Trap {
 /// in the first word of the message. A call that hands nothing to its
 /// caller leaves the six words as they were, so the first of them is then
 /// not [`OK`].
-pub trait Registers: Copy {
+pub trait Registers: Mirror {
     /// The six words.
     fn words(&self) -> [u32; 6];
     /// Replaces the six words.
@@ -154,6 +159,10 @@ fn intact(board: &impl Board, code: &Region) -> bool {
 const IDLE: usize = usize::MAX;
 
 /// What a board provides to the kernel.
+///
+/// The kernel keeps what it keeps between two entries twice ([`Twice`]).
+/// A board does the same with what it keeps: the kernel cannot do it for
+/// the board (REQ-KRN-004).
 pub trait Board {
     /// Returns the current kernel time in clock ticks. Never goes backwards.
     fn now(&mut self) -> u64;
@@ -212,24 +221,108 @@ pub struct Tables<'a, const N: usize> {
     pub sleeps: &'a [SleepState],
 }
 
+/// What the kernel keeps of a task between two entries, apart from its
+/// registers.
+#[derive(Clone, Copy, PartialEq)]
+struct Kept {
+    /// The state of the task, in the form that can be examined: the three
+    /// numbers of a [`Stored`].
+    kind: u8,
+    time: u64,
+    partner: usize,
+    /// The notifications that the task has not taken yet.
+    pending: u32,
+    /// What the task has left of its budget, and until when.
+    left: u64,
+    until: u64,
+}
+
+impl Kept {
+    fn new(state: TaskState, pending: u32, left: u64, until: u64) -> Self {
+        let Stored {
+            kind,
+            time,
+            partner,
+        } = store(state);
+        Self {
+            kind,
+            time,
+            partner,
+            pending,
+            left,
+            until,
+        }
+    }
+}
+
+impl Mirror for Kept {
+    type Image = Self;
+
+    fn mirror(self) -> Self {
+        Self {
+            kind: !self.kind,
+            time: !self.time,
+            partner: !self.partner,
+            pending: !self.pending,
+            left: !self.left,
+            until: !self.until,
+        }
+    }
+}
+
+/// The addresses and lengths of the tables, each inverted.
+impl<const N: usize> Mirror for Tables<'_, N> {
+    type Image = [usize; 11];
+
+    fn mirror(self) -> Self::Image {
+        let Self {
+            tasks,
+            regions,
+            channels,
+            signals,
+            interrupts,
+            sleeps,
+        } = self;
+        let places = [
+            tasks.as_ptr().addr(),
+            regions.as_ptr().addr(),
+            regions.len(),
+            channels.as_ptr().addr(),
+            channels.len(),
+            signals.as_ptr().addr(),
+            signals.len(),
+            interrupts.as_ptr().addr(),
+            interrupts.len(),
+            sleeps.as_ptr().addr(),
+            sleeps.len(),
+        ];
+        places.map(|place| !place)
+    }
+}
+
+/// The address of the function, inverted.
+impl<C: Copy> Mirror for Start<C> {
+    type Image = usize;
+
+    fn mirror(self) -> usize {
+        !(self as usize)
+    }
+}
+
 /// The kernel: the configuration, the state of each task, the saved
 /// registers of each task (a `C`, which the architecture defines), and the
-/// board it runs on.
+/// board it runs on. Everything but the board is kept twice; a board sees
+/// to what it keeps itself.
 pub struct Kernel<'a, B: Board, C: Registers, const N: usize> {
     board: B,
-    tables: Tables<'a, N>,
-    start: Start<C>,
-    /// The state of each task, in the form that can be examined.
-    states: [Stored; N],
-    /// The notifications of each task that it has not taken yet.
-    pending: [u32; N],
-    /// What each task has left of its budget, and until when.
-    accounts: [(u64, u64); N],
-    contexts: [C; N],
+    tables: Twice<Tables<'a, N>>,
+    start: Twice<Start<C>>,
+    tasks: [Twice<Kept>; N],
+    contexts: [Twice<C>; N],
     /// The task that runs, or [`IDLE`].
-    current: usize,
+    current: Twice<usize>,
     /// When the kernel was last entered.
-    last: u64,
+    last: Twice<u64>,
 }
 
 impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
@@ -251,35 +344,35 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
             board.halt(Halt::BadImage);
         }
         let contexts = core::array::from_fn(|tid| match started(tasks, regions, start, tid) {
-            Some(context) => context,
+            Some(context) => Twice::new(context),
             None => board.halt(Halt::BadConfig),
         });
         for interrupt in tables.interrupts {
             board.enable(interrupt.line);
         }
+        // Every task is due at time zero and none runs: a state that the
+        // check at the first entry accepts, and that the first entry turns
+        // into every task being runnable. No period of a budget has begun:
+        // each begins when its task first runs.
+        let due = Kept::new(TaskState::Sleeping(0), 0, 0, 0);
         Self {
             board,
-            tables,
-            start,
-            // Every task is due at time zero and none runs: a state that
-            // the check at the first entry accepts, and that the first
-            // entry turns into every task being runnable.
-            states: [store(TaskState::Sleeping(0)); N],
-            pending: [0; N],
-            // No period has begun: each begins when its task first runs.
-            accounts: [(0, 0); N],
+            tables: Twice::new(tables),
+            start: Twice::new(start),
+            tasks: [Twice::new(due); N],
             contexts,
-            current: IDLE,
-            last: 0,
+            current: Twice::new(IDLE),
+            last: Twice::new(0),
         }
     }
 
-    /// The task table that the kernel left at its last entry, and the task
-    /// that has run since. Halts if what is stored is not what the kernel
-    /// can have left.
+    /// The task table that the kernel left at its last entry, the task
+    /// that has run since, and the time of that entry. Halts if what is
+    /// kept has changed since, or is not what the kernel can have left.
     // IMPLEMENTS: REQ-KRN-003
-    fn resume(&mut self) -> ([Task; N], Option<usize>) {
-        let mut tasks = self.tables.tasks.map(|task| Task {
+    // IMPLEMENTS: REQ-KRN-004
+    fn resume(&mut self, tables: &Tables<'a, N>) -> ([Task; N], Option<usize>, u64) {
+        let mut tasks = tables.tasks.map(|task| Task {
             priority: task.priority,
             on_fault: task.on_fault,
             depth: task.depth,
@@ -289,19 +382,50 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
             state: TaskState::Faulted,
             pending: 0,
         });
-        let kept = self.states.iter().zip(self.pending).zip(self.accounts);
-        for (task, ((stored, pending), (left, until))) in tasks.iter_mut().zip(kept) {
-            match restore(*stored) {
+        for (task, kept) in tasks.iter_mut().zip(&self.tasks) {
+            let state = kept.get().and_then(|kept| {
+                (task.pending, task.left, task.until) = (kept.pending, kept.left, kept.until);
+                restore(Stored {
+                    kind: kept.kind,
+                    time: kept.time,
+                    partner: kept.partner,
+                })
+            });
+            match state {
                 Some(state) => task.state = state,
                 None => self.board.halt(Halt::StateCorrupt),
             }
-            (task.pending, task.left, task.until) = (pending, left, until);
         }
-        let current = (self.current != IDLE).then_some(self.current);
-        if !consistent(&tasks, self.tables.channels, current, self.last) {
+        let (current, last) = (self.read(self.current), self.read(self.last));
+        let current = (current != IDLE).then_some(current);
+        if !consistent(&tasks, tables.channels, current, last) {
             self.board.halt(Halt::StateCorrupt);
         }
-        (tasks, current)
+        (tasks, current, last)
+    }
+
+    /// What `kept` holds. Halts if its two copies do not fit each other
+    /// any more.
+    // IMPLEMENTS: REQ-KRN-004
+    fn read<T: Mirror>(&mut self, kept: Twice<T>) -> T {
+        match kept.get() {
+            Some(value) => value,
+            None => self.board.halt(Halt::StateCorrupt),
+        }
+    }
+
+    /// The registers of task `tid` as they were last saved, or `None` if
+    /// there is no such task. Halts if they have changed since.
+    fn saved(&mut self, tid: usize) -> Option<C> {
+        let saved = *self.contexts.get(tid)?;
+        Some(self.read(saved))
+    }
+
+    /// Keeps `context` as the registers of task `tid`.
+    fn save(&mut self, tid: usize, context: C) {
+        if let Some(saved) = self.contexts.get_mut(tid) {
+            saved.set(context);
+        }
     }
 
     /// Handles one trap.
@@ -318,6 +442,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     // IMPLEMENTS: REQ-CTX-001
     // IMPLEMENTS: REQ-CTX-002
     // IMPLEMENTS: REQ-KRN-003
+    // IMPLEMENTS: REQ-KRN-004
     // IMPLEMENTS: REQ-IPC-005
     // IMPLEMENTS: REQ-NTF-004
     // IMPLEMENTS: REQ-IRQ-003
@@ -325,15 +450,16 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     // IMPLEMENTS: REQ-SLP-004
     // IMPLEMENTS: REQ-BUD-005
     pub fn enter(&mut self, trap: Trap, context: &mut C, stack: Range<u64>) -> Option<usize> {
+        let tables = self.read(self.tables);
         let Tables {
             tasks: config,
             regions,
             ..
-        } = self.tables;
+        } = tables;
         let now = self.board.now();
-        let (mut tasks, current) = self.resume();
-        if let Some(saved) = current.and_then(|tid| self.contexts.get_mut(tid)) {
-            *saved = *context;
+        let (mut tasks, current, last) = self.resume(&tables);
+        if let Some(tid) = current {
+            self.save(tid, *context);
         }
         let event = match (current, trap) {
             (Some(tid), _) if !stack_holds(config, regions, tid, stack.start, stack.end) => {
@@ -364,20 +490,20 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
 
         let decision = step(
             &mut tasks,
-            self.tables.channels,
-            self.tables.signals,
-            self.tables.interrupts,
-            self.tables.sleeps,
+            tables.channels,
+            tables.signals,
+            tables.interrupts,
+            tables.sleeps,
             event,
-            self.last,
+            last,
             now,
         );
-        self.states = tasks.map(|task| store(task.state));
-        self.pending = tasks.map(|task| task.pending);
-        self.accounts = tasks.map(|task| (task.left, task.until));
-        self.last = now;
-        self.current = decision.run.unwrap_or(IDLE);
-        self.perform(decision.effect);
+        for (kept, task) in self.tasks.iter_mut().zip(&tasks) {
+            kept.set(Kept::new(task.state, task.pending, task.left, task.until));
+        }
+        self.last.set(now);
+        self.current.set(decision.run.unwrap_or(IDLE));
+        self.perform(decision.effect, &tables);
 
         let Some(depth) = decision.sleep else {
             self.board.halt(Halt::NothingToRun);
@@ -389,8 +515,7 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
         if decision.run.is_none() {
             self.board.idle(depth);
         }
-        let next = decision.run.and_then(|tid| self.contexts.get(tid))?;
-        *context = *next;
+        *context = decision.run.and_then(|tid| self.saved(tid))?;
         decision.run
     }
 
@@ -408,24 +533,23 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     /// with. The system stops when the fault of a task means that. Nothing
     /// else changes a register of a task: one whose wait for a message has
     /// ended at its time finds them as they were.
-    fn perform(&mut self, effect: Effect) {
+    fn perform(&mut self, effect: Effect, tables: &Tables<'a, N>) {
         let (to, words) = match effect {
             Effect::Nothing => return,
             Effect::Enable { line } => return self.board.enable(line),
             Effect::Halt => self.board.halt(Halt::TaskFault),
             Effect::Restart { task } => {
-                let fresh = started(self.tables.tasks, self.tables.regions, self.start, task);
-                match (self.contexts.get_mut(task), fresh) {
-                    (Some(context), Some(fresh)) => *context = fresh,
+                let start = self.read(self.start);
+                match started(tables.tasks, tables.regions, start, task) {
+                    Some(context) => self.save(task, context),
                     // The task started on this stack before, so the
                     // configuration is not what it was then.
-                    _ => self.board.halt(Halt::StateCorrupt),
+                    None => self.board.halt(Halt::StateCorrupt),
                 }
                 return;
             }
             Effect::Message { from, to } => {
-                let (Some(sender), Ok(name)) = (self.contexts.get(from), u32::try_from(from))
-                else {
+                let (Some(sender), Ok(name)) = (self.saved(from), u32::try_from(from)) else {
                     return;
                 };
                 let [_, _, first, second, third, fourth] = sender.words();
@@ -433,8 +557,9 @@ impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
             }
             Effect::Notification { to, bits } => (to, [NOTIFIED, 0, bits, 0, 0, 0]),
         };
-        if let Some(receiver) = self.contexts.get_mut(to) {
+        if let Some(mut receiver) = self.saved(to) {
             receiver.set_words(words);
+            self.save(to, receiver);
         }
     }
 }
@@ -555,6 +680,17 @@ mod tests {
         words: [u32; 6],
     }
 
+    impl Mirror for Context {
+        type Image = Self;
+
+        fn mirror(self) -> Self {
+            Self {
+                stack_pointer: !self.stack_pointer,
+                words: self.words.map(|word| !word),
+            }
+        }
+    }
+
     impl Registers for Context {
         fn words(&self) -> [u32; 6] {
             self.words
@@ -591,6 +727,32 @@ mod tests {
         Kernel::boot(board, tables(&TASKS, &REGIONS), |_, _, stack| {
             Some(at(u64::from(stack.base) + u64::from(stack.size)))
         })
+    }
+
+    /// What the kernel keeps of task `tid`.
+    fn kept(kernel: &TestKernel, tid: usize) -> Kept {
+        kernel.tasks[tid].get().expect("the copies fit")
+    }
+
+    /// Changes what the kernel keeps of task `tid`, in both copies: a
+    /// change that only the check of the state can notice.
+    fn rewrite(kernel: &mut TestKernel, tid: usize, change: impl FnOnce(&mut Kept)) {
+        let mut kept = kept(kernel, tid);
+        change(&mut kept);
+        kernel.tasks[tid] = Twice::new(kept);
+    }
+
+    /// Makes `state` what the kernel keeps as the state of task `tid`.
+    fn keep(kernel: &mut TestKernel, tid: usize, state: TaskState) {
+        let stored = store(state);
+        rewrite(kernel, tid, |kept| {
+            (kept.kind, kept.time, kept.partner) = (stored.kind, stored.time, stored.partner);
+        });
+    }
+
+    /// The notifications that the kernel keeps for each task.
+    fn pending(kernel: &TestKernel) -> [u32; 2] {
+        [0, 1].map(|tid| kept(kernel, tid).pending)
     }
 
     /// Enters the kernel as an architecture does: the eight bytes above the
@@ -996,7 +1158,7 @@ mod tests {
             let (resumes, _) = call(&mut kernel, client([SYS_NOTIFY, to, bits, 0, 0, 0]));
             assert_eq!(resumes, None);
             // The task that it meant to notify has no notification.
-            assert_eq!(kernel.pending, [0, 0]);
+            assert_eq!(pending(&kernel), [0, 0]);
         }
     }
 
@@ -1219,7 +1381,7 @@ mod tests {
         let (resumes, _) = raise(&mut kernel, 3, 0x200);
         assert_eq!(resumes, Some(1));
         assert_eq!(kernel.board.enabled, [5]);
-        assert_eq!(kernel.pending, [0, 0b1]);
+        assert_eq!(pending(&kernel), [0, 0b1]);
     }
 
     // TESTS: REQ-CTX-002
@@ -1598,18 +1760,26 @@ mod tests {
     fn a_changed_bit_in_the_kind_of_a_state_halts_the_system() {
         for tid in 0..TASKS.len() {
             for bit in 0..u8::BITS {
-                assert!(notices(false, |kernel| kernel.states[tid].kind ^= 1 << bit));
-                assert!(notices(true, |kernel| kernel.states[tid].kind ^= 1 << bit));
+                let change = |kernel: &mut TestKernel| {
+                    rewrite(kernel, tid, |kept| kept.kind ^= 1 << bit);
+                };
+                assert!(notices(false, change));
+                assert!(notices(true, change));
             }
         }
+    }
+
+    /// Makes `current` what the kernel keeps as the task that runs.
+    fn run(kernel: &mut TestKernel, current: usize) {
+        kernel.current = Twice::new(current);
     }
 
     // TESTS: REQ-KRN-003
     #[test]
     fn a_changed_bit_in_the_running_task_halts_the_system() {
         for bit in 0..usize::BITS {
-            assert!(notices(false, |kernel| kernel.current ^= 1 << bit));
-            assert!(notices(true, |kernel| kernel.current ^= 1 << bit));
+            assert!(notices(false, |kernel| run(kernel, 1 ^ 1 << bit)));
+            assert!(notices(true, |kernel| run(kernel, IDLE ^ 1 << bit)));
         }
     }
 
@@ -1618,24 +1788,34 @@ mod tests {
     fn a_state_that_the_scheduler_would_not_have_left_halts_the_system() {
         // The task that runs has faulted, or sleeps; the more urgent task
         // that sleeps is runnable; a task runs while none is runnable.
-        assert!(notices(false, |kernel| kernel.states[1] = store(TaskState::Faulted)));
-        assert!(notices(false, |kernel| kernel.states[1] =
-            store(TaskState::Sleeping(70))));
-        assert!(notices(false, |kernel| kernel.states[0] =
-            store(TaskState::Runnable)));
-        assert!(notices(true, |kernel| kernel.current = 1));
-        assert!(notices(true, |kernel| kernel.states[1] = store(TaskState::Runnable)));
+        assert!(notices(false, |kernel| keep(kernel, 1, TaskState::Faulted)));
+        assert!(notices(false, |kernel| keep(
+            kernel,
+            1,
+            TaskState::Sleeping(70)
+        )));
+        assert!(notices(false, |kernel| keep(
+            kernel,
+            0,
+            TaskState::Runnable
+        )));
+        assert!(notices(true, |kernel| run(kernel, 1)));
+        assert!(notices(true, |kernel| keep(kernel, 1, TaskState::Runnable)));
     }
 
     // TESTS: REQ-KRN-003
     #[test]
     fn a_time_that_the_kernel_would_not_have_left_halts_the_system() {
         // A task sleeps until a time that had passed at the last entry.
-        assert!(notices(false, |kernel| kernel.states[0].time = 9));
-        assert!(notices(false, |kernel| kernel.last = 51));
-        assert!(!notices(false, |kernel| kernel.last = 50));
+        assert!(notices(false, |kernel| rewrite(kernel, 0, |kept| kept
+            .time =
+            9)));
+        assert!(notices(false, |kernel| kernel.last = Twice::new(51)));
+        assert!(!notices(false, |kernel| kernel.last = Twice::new(50)));
         // A task that does not sleep has a time.
-        assert!(notices(false, |kernel| kernel.states[1].time = 1));
+        assert!(notices(false, |kernel| rewrite(kernel, 1, |kept| kept
+            .time =
+            1)));
     }
 
     // TESTS: REQ-KRN-003
@@ -1643,23 +1823,189 @@ mod tests {
     #[test]
     fn a_task_that_waits_as_the_kernel_would_not_have_let_it_halts_the_system() {
         // A task that waits for no task names one.
-        assert!(notices(false, |kernel| kernel.states[1].partner = 1));
+        assert!(notices(false, |kernel| rewrite(kernel, 1, |kept| kept
+            .partner =
+            1)));
         // A task waits for a task that it has no channel to.
-        let waits = store(TaskState::Sending(1));
-        assert!(notices(true, |kernel| kernel.states[0] = waits));
+        assert!(notices(true, |kernel| keep(
+            kernel,
+            0,
+            TaskState::Sending(1)
+        )));
     }
 
     // TESTS: REQ-KRN-003
     // TESTS: REQ-NTF-003
     #[test]
     fn a_task_that_waits_for_a_message_although_it_has_a_notification_halts_the_system() {
-        let waits = store(TaskState::Receiving(None));
-        assert!(!notices(true, |kernel| kernel.states[0] = waits));
+        assert!(!notices(true, |kernel| keep(
+            kernel,
+            0,
+            TaskState::Receiving(None)
+        )));
         for bit in 0..u32::BITS {
             assert!(notices(true, |kernel| {
-                kernel.states[0] = waits;
-                kernel.pending[0] = 1 << bit;
+                keep(kernel, 0, TaskState::Receiving(None));
+                rewrite(kernel, 0, |kept| kept.pending = 1 << bit);
             }));
         }
+    }
+
+    // TESTS: REQ-KRN-004
+    #[test]
+    fn the_mirror_of_what_is_kept_of_a_task_has_every_bit_inverted() {
+        let zeros = Kept {
+            kind: 0,
+            time: 0,
+            partner: 0,
+            pending: 0,
+            left: 0,
+            until: 0,
+        };
+        let ones = Kept {
+            kind: u8::MAX,
+            time: u64::MAX,
+            partner: usize::MAX,
+            pending: u32::MAX,
+            left: u64::MAX,
+            until: u64::MAX,
+        };
+        assert!(zeros.mirror() == ones && ones.mirror() == zeros);
+    }
+
+    // TESTS: REQ-KRN-004
+    #[test]
+    fn the_mirror_of_the_tables_shows_where_each_is_and_how_long() {
+        let (tasks, others) = (TASKS, TASKS);
+        let regions = REGIONS;
+        let (channels, signals) = ([CHANNELS[0]; 2], [SIGNALS[0]; 2]);
+        let (interrupts, sleeps) = (INTERRUPTS, SLEEPS);
+        let whole = Tables {
+            tasks: &tasks,
+            regions: &regions[..1],
+            channels: &channels[..1],
+            signals: &signals[..1],
+            interrupts: &interrupts[..1],
+            sleeps: &sleeps[..1],
+        };
+        // Each table at another place, and with another length.
+        let changed = [
+            Tables {
+                tasks: &others,
+                ..whole
+            },
+            Tables {
+                regions: &regions[1..],
+                ..whole
+            },
+            Tables {
+                regions: &regions,
+                ..whole
+            },
+            Tables {
+                channels: &channels[1..],
+                ..whole
+            },
+            Tables {
+                channels: &channels,
+                ..whole
+            },
+            Tables {
+                signals: &signals[1..],
+                ..whole
+            },
+            Tables {
+                signals: &signals,
+                ..whole
+            },
+            Tables {
+                interrupts: &interrupts[1..],
+                ..whole
+            },
+            Tables {
+                interrupts: &interrupts,
+                ..whole
+            },
+            Tables {
+                sleeps: &sleeps[1..],
+                ..whole
+            },
+            Tables {
+                sleeps: &sleeps,
+                ..whole
+            },
+        ];
+        for other in changed {
+            assert!(other.mirror() != whole.mirror());
+        }
+        assert_eq!(whole.mirror()[0], !tasks.as_ptr().addr());
+    }
+
+    // TESTS: REQ-KRN-004
+    #[test]
+    fn the_mirror_of_the_start_function_is_its_address_inverted() {
+        let start: Start<Context> = |_, _, _| None;
+        assert_eq!(start.mirror(), !(start as usize));
+    }
+
+    // TESTS: REQ-KRN-004
+    #[test]
+    fn a_change_to_one_copy_of_what_is_kept_halts_the_system() {
+        let changes: [fn(&mut Kept); 6] = [
+            |kept| kept.kind ^= 1,
+            |kept| kept.time ^= 1 << 40,
+            |kept| kept.partner ^= 1,
+            |kept| kept.pending ^= 1,
+            |kept| kept.left ^= 1,
+            |kept| kept.until ^= 1,
+        ];
+        for change in changes {
+            for tid in 0..TASKS.len() {
+                assert!(notices(false, |kernel| kernel.tasks[tid].damage(change)));
+                assert!(notices(true, |kernel| kernel.tasks[tid].damage(change)));
+            }
+        }
+        for idle in [false, true] {
+            assert!(notices(idle, |kernel| kernel
+                .last
+                .damage(|last| *last ^= 1)));
+            assert!(notices(idle, |kernel| kernel
+                .current
+                .damage(|task| *task ^= 1)));
+            assert!(notices(idle, |kernel| kernel
+                .tables
+                .damage(|tables| tables.regions = &tables.regions[..1])));
+        }
+    }
+
+    // TESTS: REQ-KRN-004
+    #[test]
+    fn changed_registers_halt_the_system_when_they_are_needed() {
+        let mut board = TestBoard::default();
+        let mut kernel = boot(&mut board);
+        enter(&mut kernel, Trap::Timer, at(0));
+        kernel.board.now = 10;
+        sleep(&mut kernel, 0x1F0, 50);
+        kernel.contexts[0].damage(|context| context.words[5] ^= 1);
+        // While the other task runs, nobody needs them.
+        kernel.board.now = 20;
+        assert_eq!(enter(&mut kernel, Trap::Timer, at(0x2F0)), Some(0x2F0));
+        // Then their task is due.
+        kernel.board.now = 50;
+        let entry = AssertUnwindSafe(|| enter(&mut kernel, Trap::Timer, at(0x2F0)));
+        let halt = catch_unwind(entry).expect_err("the kernel halts");
+        assert_eq!(
+            halt.downcast_ref::<String>().map(String::as_str),
+            Some("halt: StateCorrupt")
+        );
+    }
+
+    // TESTS: REQ-KRN-004
+    #[test]
+    fn registers_that_are_written_anew_need_not_be_as_they_were() {
+        // The registers of the task that runs are replaced at the next
+        // entry, whatever has become of them.
+        assert!(!notices(false, |kernel| kernel.contexts[1]
+            .damage(|context| context.stack_pointer ^= 1)));
     }
 }

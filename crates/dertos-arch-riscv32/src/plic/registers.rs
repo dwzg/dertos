@@ -2,6 +2,8 @@
 //! runs on the processor; the arithmetic it relies on is in the parent
 //! module.
 
+use dertos_kernel::Mirror;
+
 use super::bit_of;
 
 // Where the registers are, in bytes from the start. The kernel is the
@@ -18,8 +20,18 @@ const THRESHOLD: usize = 0x20_0000;
 const CLAIM: usize = 0x20_0004;
 
 /// The interrupt lines of devices.
+#[derive(Clone, Copy)]
 pub struct Plic {
     base: *mut u32,
+}
+
+/// The address of the PLIC, inverted.
+impl Mirror for Plic {
+    type Image = usize;
+
+    fn mirror(self) -> usize {
+        !self.base.addr()
+    }
 }
 
 impl Plic {

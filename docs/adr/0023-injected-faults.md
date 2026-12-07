@@ -53,7 +53,9 @@ of the kernel's memory the check of its state covers.
    the kernel, a bit in the code that checks the images is the gap that
    ADR 0022 names. For the memory of the kernel, the values that have no
    invalid form are not kept twice yet (step 5.5); when they are, the
-   report says whether that closed the gap.
+   report says whether that closed the gap. (It did: since ADR 0024 a
+   changed bit in the memory of the kernel must end in a halt or in no
+   difference, or the check fails.)
 6. **It runs with `cargo xtask deep`**, and so in hosted CI. It takes a
    minute and a quarter for the 450 runs.
 

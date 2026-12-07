@@ -14,7 +14,7 @@
 
 use core::ops::Range;
 
-use dertos_kernel::{Registers, Trap};
+use dertos_kernel::{Mirror, Registers, Trap};
 
 // Positions of registers within a context.
 const RA: usize = 0;
@@ -70,6 +70,17 @@ impl Context {
     pub fn stack(&self) -> Range<u64> {
         let stack_pointer = u64::from(self.registers[SP]);
         stack_pointer..stack_pointer
+    }
+}
+
+impl Mirror for Context {
+    type Image = Self;
+
+    fn mirror(self) -> Self {
+        Self {
+            registers: self.registers.map(|register| !register),
+            pc: !self.pc,
+        }
     }
 }
 
@@ -280,6 +291,20 @@ mod tests {
 
     #[repr(align(16))]
     struct Stack([u32; 64]);
+
+    // TESTS: REQ-KRN-004
+    #[test]
+    fn the_mirror_of_saved_registers_has_every_bit_inverted() {
+        let zeros = Context {
+            registers: [0; 31],
+            pc: 0,
+        };
+        let ones = Context {
+            registers: [u32::MAX; 31],
+            pc: u32::MAX,
+        };
+        assert_eq!((zeros.mirror(), ones.mirror()), (ones, zeros));
+    }
 
     // TESTS: REQ-SHL-001
     // TESTS: REQ-CTX-001

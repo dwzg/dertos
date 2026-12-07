@@ -16,7 +16,7 @@
 
 use core::ops::Range;
 
-use dertos_kernel::{Registers, Trap};
+use dertos_kernel::{Mirror, Registers, Trap};
 
 /// The number of words in the frame that the processor saves.
 const FRAME_WORDS: usize = 8;
@@ -86,6 +86,18 @@ impl Context {
     pub fn stack(&self) -> Range<u64> {
         let frame = self.stack_pointer as u64;
         frame..frame.saturating_add(FRAME_BYTES)
+    }
+}
+
+impl Mirror for Context {
+    type Image = Self;
+
+    fn mirror(self) -> Self {
+        Self {
+            stack_pointer: !self.stack_pointer,
+            padding: !self.padding,
+            callee_saved: self.callee_saved.map(|register| !register),
+        }
     }
 }
 
@@ -283,6 +295,22 @@ mod tests {
 
     #[repr(align(8))]
     struct Stack([u32; 32]);
+
+    // TESTS: REQ-KRN-004
+    #[test]
+    fn the_mirror_of_saved_registers_has_every_bit_inverted() {
+        let zeros = Context {
+            stack_pointer: 0,
+            padding: 0,
+            callee_saved: [0; 8],
+        };
+        let ones = Context {
+            stack_pointer: usize::MAX,
+            padding: usize::MAX,
+            callee_saved: [u32::MAX; 8],
+        };
+        assert_eq!((zeros.mirror(), ones.mirror()), (ones, zeros));
+    }
 
     // TESTS: REQ-SHL-001
     // TESTS: REQ-CTX-001

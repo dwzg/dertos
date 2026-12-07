@@ -11,7 +11,7 @@ use crate::{build_board, capture, images, llvm_tool, root, run, run_with, tools_
 
 /// The most flash (code and constant data) the kernel image of a scenario
 /// may take, in bytes. The limit catches a step change, such as zeroed
-/// memory ending up in the image. A kernel with tasks takes about 11 KiB;
+/// memory ending up in the image. A kernel with tasks takes about 14 KiB;
 /// the self-test carries the reference model as well, which grows with the
 /// core. A task has no budget here: it is linked into the flash that its
 /// system describes, and does not link if it is larger.
@@ -19,7 +19,7 @@ fn flash_budget(scenario: &str) -> u64 {
     if scenario == "selftest" {
         24 * 1024
     } else {
-        12 * 1024
+        15 * 1024
     }
 }
 

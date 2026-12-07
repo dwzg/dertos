@@ -4,6 +4,8 @@
 //! - A gap or a new axiom in a proof must fail the Lean build.
 //! - A fault in the code that only runs on a board (assembly, timer
 //!   registers) must fail a scenario.
+//! - A fault that only a changed bit in memory brings out must fail the
+//!   injection of faults (`cargo xtask inject`).
 //! - A fault in the Rust code that runs on the development machine must
 //!   fail a test (`cargo-mutants` seeds these).
 //!
@@ -53,6 +55,7 @@ const PROOF_FAULTS: &[(Fault, &str)] = &[
 ];
 
 const KERNEL: &str = "crates/dertos-kernel/src/lib.rs";
+const TWICE: &str = "crates/dertos-kernel/src/twice.rs";
 const BOARD: &str = "boards/qemu/src/lib.rs";
 const MPU_REGISTERS: &str = "crates/dertos-arch-cortex-m/src/mpu/registers.rs";
 const MPU_V7: &str = "crates/dertos-arch-cortex-m/src/mpu/v7.rs";
@@ -110,8 +113,8 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "The regions of the first task are loaded for every task",
             file: BOARD,
-            original: "resume.and_then(|tid| protection.get(tid))",
-            seeded: "resume.and_then(|_| protection.get(0))",
+            original: "protection.get(tid).and_then(Twice::get)",
+            seeded: "protection.get(tid.saturating_sub(tid)).and_then(Twice::get)",
         },
         "riscv32-virt",
     ),
@@ -418,7 +421,7 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "No interrupt is ever let through",
             file: BOARD,
-            original: "        self.lines.enable(line);\n",
+            original: "        read(self.lines).enable(line);\n",
             seeded: "        let _ = line;\n",
         },
         "mps2-an386",
@@ -454,8 +457,8 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "A task that is restarted continues where it faulted",
             file: KERNEL,
-            original: "(Some(context), Some(fresh)) => *context = fresh,",
-            seeded: "(Some(_), Some(_)) => {}",
+            original: "Some(context) => self.save(task, context),",
+            seeded: "Some(_) => {}",
         },
         "riscv32-virt",
     ),
@@ -499,8 +502,8 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "The kernel forgets what the tasks have left of their budgets",
             file: KERNEL,
-            original: "        self.accounts = tasks.map(|task| (task.left, task.until));\n",
-            seeded: "",
+            original: "kept.set(Kept::new(task.state, task.pending, task.left, task.until));",
+            seeded: "kept.set(Kept::new(task.state, task.pending, 0, 0));",
         },
         "mps2-an505",
     ),
@@ -523,6 +526,18 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         "mps2-an505",
     ),
 ];
+
+/// Faults that no scenario brings out, because a scenario changes no
+/// memory: each with a board on which `cargo xtask inject` must fail.
+const INJECTED_FAULTS: &[(Fault, &str)] = &[(
+    Fault {
+        about: "The two copies of what the kernel keeps are not compared",
+        file: TWICE,
+        original: "(self.not == self.is.mirror()).then_some(self.is)",
+        seeded: "Some(self.is)",
+    },
+    "mps2-an386",
+)];
 
 /// What `cargo-mutants` does not seed, as patterns for the names it gives
 /// its faults.
@@ -608,12 +623,19 @@ fn seeded_shell_faults() -> Result {
             return Err(format!("the copy fails without a fault:\n{output}").into());
         }
     }
+    caught_all(&workspace, SHELL_FAULTS, "qemu", "the scenarios")?;
+    caught_all(&workspace, INJECTED_FAULTS, "inject", "the injected faults")
+}
+
+/// Seeds each of `faults` into the copy of the workspace in turn, and
+/// fails unless `cargo xtask <check>` on the board of each then fails.
+fn caught_all(workspace: &Path, faults: &[(Fault, &str)], check: &str, by: &str) -> Result {
     let mut survivors = Vec::new();
-    for (fault, board) in SHELL_FAULTS {
+    for (fault, board) in faults {
         println!("{} ...", fault.about);
         let target = BOARDS.iter().find(|b| b.name == *board).map(|b| b.target);
         let target = target.ok_or_else(|| format!("unknown board {board}"))?;
-        let original = seed(&workspace, fault)?;
+        let original = seed(workspace, fault)?;
         // A fault that does not build is caught for the wrong reason.
         let build = [
             &["build", "--release"],
@@ -621,8 +643,8 @@ fn seeded_shell_faults() -> Result {
             &["--target", target],
         ]
         .concat();
-        let result =
-            outcome(&workspace, "cargo", &build).and_then(|built| Ok((built, scenarios(board)?)));
+        let checked = || outcome(workspace, "cargo", &["xtask", check, board]);
+        let result = outcome(workspace, "cargo", &build).and_then(|built| Ok((built, checked()?)));
         fs::write(workspace.join(fault.file), original)?;
         match result? {
             ((false, output), _) => {
@@ -633,13 +655,10 @@ fn seeded_shell_faults() -> Result {
         }
     }
     if survivors.is_empty() {
-        println!(
-            "the scenarios caught all {} seeded faults",
-            SHELL_FAULTS.len()
-        );
+        println!("{by} caught all {} seeded faults", faults.len());
         Ok(())
     } else {
-        Err(format!("not caught by any scenario: {}", survivors.join("; ")).into())
+        Err(format!("not caught by {by}: {}", survivors.join("; ")).into())
     }
 }
 

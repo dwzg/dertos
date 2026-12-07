@@ -45,7 +45,9 @@ const HALTS: &[&str] = &[
 
 /// Changes bits in every scenario of `SCENARIOS` on every board, or on the
 /// board of the given name, and reports what became of each. Fails if a
-/// changed bit in the image of a task did not keep the system from starting.
+/// changed bit in the image of a task did not keep the system from
+/// starting, or if one in the memory of the kernel changed what the system
+/// did without halting it.
 pub fn check(board: Option<&str>) -> Result {
     let boards = BOARDS
         .iter()
@@ -65,11 +67,7 @@ pub fn check(board: Option<&str>) -> Result {
     if failures.is_empty() {
         Ok(())
     } else {
-        Err(format!(
-            "a changed bit in the image of a task went unnoticed:\n{}",
-            failures.join("\n")
-        )
-        .into())
+        Err(format!("a changed bit went unnoticed:\n{}", failures.join("\n")).into())
     }
 }
 
@@ -119,10 +117,16 @@ struct Span {
     bytes: u32,
 }
 
+/// What may become of a changed bit, given also what the scenario printed.
+type Allowed = fn(Verdict, &str) -> bool;
+
 /// Changes bits in the memory of the kernel, in its image and in the images
 /// of the tasks of `scenario` on `board`. Prints what became of them, and
-/// returns the changes in the image of a task that did not end in the halt
-/// for a bad image before anything else was printed.
+/// returns the changes whose outcome is not allowed: in the memory of the
+/// kernel, anything but a halt or no difference (ADR 0024); in the image of
+/// a task, anything but the halt for a bad image before anything else is
+/// printed. A change in the image of the kernel may still end in anything:
+/// the code that checks the images is part of it (ADR 0022).
 fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
     let programs = images(board, scenario)?;
     let programs = programs.iter().map(|image| stamp(board, image));
@@ -154,7 +158,7 @@ fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
     let name = format!("{} {scenario}", board.name);
     let mut dice = Dice::new(&name);
     let mut failures = Vec::new();
-    let mut report = |what: &str, spans: &[Span], waits: usize, strict: bool| -> Result {
+    let mut report = |what: &str, spans: &[Span], waits: usize, allowed: Allowed| -> Result {
         let mut counts = [0_usize; 4];
         let mut unnoticed = Vec::new();
         for _ in 0..FLIPS {
@@ -170,8 +174,8 @@ fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
                     difference(&expected, &run.printed)
                 ));
             }
-            if strict && !(verdict == Verdict::Halted && run.printed == "bad image\n") {
-                failures.push(format!("{name}: {flip}"));
+            if !allowed(verdict, &run.printed) {
+                failures.push(format!("{name}: {what}: {flip}"));
             }
         }
         let [halted, harmless, wrong, hung] = counts;
@@ -185,13 +189,20 @@ fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
         Ok(())
     };
 
-    report("memory of the kernel", &[memory], clean.waits, false)?;
-    report("image of the kernel", &flash(kernel)?, 0, false)?;
+    report(
+        "memory of the kernel",
+        &[memory],
+        clean.waits,
+        |verdict, _| matches!(verdict, Verdict::Halted | Verdict::Harmless),
+    )?;
+    report("image of the kernel", &flash(kernel)?, 0, |_, _| true)?;
     let mut of_tasks = Vec::new();
     for task in tasks {
         of_tasks.extend(flash(task)?);
     }
-    report("images of the tasks", &of_tasks, 0, true)?;
+    report("images of the tasks", &of_tasks, 0, |verdict, printed| {
+        verdict == Verdict::Halted && printed == "bad image\n"
+    })?;
     Ok(failures)
 }
 

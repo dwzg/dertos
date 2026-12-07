@@ -15,7 +15,7 @@ pub mod v8;
 mod registers;
 
 use dertos_kernel::config::Region;
-use dertos_kernel::regions_of;
+use dertos_kernel::{Mirror, regions_of};
 
 #[cfg(not(armv8m))]
 pub use v7::protect;
@@ -30,6 +30,14 @@ pub const SLOTS: usize = 4;
 /// that is not used holds zeros, which leave its region disabled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Protection([[u32; 2]; SLOTS]);
+
+impl Mirror for Protection {
+    type Image = Self;
+
+    fn mirror(self) -> Self {
+        Self(self.0.map(|slot| slot.map(|register| !register)))
+    }
+}
 
 impl Protection {
     /// No access to anything.
@@ -56,6 +64,14 @@ impl Protection {
 mod tests {
     use super::*;
     use dertos_kernel::config::{Access, Owner};
+
+    // TESTS: REQ-KRN-004
+    #[test]
+    fn the_mirror_of_what_the_unit_holds_has_every_bit_inverted() {
+        let ones = Protection([[u32::MAX; 2]; SLOTS]);
+        assert_eq!(Protection::NONE.mirror(), ones);
+        assert_eq!(ones.mirror(), Protection::NONE);
+    }
 
     fn region(tid: usize, base: u32) -> Region {
         Region {

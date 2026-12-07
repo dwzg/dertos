@@ -2,6 +2,8 @@
 //! runs on the processor; the arithmetic it relies on is in the parent
 //! module.
 
+use dertos_kernel::Mirror;
+
 use super::{active_line, bit_of};
 
 /// The interrupt control and state register.
@@ -12,8 +14,15 @@ const ISER: *mut u32 = 0xE000_E100 as *mut u32;
 const ICER: *mut u32 = 0xE000_E180 as *mut u32;
 const ICPR: *mut u32 = 0xE000_E280 as *mut u32;
 
-/// The interrupt lines of devices.
+/// The interrupt lines of devices. There is nothing to keep of them.
+#[derive(Clone, Copy)]
 pub struct Nvic;
+
+impl Mirror for Nvic {
+    type Image = ();
+
+    fn mirror(self) {}
+}
 
 impl Nvic {
     /// Disables the interrupt line whose handler runs, and returns it.

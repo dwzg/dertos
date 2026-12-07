@@ -21,7 +21,7 @@
 mod csr;
 
 use dertos_kernel::config::{Access, Region};
-use dertos_kernel::regions_of;
+use dertos_kernel::{Mirror, regions_of};
 
 /// Smallest region size in bytes.
 pub const MIN_SIZE: u32 = 8;
@@ -85,6 +85,17 @@ impl Protection {
     };
 }
 
+impl Mirror for Protection {
+    type Image = Self;
+
+    fn mirror(self) -> Self {
+        Self {
+            config: !self.config,
+            addresses: self.addresses.map(|address| !address),
+        }
+    }
+}
+
 /// The regions of task `tid` as the registers hold them. `None` if one
 /// cannot be represented exactly, or if the task has more than [`SLOTS`].
 // IMPLEMENTS: REQ-MPU-005
@@ -104,6 +115,17 @@ pub fn protect(regions: &[Region], tid: usize) -> Option<Protection> {
 mod tests {
     use super::*;
     use dertos_kernel::config::Owner;
+
+    // TESTS: REQ-KRN-004
+    #[test]
+    fn the_mirror_of_what_the_unit_holds_has_every_bit_inverted() {
+        let ones = Protection {
+            config: u32::MAX,
+            addresses: [u32::MAX; SLOTS],
+        };
+        assert_eq!(Protection::NONE.mirror(), ones);
+        assert_eq!(ones.mirror(), Protection::NONE);
+    }
 
     // TESTS: REQ-MPU-004
     #[test]

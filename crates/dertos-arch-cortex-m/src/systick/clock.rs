@@ -1,6 +1,8 @@
 //! The SysTick registers. This is the part of the clock that only runs on
 //! the processor; the arithmetic it relies on is in the parent module.
 
+use dertos_kernel::Mirror;
+
 use super::{elapsed, ticks_until};
 
 const CSR: *mut u32 = 0xE000_E010 as *mut u32;
@@ -15,12 +17,21 @@ const CSR_STOPPED: u32 = CSR_PROCESSOR_CLOCK;
 const CSR_RUNNING: u32 = CSR_ENABLE | CSR_INTERRUPT | CSR_PROCESSOR_CLOCK;
 
 /// The SysTick clock.
+#[derive(Clone, Copy)]
 pub struct SysTick {
     /// Kernel time when the counter was last started.
     now: u64,
     /// The number of ticks the counter was started to run for; zero
     /// while it is stopped.
     period: u32,
+}
+
+impl Mirror for SysTick {
+    type Image = (u64, u32);
+
+    fn mirror(self) -> Self::Image {
+        (!self.now, !self.period)
+    }
 }
 
 impl Default for SysTick {

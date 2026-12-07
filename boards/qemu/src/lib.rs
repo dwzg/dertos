@@ -39,7 +39,7 @@ use dertos_arch_riscv32::{
 };
 pub use dertos_kernel::Tables;
 use dertos_kernel::config::Region;
-use dertos_kernel::{Board, Halt, Kernel, entry_of};
+use dertos_kernel::{Board, Halt, Kernel, Mirror, Twice, entry_of};
 use dertos_semihosting::{Console, exit};
 pub use trap::Context;
 
@@ -104,16 +104,16 @@ macro_rules! scenario {
 }
 
 /// A kernel with `N` tasks, and what the memory protection unit holds
-/// while each of them runs.
+/// while each of them runs, which is kept twice as the kernel keeps its
+/// own values (ADR 0024).
 ///
 /// The reset code sets it up and only the trap handler uses it afterwards.
 /// Traps do not nest, so there is never more than one user.
 ///
-/// Before `init` it is zero or uninitialised, so it takes up no space in the
-/// image.
+/// Before `init` it is uninitialised, so it takes up no space in the image.
 pub struct System<const N: usize> {
     kernel: UnsafeCell<MaybeUninit<Kernel<'static, Qemu, Context, N>>>,
-    protection: UnsafeCell<[Protection; N]>,
+    protection: UnsafeCell<MaybeUninit<[Twice<Protection>; N]>>,
 }
 
 // SAFETY: see above; the processor has a single core.
@@ -125,7 +125,7 @@ impl<const N: usize> System<N> {
     pub const fn new() -> Self {
         Self {
             kernel: UnsafeCell::new(MaybeUninit::uninit()),
-            protection: UnsafeCell::new([Protection::NONE; N]),
+            protection: UnsafeCell::new(MaybeUninit::uninit()),
         }
     }
 
@@ -147,20 +147,20 @@ impl<const N: usize> System<N> {
         // kernel or to the protection table yet.
         let (kernel, protection) =
             unsafe { (&mut *self.kernel.get(), &mut *self.protection.get()) };
-        let mut board = Qemu {
-            clock: CLOCK,
-            lines: LINES,
-            entries: 0,
-            time: 0,
+        let board = Qemu {
+            clock: Twice::new(CLOCK),
+            lines: Twice::new(LINES),
+            entries: Twice::new(0),
+            time: Twice::new(0),
         };
         // A system with a task whose regions the protection unit cannot
         // hold exactly does not start.
-        for (tid, held) in protection.iter_mut().enumerate() {
+        protection.write(core::array::from_fn(|tid| {
             match protect(tables.regions, tid) {
-                Some(exact) => *held = exact,
-                None => board.halt(Halt::BadConfig),
+                Some(exact) => Twice::new(exact),
+                None => stop(Halt::BadConfig, None),
             }
-        }
+        }));
         kernel.write(Kernel::boot(board, tables, start));
         // Kernel time begins when the kernel has started, as it does on
         // the Cortex-M machines, whose clock stands still until then.
@@ -174,7 +174,8 @@ impl<const N: usize> System<N> {
     /// Handles a trap. `context` holds the registers of what was
     /// interrupted. Returns 1 if a task is to be resumed: its registers are
     /// then in `context`, and its regions are the only memory that a task
-    /// can reach. Returns 0 to idle.
+    /// can reach. Returns 0 to idle. Halts if what is kept for the
+    /// protection unit has changed since it was written.
     ///
     /// # Safety
     ///
@@ -182,28 +183,28 @@ impl<const N: usize> System<N> {
     /// context that the handler saved.
     // IMPLEMENTS: REQ-MPU-005
     pub unsafe fn trap(&self, code: u32, context: *mut Context) -> u32 {
-        // SAFETY: `init` has written the kernel. Only this function uses it
-        // and the protection table afterwards, and traps do not nest, so
-        // these are the only references to them, and to the context on the
-        // kernel's stack.
+        // SAFETY: `init` has written the kernel and the protection table.
+        // Only this function uses them afterwards, and traps do not nest,
+        // so these are the only references to them, and to the context on
+        // the kernel's stack.
         let (kernel, protection, context) = unsafe {
             (
                 (*self.kernel.get()).assume_init_mut(),
-                &*self.protection.get(),
+                (*self.protection.get()).assume_init_ref(),
                 &mut *context,
             )
         };
         let stack = context.stack();
-        let resume = kernel.enter(trap::decode(code), context, stack);
-        match resume.and_then(|tid| protection.get(tid)) {
-            Some(regions) => {
-                // SAFETY: the kernel runs privileged, and these are the
-                // regions of the task that it resumes.
-                unsafe { regions.load() };
-                1
-            }
-            None => 0,
-        }
+        let Some(tid) = kernel.enter(trap::decode(code), context, stack) else {
+            return 0;
+        };
+        let Some(regions) = protection.get(tid).and_then(Twice::get) else {
+            stop(Halt::StateCorrupt, None);
+        };
+        // SAFETY: the kernel runs privileged, and these are the regions of
+        // the task that it resumes.
+        unsafe { regions.load() };
+        1
     }
 }
 
@@ -226,13 +227,47 @@ fn start(regions: &[Region], tid: usize, stack: Region) -> Option<Context> {
     Context::new(stack, entry_of(regions, tid)?)
 }
 
+/// What the board keeps, each value twice (ADR 0024).
 struct Qemu {
-    clock: Clock,
-    lines: Lines,
+    clock: Twice<Clock>,
+    lines: Twice<Lines>,
     /// How often the kernel has been entered.
-    entries: u32,
+    entries: Twice<u32>,
     /// The time of the entry at hand.
-    time: u64,
+    time: Twice<u64>,
+}
+
+/// What `kept` holds. Halts if its two copies do not fit each other any
+/// more.
+// IMPLEMENTS: REQ-KRN-004
+fn read<T: Mirror>(kept: Twice<T>) -> T {
+    match kept.get() {
+        Some(value) => value,
+        None => stop(Halt::StateCorrupt, None),
+    }
+}
+
+/// Prints why the system stops, and ends the emulation. A scenario ends
+/// when every task has stopped, or when the fault of a task means the safe
+/// state, after `entries` kernel entries; anything else is a failure, and
+/// so is an end whose count of entries has been lost.
+fn stop(reason: Halt, entries: Option<u32>) -> ! {
+    let _ = match (reason, entries) {
+        (Halt::KernelFault, _) => writeln!(Console, "kernel fault"),
+        (Halt::BadConfig, _) => writeln!(Console, "bad configuration"),
+        (Halt::BadImage, _) => writeln!(Console, "bad image"),
+        (Halt::NothingToRun, Some(entries)) => {
+            writeln!(Console, "done after {entries} kernel entries")
+        }
+        (Halt::TaskFault, Some(entries)) => {
+            writeln!(Console, "safe state after {entries} kernel entries")
+        }
+        (Halt::StateCorrupt, _) | (_, None) => writeln!(Console, "kernel state corrupt"),
+    };
+    exit(matches!(
+        (reason, entries),
+        (Halt::NothingToRun | Halt::TaskFault, Some(_))
+    ))
 }
 
 impl Board for Qemu {
@@ -240,21 +275,26 @@ impl Board for Qemu {
     /// entries. A tickless kernel is entered only when there is something to
     /// do; a wake-up too many shows up in the count.
     fn now(&mut self) -> u64 {
-        self.entries = self.entries.saturating_add(1);
-        self.time = self.clock.now();
-        self.time
+        let mut clock = read(self.clock);
+        let now = clock.now();
+        self.clock.set(clock);
+        self.entries.set(read(self.entries).saturating_add(1));
+        self.time.set(now);
+        now
     }
 
     fn set_alarm(&mut self, wake_at: Option<u64>) {
-        self.clock.set_alarm(wake_at);
+        let mut clock = read(self.clock);
+        clock.set_alarm(wake_at);
+        self.clock.set(clock);
     }
 
     fn claim(&mut self) -> Option<u32> {
-        self.lines.claim()
+        read(self.lines).claim()
     }
 
     fn enable(&mut self, line: u32) {
-        self.lines.enable(line);
+        read(self.lines).enable(line);
     }
     fn read(&self, address: u32) -> u8 {
         // SAFETY: the kernel reads only code regions of the configuration
@@ -278,23 +318,11 @@ impl Board for Qemu {
     /// Prints the time in milliseconds, `-` for no task, and how deep the
     /// machine may sleep. The emulator only ever waits.
     fn idle(&mut self, depth: usize) {
-        let _ = writeln!(Console, "{} - {depth}", self.time / TICKS_PER_MS);
+        let _ = writeln!(Console, "{} - {depth}", read(self.time) / TICKS_PER_MS);
     }
 
-    /// A scenario ends when every task has stopped, or when the fault of a
-    /// task means the safe state; anything else is a failure.
     fn halt(&mut self, reason: Halt) -> ! {
-        let _ = match reason {
-            Halt::NothingToRun => writeln!(Console, "done after {} kernel entries", self.entries),
-            Halt::KernelFault => writeln!(Console, "kernel fault"),
-            Halt::BadConfig => writeln!(Console, "bad configuration"),
-            Halt::BadImage => writeln!(Console, "bad image"),
-            Halt::StateCorrupt => writeln!(Console, "kernel state corrupt"),
-            Halt::TaskFault => {
-                writeln!(Console, "safe state after {} kernel entries", self.entries)
-            }
-        };
-        exit(matches!(reason, Halt::NothingToRun | Halt::TaskFault))
+        stop(reason, self.entries.get())
     }
 }
 

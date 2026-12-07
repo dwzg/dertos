@@ -20,7 +20,7 @@ use dertos_core::kernel::{
     SYS_SLEEP_UNTIL,
 };
 use dertos_core::task::{Task, TaskState};
-use dertos_kernel::{Board, Halt, Kernel, NOTIFIED, OK, Registers, Tables, Trap};
+use dertos_kernel::{Board, Halt, Kernel, Mirror, NOTIFIED, OK, Registers, Tables, Trap};
 use dertos_model as model;
 use proptest::prelude::*;
 
@@ -322,10 +322,21 @@ proptest! {
 
 /// The registers of a task in the test below: one number, and the six
 /// words that a system call passes.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 struct Saved {
     id: usize,
     words: [u32; 6],
+}
+
+impl Mirror for Saved {
+    type Image = Self;
+
+    fn mirror(self) -> Self {
+        Self {
+            id: !self.id,
+            words: self.words.map(|word| !word),
+        }
+    }
 }
 
 impl Registers for Saved {

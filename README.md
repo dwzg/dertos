@@ -7,8 +7,9 @@ using only open-source tools.
 
 **Status: Phase 3 (communication between tasks) is complete. Of Phase 4
 (energy) the decision how deep to sleep is built and proven, and of
-Phase 5 (safety mechanisms) time budgets, waiting with a time limit and
-the checksum of every image at start-up; a real board and measurements
+Phase 5 (safety mechanisms) time budgets, waiting with a time limit, the
+checksum of every image at start-up, faults injected into running systems
+and a second copy of what the kernel keeps; a real board and measurements
 come later.** DeRTOS boots on three emulated boards and schedules
 unprivileged tasks by priority and time, without a periodic tick. A system
 is generated from a description of its tasks; the check that the result

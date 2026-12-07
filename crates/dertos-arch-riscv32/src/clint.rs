@@ -5,12 +5,24 @@
 //! `mtime >= mtimecmp`. Kernel time is `mtime` itself, so nothing is lost
 //! between reading the time and setting the alarm.
 
+use dertos_kernel::Mirror;
+
 const MTIMECMP: usize = 0x4000;
 const MTIME: usize = 0xBFF8;
 
 /// The CLINT clock.
+#[derive(Clone, Copy)]
 pub struct Clint {
     base: *mut u32,
+}
+
+/// The address of the CLINT, inverted.
+impl Mirror for Clint {
+    type Image = usize;
+
+    fn mirror(self) -> usize {
+        !self.base.addr()
+    }
 }
 
 impl Clint {
