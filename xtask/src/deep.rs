@@ -624,9 +624,17 @@ const NOT_MUTATED: &[&str] = &[
     // And of two equal times either is the earlier.
     "replace < with <= in expiry$",
     "replace < with <= in sooner$",
+    // And in SHA-256 the two parts that `choose` joins have no bit in
+    // common, and the three of `majority` joined with or are the majority
+    // as well, which is how the model writes it.
+    r"replace \^ with \| in choose$",
+    r"replace \^ with \| in majority$",
     // An endless loop rather than a wrong result. The proofs show that the
     // loops of the core end.
     r"replace \+= with \*=",
+    // Likewise the loop that pads a hash, named by its place: `finish`
+    // has other remainders, and a fault in those is one.
+    r"sha256\.rs:249:25: replace % with \+ in finish$",
 ];
 
 pub fn check() -> Result {
