@@ -155,6 +155,102 @@ def budget.expiry
       else ok (some «until»)
   else ok none
 
+/-- [dertos_core::checksum::POLYNOMIAL]
+    Source: 'crates/dertos-core/src/checksum.rs', lines 19:0-19:36 -/
+@[global_simps, irreducible]
+def checksum.POLYNOMIAL : Std.U32 := 2197175160#u32
+
+/-- [dertos_core::checksum::NONE]
+    Source: 'crates/dertos-core/src/checksum.rs', lines 22:0-22:24
+    Visibility: public -/
+@[global_simps, irreducible] def checksum.NONE : Std.U32 := 0#u32
+
+/-- [dertos_core::checksum::TRAILER]
+    Source: 'crates/dertos-core/src/checksum.rs', lines 25:0-25:27
+    Visibility: public -/
+@[global_simps, irreducible] def checksum.TRAILER : Std.U32 := 8#u32
+
+/-- [dertos_core::checksum::ONES]
+    Source: 'crates/dertos-core/src/checksum.rs', lines 28:0-28:30 -/
+@[global_simps, irreducible] def checksum.ONES : Std.U32 := 4294967295#u32
+
+/-- [dertos_core::checksum::shift]:
+    Source: 'crates/dertos-core/src/checksum.rs', lines 31:0-37:1 -/
+def checksum.shift (rest : Std.U32) : Result Std.U32 := do
+  let i ← lift (rest &&& 1#u32)
+  if i = 1#u32
+  then let i1 ← rest >>> 1#i32
+       ok (i1 ^^^ checksum.POLYNOMIAL)
+  else rest >>> 1#i32
+
+/-- [dertos_core::checksum::with]: loop body 0:
+    Source: 'crates/dertos-core/src/checksum.rs', lines 49:4-52:5
+    Visibility: public -/
+@[rust_loop_body]
+def checksum.with_loop.body
+  (rest : Std.U32) (bit : Std.I32) :
+  Result (ControlFlow (Std.U32 × Std.I32) Std.U32)
+  := do
+  if bit < 8#i32
+  then
+    let rest1 ← checksum.shift rest
+    let bit1 ← bit + 1#i32
+    ok (cont (rest1, bit1))
+  else ok (done rest)
+
+/-- [dertos_core::checksum::with]: loop 0:
+    Source: 'crates/dertos-core/src/checksum.rs', lines 49:4-52:5
+    Visibility: public -/
+@[rust_loop]
+def checksum.with_loop (rest : Std.U32) (bit : Std.I32) : Result Std.U32 := do
+  loop
+    (fun (rest1, bit1) => checksum.with_loop.body rest1 bit1)
+    (rest, bit)
+
+/-- [dertos_core::checksum::with]:
+    Source: 'crates/dertos-core/src/checksum.rs', lines 46:0-54:1
+    Visibility: public -/
+def checksum.with (sum : Std.U32) (byte : Std.U8) : Result Std.U32 := do
+  let i ← lift (sum ^^^ checksum.ONES)
+  let i1 ← lift (UScalar.cast .U32 byte)
+  let rest ← lift (i ^^^ i1)
+  let rest1 ← checksum.with_loop rest 0#i32
+  ok (rest1 ^^^ checksum.ONES)
+
+/-- [dertos_core::checksum::checksum]: loop body 0:
+    Source: 'crates/dertos-core/src/checksum.rs', lines 64:4-67:5
+    Visibility: public -/
+@[rust_loop_body]
+def checksum.checksum_loop.body
+  (bytes : Slice Std.U8) (sum : Std.U32) (i : Std.Usize) :
+  Result (ControlFlow (Std.U32 × Std.Usize) Std.U32)
+  := do
+  let i1 := Slice.len bytes
+  if i < i1
+  then
+    let i2 ← Slice.index_usize bytes i
+    let sum1 ← checksum.with sum i2
+    let i3 ← i + 1#usize
+    ok (cont (sum1, i3))
+  else ok (done sum)
+
+/-- [dertos_core::checksum::checksum]: loop 0:
+    Source: 'crates/dertos-core/src/checksum.rs', lines 64:4-67:5
+    Visibility: public -/
+@[rust_loop]
+def checksum.checksum_loop
+  (bytes : Slice Std.U8) (sum : Std.U32) (i : Std.Usize) : Result Std.U32 := do
+  loop
+    (fun (sum1, i1) => checksum.checksum_loop.body bytes sum1 i1)
+    (sum, i)
+
+/-- [dertos_core::checksum::checksum]:
+    Source: 'crates/dertos-core/src/checksum.rs', lines 61:0-69:1
+    Visibility: public -/
+@[reducible]
+def checksum.checksum (bytes : Slice Std.U8) : Result Std.U32 := do
+  checksum.checksum_loop bytes checksum.NONE 0#usize
+
 /-- [dertos_core::config::Access]
     Source: 'crates/dertos-core/src/config.rs', lines 19:0-26:1
     Visibility: public -/

@@ -7,7 +7,7 @@ use std::fs;
 use std::path::Path;
 
 use crate::{BOARDS, DEVICE_CRATES, EXTRACTED_DIR, Result, SCENARIOS, VERIFIED_CRATE};
-use crate::{build_board, capture, images, root, run, run_with, tools_dir};
+use crate::{build_board, capture, images, llvm_tool, root, run, run_with, tools_dir};
 
 /// The most flash (code and constant data) the kernel image of a scenario
 /// may take, in bytes. The limit catches a step change, such as zeroed
@@ -93,13 +93,7 @@ pub fn core_surface() -> Result {
 
 /// Every kernel image fits the flash budget.
 pub fn size() -> Result {
-    let host = capture(&root(), "rustc", &["-vV"])?;
-    let host = host
-        .lines()
-        .find_map(|line| line.strip_prefix("host: "))
-        .ok_or("rustc names no host")?;
-    let sysroot = capture(&root(), "rustc", &["--print", "sysroot"])?;
-    let llvm_size = format!("{}/lib/rustlib/{host}/bin/llvm-size", sysroot.trim());
+    let llvm_size = llvm_tool("llvm-size")?;
 
     let mut too_large = Vec::new();
     for board in BOARDS {

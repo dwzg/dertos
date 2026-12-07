@@ -1,4 +1,5 @@
 import DeRTOS.Proofs.Budget
+import DeRTOS.Proofs.Checksum
 import DeRTOS.Proofs.Config
 import DeRTOS.Proofs.Idle
 import DeRTOS.Proofs.Kernel

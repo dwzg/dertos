@@ -162,6 +162,13 @@ impl<const N: usize> System<N> {
             }
         }
         kernel.write(Kernel::boot(board, tables, start));
+        // Kernel time begins when the kernel has started, as it does on
+        // the Cortex-M machines, whose clock stands still until then.
+        #[cfg(target_arch = "riscv32")]
+        {
+            let mut clock = CLOCK;
+            clock.restart();
+        }
     }
 
     /// Handles a trap. `context` holds the registers of what was
@@ -249,6 +256,16 @@ impl Board for Qemu {
     fn enable(&mut self, line: u32) {
         self.lines.enable(line);
     }
+    fn read(&self, address: u32) -> u8 {
+        // SAFETY: the kernel reads only code regions of the configuration
+        // that it has validated, and the caller of `init` guarantees that
+        // those are memory. It is flash, or stands in for it: nothing
+        // writes it while the system runs, and reading it has no effect.
+        // The read is volatile because the address need not be one that a
+        // reference can have: the kernel's code begins at address zero on
+        // one of the machines.
+        unsafe { (address as *const u8).read_volatile() }
+    }
 
     /// Prints the time in milliseconds and the task that now runs. Console
     /// output cannot fail.
@@ -271,6 +288,7 @@ impl Board for Qemu {
             Halt::NothingToRun => writeln!(Console, "done after {} kernel entries", self.entries),
             Halt::KernelFault => writeln!(Console, "kernel fault"),
             Halt::BadConfig => writeln!(Console, "bad configuration"),
+            Halt::BadImage => writeln!(Console, "bad image"),
             Halt::StateCorrupt => writeln!(Console, "kernel state corrupt"),
             Halt::TaskFault => {
                 writeln!(Console, "safe state after {} kernel entries", self.entries)

@@ -23,6 +23,7 @@
     reason = "The model is test code. Overflow checks are on, so an overflow in it fails the check that uses it"
 )]
 
+pub mod checksum;
 pub mod config;
 pub mod exhaustive;
 

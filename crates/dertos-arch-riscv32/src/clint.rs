@@ -26,6 +26,20 @@ impl Clint {
         }
     }
 
+    /// Sets kernel time to zero. A board calls it when the kernel has
+    /// started, so that kernel time does not count what the machine did
+    /// before: how long that took is not the same on every machine.
+    pub fn restart(&mut self) {
+        // SAFETY: `new` guarantees that the two halves of `mtime` are
+        // here. The low half is written first, so that it cannot carry
+        // into the high half after that is written.
+        unsafe {
+            let mtime = self.base.byte_add(MTIME);
+            mtime.write_volatile(0);
+            mtime.add(1).write_volatile(0);
+        }
+    }
+
     /// Returns the current kernel time.
     pub fn now(&mut self) -> u64 {
         loop {

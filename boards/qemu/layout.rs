@@ -100,6 +100,7 @@ pub const SCENARIOS: &[&str] = &[
     "sleep",
     "budget",
     "timeout",
+    "image",
     "selftest",
 ];
 

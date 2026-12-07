@@ -38,8 +38,9 @@ or the clock on purpose.
 3. **Diagnostics in Phase 5**, each traced to a hazard in
    `docs/safety/hazard-analysis.md`: a windowed watchdog on an independent
    clock, fed only when every critical task has met its deadline; memory
-   tests at start-up and in the background; a checksum of the image; a
-   cross-check of two time sources; read-back of protection and
+   tests at start-up and in the background; a checksum of the image
+   (built for the start-up in ADR 0022); a cross-check of two time
+   sources; read-back of protection and
    configuration registers; a supply monitor.
 4. **How often a diagnostic runs is configuration**, derived from how
    quickly the product must react, and checked by the validator. Tests

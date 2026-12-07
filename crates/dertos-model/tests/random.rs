@@ -367,6 +367,10 @@ impl Board for &TestBoard {
     fn enable(&mut self, line: u32) {
         self.enabled.set(self.enabled.get() | 1 << line);
     }
+    /// These systems have no code regions.
+    fn read(&self, _: u32) -> u8 {
+        0
+    }
     fn idle(&mut self, depth: usize) {
         self.idle.set(Some(depth));
     }

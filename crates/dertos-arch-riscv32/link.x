@@ -41,6 +41,14 @@ SECTIONS
     __ebss = .;
   } > RAM
 
+  /* The trailer of the code region: the number of bytes of the image and
+     their checksum. `cargo xtask` writes both once the program is linked
+     (ADR 0022). A program that reaches the trailer fails the link. */
+  .trailer ORIGIN(FLASH) + LENGTH(FLASH) - 8 :
+  {
+    QUAD(0);
+  } > FLASH
+
   /DISCARD/ :
   {
     *(.eh_frame .eh_frame_hdr);

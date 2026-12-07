@@ -534,6 +534,51 @@ period has begun."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-IMG-001"
+title = "The checksum of an image is CRC-32C"
+text = """
+The checksum of a sequence of bytes is CRC-32C (Castagnoli): the remainder \
+of the division by the polynomial 0x1EDC6F41, with the bits of every byte \
+taken from the least significant, begun with all ones and inverted at the \
+end. The checksum of no bytes is zero. The core takes a checksum one byte \
+further: from the checksum of some bytes it gives that of those bytes and \
+one more."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-IMG-002"
+title = "A change within one byte of an image changes its checksum"
+text = """
+Two sequences of bytes of the same length that differ in exactly one byte, \
+in any of its bits, have different checksums, whatever stands before that \
+byte and after it."""
+verification = ["proof", "test"]
+
+[[requirement]]
+id = "REQ-IMG-003"
+title = "A code region ends in the length and the checksum of its image"
+text = """
+The image of the kernel and that of every task starts where its code region \
+starts. The last two words of the region are its trailer: the number of \
+bytes of the image, and the checksum of those bytes (REQ-IMG-001), each \
+with its least significant byte first. The linker keeps the trailer free \
+of the program, and the build writes it once the program is linked. An \
+image has at least one byte."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-IMG-004"
+title = "No task runs unless every image is intact"
+text = """
+Before the kernel prepares the first task, it reads the trailer of every \
+region that can be executed, which are the code region of the kernel and \
+that of every task. If a length is zero or does not leave room for the \
+trailer, or if the checksum of that many bytes from the start of the \
+region is not the one in the trailer, the shell halts with the reason \
+`BadImage`, and no task has run."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-SHL-001"
 title = "The shell executes the decisions of the core exactly"
 text = """

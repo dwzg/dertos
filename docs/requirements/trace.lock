@@ -8,6 +8,8 @@ requirement = "971483b741ed3114"
 IMPLEMENTS = "crates/dertos-core/src/budget.rs: fn charge"
 IMPLEMENTS = "crates/dertos-core/src/budget.rs: fn expiry"
 IMPLEMENTS = "crates/dertos-core/src/budget.rs: fn overdrawn"
+IMPLEMENTS = "crates/dertos-core/src/checksum.rs: fn checksum"
+IMPLEMENTS = "crates/dertos-core/src/checksum.rs: fn with"
 IMPLEMENTS = "crates/dertos-core/src/config.rs: fn channels_valid"
 IMPLEMENTS = "crates/dertos-core/src/config.rs: fn regions_valid"
 IMPLEMENTS = "crates/dertos-core/src/config.rs: fn stack_holds"
@@ -31,6 +33,8 @@ IMPLEMENTS = "crates/dertos-core/src/timer.rs: fn wake_time"
 PROVES = "proofs/DeRTOS/Proofs/Budget.lean: theorem charge_spec 5f7fe1d98736df62"
 PROVES = "proofs/DeRTOS/Proofs/Budget.lean: theorem expiry_spec ab80a88fbbab425d"
 PROVES = "proofs/DeRTOS/Proofs/Budget.lean: theorem overdrawn_spec 294e71d011a32197"
+PROVES = "proofs/DeRTOS/Proofs/Checksum.lean: theorem checksum_spec 27682357d64bce12"
+PROVES = "proofs/DeRTOS/Proofs/Checksum.lean: theorem with_spec a39c1da4b5e98c62"
 PROVES = "proofs/DeRTOS/Proofs/Config.lean: theorem channels_valid_spec a9849f03d2a764df"
 PROVES = "proofs/DeRTOS/Proofs/Config.lean: theorem regions_valid_spec c6c2d168732363fe"
 PROVES = "proofs/DeRTOS/Proofs/Config.lean: theorem stack_holds_spec 69bf7c6e1bd4b4a5"
@@ -610,6 +614,41 @@ TESTS = "boards/qemu/tasks/src/bin/budget-worker.rs: fn main"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn a_task_is_charged_from_entry_to_entry_and_stopped_when_its_budget_is_used_up"
 TESTS = "crates/dertos-model/tests/random.rs: fn kernel_glue_carries_out_what_the_model_decides"
 
+[REQ-IMG-001]
+requirement = "63019a42dfe624c7"
+IMPLEMENTS = "crates/dertos-core/src/checksum.rs: fn checksum"
+IMPLEMENTS = "crates/dertos-core/src/checksum.rs: fn with"
+PROVES = "proofs/DeRTOS/Proofs/Checksum.lean: theorem checksum_spec 27682357d64bce12"
+PROVES = "proofs/DeRTOS/Proofs/Checksum.lean: theorem with_spec a39c1da4b5e98c62"
+MODEL-CHECKS = "crates/dertos-model/src/checksum.rs: fn checksum_agrees_with_model"
+MODEL-CHECKS = "crates/dertos-model/src/checksum.rs: fn with_agrees_with_model"
+TESTS = "crates/dertos-core/src/checksum.rs: fn a_checksum_is_taken_byte_by_byte"
+TESTS = "crates/dertos-core/src/checksum.rs: fn the_checksum_is_crc_32c"
+TESTS = "crates/dertos-model/src/checksum.rs: fn core_agrees_with_model_on_some_images"
+TESTS = "crates/dertos-model/src/checksum.rs: fn the_model_is_crc_32c"
+
+[REQ-IMG-002]
+requirement = "592961c4f9dee162"
+IMPLEMENTS = "crates/dertos-core/src/checksum.rs: fn with"
+PROVES = "proofs/DeRTOS/Proofs/Checksum.lean: theorem checksum_detects 368692214d5daf3a"
+TESTS = "crates/dertos-core/src/checksum.rs: fn every_change_of_one_byte_changes_the_checksum"
+
+[REQ-IMG-003]
+requirement = "0ac32b65eed24895"
+IMPLEMENTS = "crates/dertos-config/src/lib.rs: fn trailer"
+TESTS = "crates/dertos-config/src/lib.rs: fn a_trailer_is_the_length_and_the_checksum_of_an_image"
+
+[REQ-IMG-004]
+requirement = "7dbfffa6c8ad75d2"
+IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn boot"
+IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn intact"
+TESTS = "boards/qemu/tasks/src/bin/image-changed.rs: fn main"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn a_changed_bit_anywhere_in_an_image_or_its_trailer_is_noticed"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn an_image_with_its_length_and_checksum_is_intact"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn boots_when_the_image_of_every_code_region_is_intact"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn halts_before_a_task_is_prepared_when_an_image_has_changed"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn memory_that_holds_no_image_is_not_intact"
+
 [REQ-SHL-001]
 requirement = "577441db9bd1d836"
 IMPLEMENTS = "crates/dertos-arch-cortex-m/src/trap.rs: fn decode"
@@ -849,6 +888,7 @@ TESTS = "crates/dertos-model/tests/random.rs: fn kernel_glue_carries_out_what_th
 
 [specification]
 "proofs/DeRTOS/Spec/Budget.lean" = "4b8015162a854a61"
+"proofs/DeRTOS/Spec/Checksum.lean" = "76cfbcdc8f120686"
 "proofs/DeRTOS/Spec/Config.lean" = "94f4ed8859b5e685"
 "proofs/DeRTOS/Spec/Idle.lean" = "4a717a31c434f767"
 "proofs/DeRTOS/Spec/Kernel.lean" = "8b723144a333f3ba"

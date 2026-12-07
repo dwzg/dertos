@@ -1,0 +1,9 @@
+# The task of the `image` scenario (tasks/src/bin/image-changed.rs). The
+# build gives its image the checksum of another image, and it never runs.
+
+[[task]]
+name = "changed"
+priority = 0
+criticality = 0
+stack = 1024
+code = 4096

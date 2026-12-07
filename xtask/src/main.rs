@@ -137,6 +137,7 @@ const SCENARIOS: &[&str] = &[
     "sleep",
     "budget",
     "timeout",
+    "image",
     "selftest",
 ];
 const EXPECTED_DIR: &str = "boards/qemu/expected";
@@ -329,6 +330,60 @@ fn images(board: &Board, scenario: &str) -> Result<Vec<PathBuf>> {
     Ok(programs.map(|program| release.join(program)).collect())
 }
 
+/// The scenario and its program that is loaded with the checksum of another
+/// image: the scenario must end with the halt for that, before a task has
+/// run, and report failure.
+const SPOILED: (&str, &str) = ("image", "image-changed");
+
+/// The tool `name` of LLVM that comes with the compiler.
+fn llvm_tool(name: &str) -> Result<String> {
+    let host = capture(&root(), "rustc", &["-vV"])?;
+    let host = host
+        .lines()
+        .find_map(|line| line.strip_prefix("host: "))
+        .ok_or("rustc names no host")?;
+    let sysroot = capture(&root(), "rustc", &["--print", "sysroot"])?;
+    Ok(format!("{}/lib/rustlib/{host}/bin/{name}", sysroot.trim()))
+}
+
+/// Makes a copy of the linked program `image` whose trailer is filled in:
+/// the number of bytes that the program takes in flash, and their checksum
+/// (ADR 0022). Returns where the copy is. What the build has linked stays
+/// as it is, so that two builds can be compared (REQ-IMG-003).
+fn stamp(board: &Board, image: &Path) -> Result<PathBuf> {
+    let name = image.file_name().and_then(|name| name.to_str());
+    let name = name.ok_or("a program has a name")?;
+    let dir = root().join("target/images").join(board.name);
+    fs::create_dir_all(&dir)?;
+    let (stamped, bytes, trailer) = (
+        dir.join(name),
+        dir.join(format!("{name}.bytes")),
+        dir.join(format!("{name}.trailer")),
+    );
+    let objcopy = llvm_tool("llvm-objcopy")?;
+    // The bytes of the program as they will lie in flash, from the start
+    // of its code region, without the trailer.
+    let args = ["-O", "binary", "--remove-section=.trailer"];
+    capture(
+        &root(),
+        &objcopy,
+        &[&args[..], &[path_str(image)?, path_str(&bytes)?]].concat(),
+    )?;
+    let mut flash = fs::read(&bytes)?;
+    if name == SPOILED.1 {
+        // The checksum of an image that differs in its first bit.
+        *flash.first_mut().ok_or("an image has bytes")? ^= 1;
+    }
+    fs::write(&trailer, dertos_config::trailer(&flash)?)?;
+    let update = format!("--update-section=.trailer={}", path_str(&trailer)?);
+    capture(
+        &root(),
+        &objcopy,
+        &[&update, path_str(image)?, path_str(&stamped)?],
+    )?;
+    Ok(stamped)
+}
+
 /// Runs every scenario on `board`.
 fn run_board(board: &Board) -> Result {
     build_board(board)?;
@@ -339,10 +394,13 @@ fn run_board(board: &Board) -> Result {
 
 /// Runs `scenario` on `board` and compares what it prints with what is
 /// expected. A scenario ends the emulation itself and reports success or
-/// failure through the emulator's exit status.
+/// failure through the emulator's exit status; the scenario with the
+/// spoiled image must report failure.
 fn run_scenario(board: &Board, scenario: &str) -> Result {
     let name = format!("{} {scenario}", board.name);
     let images = images(board, scenario)?;
+    let images = images.iter().map(|image| stamp(board, image));
+    let images = images.collect::<Result<Vec<_>>>()?;
     let (kernel, tasks) = images.split_first().ok_or("a scenario has a kernel")?;
     // The emulator puts each task where it is linked, next to the kernel.
     let mut loaded = Vec::new();
@@ -405,8 +463,8 @@ fn run_scenario(board: &Board, scenario: &str) -> Result {
     if printed != fs::read_to_string(expected_path)? {
         return Err(format!("{name}: unexpected output:\n{printed}").into());
     }
-    if !status.success() {
-        return Err(format!("{name}: the scenario reported failure ({status})").into());
+    if status.success() == (scenario == SPOILED.0) {
+        return Err(format!("{name}: the scenario reported the wrong outcome ({status})").into());
     }
     println!("{name}: as expected");
     Ok(())

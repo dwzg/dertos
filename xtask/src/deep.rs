@@ -59,6 +59,7 @@ const MPU_V7: &str = "crates/dertos-arch-cortex-m/src/mpu/v7.rs";
 const MPU_V8: &str = "crates/dertos-arch-cortex-m/src/mpu/v8.rs";
 const PMP: &str = "crates/dertos-arch-riscv32/src/pmp.rs";
 const USER: &str = "crates/dertos-user/src/lib.rs";
+const CONFIG: &str = "crates/dertos-config/src/lib.rs";
 const CORTEX_M_TRAP: &str = "crates/dertos-arch-cortex-m/src/trap.rs";
 const CORTEX_M_CLOCK: &str = "crates/dertos-arch-cortex-m/src/systick/clock.rs";
 const RISCV_TRAP: &str = "crates/dertos-arch-riscv32/src/trap.rs";
@@ -284,6 +285,33 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
             seeded: "Some(answer)",
         },
         "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "The kernel takes every image for intact",
+            file: KERNEL,
+            original: "length <= room && image == sum",
+            seeded: "length <= room || image == sum",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "The build writes the checksum of an image the wrong way round",
+            file: CONFIG,
+            original: "Ok([l0, l1, l2, l3, s0, s1, s2, s3])",
+            seeded: "Ok([l0, l1, l2, l3, s3, s2, s1, s0])",
+        },
+        "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "RISC-V: kernel time counts what the machine did before the kernel started",
+            file: BOARD,
+            original: "clock.restart();",
+            seeded: "let _ = clock.now();",
+        },
+        "riscv32-virt",
     ),
     (
         Fault {

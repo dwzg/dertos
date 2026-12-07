@@ -27,6 +27,7 @@
 use core::ops::Range;
 pub use dertos_core::config;
 
+use dertos_core::checksum::{NONE, TRAILER, with};
 use dertos_core::config::{
     Access, Channel, Interrupt, Owner, Region, Signal, SleepState, TaskConfig, stack_holds,
     validate,
@@ -107,6 +108,9 @@ pub enum Halt {
     /// The configuration does not keep tasks apart, or gives a task a stack
     /// it cannot start on. No task has run.
     BadConfig,
+    /// The code of the kernel or of a task is not what was built: its
+    /// checksum does not fit. No task has run.
+    BadImage,
     /// The kernel's state is not one that the kernel can have left: its
     /// memory has changed by a fault of the hardware, or by an attack on it.
     StateCorrupt,
@@ -126,6 +130,24 @@ pub type Start<C> = fn(&[Region], usize, Region) -> Option<C>;
 fn started<C>(config: &[TaskConfig], regions: &[Region], start: Start<C>, tid: usize) -> Option<C> {
     let stack = regions.get(config.get(tid)?.stack)?;
     start(regions, tid, *stack)
+}
+
+/// Whether the code region `code` holds an image and its trailer: the last
+/// two words of the region are the number of bytes of the image, which
+/// starts where the region starts, and the checksum of those bytes
+/// (ADR 0022). An image has at least one byte, so a region that holds only
+/// zeros holds none.
+// IMPLEMENTS: REQ-IMG-004
+fn intact(board: &impl Board, code: &Region) -> bool {
+    let byte = |offset: u32| board.read(code.base.wrapping_add(offset));
+    let word = |offset: u32| u32::from_le_bytes([0, 1, 2, 3].map(|i| byte(offset.wrapping_add(i))));
+    let Some(room) = code.size.checked_sub(TRAILER) else {
+        return false;
+    };
+    let (length, sum) = (word(room), word(room.wrapping_add(4)));
+    // Whatever the length says, nothing outside the region is read.
+    let image = (0..length.min(room)).fold(NONE, |sum, offset| with(sum, byte(offset)));
+    0 < length && length <= room && image == sum
 }
 
 /// What `current` holds while no task runs. No task has this index.
@@ -148,6 +170,11 @@ pub trait Board {
     /// Lets the interrupt `line` cause a trap when its device next raises
     /// it, or at once if the device raises it now.
     fn enable(&mut self, line: u32);
+
+    /// The byte at `address`. The kernel calls it only for addresses in the
+    /// code regions of a configuration that is valid, and only before the
+    /// first task runs.
+    fn read(&self, address: u32) -> u8;
 
     /// Called when the running task changes; `run` is `None` when the kernel
     /// starts to idle. For tracing. Does nothing by default.
@@ -207,15 +234,21 @@ pub struct Kernel<'a, B: Board, C: Registers, const N: usize> {
 
 impl<'a, B: Board, C: Registers, const N: usize> Kernel<'a, B, C, N> {
     /// Creates the kernel of the system that `tables` describe, or halts
-    /// if the validator does not accept them. Every interrupt of the table
-    /// is let through from now on. Halts as well if `start` cannot prepare
-    /// a task.
+    /// if the validator does not accept them, or if a region that can be
+    /// executed does not hold an intact image: the code of the kernel and
+    /// that of every task. Every interrupt of the table is let through
+    /// from now on. Halts as well if `start` cannot prepare a task.
     // IMPLEMENTS: REQ-CFG-004
+    // IMPLEMENTS: REQ-IMG-004
     // IMPLEMENTS: REQ-IRQ-003
     pub fn boot(mut board: B, tables: Tables<'a, N>, start: Start<C>) -> Self {
         let Tables { tasks, regions, .. } = tables;
         if !validate(tasks, regions, tables.channels) {
             board.halt(Halt::BadConfig);
+        }
+        let code = |region: &&Region| matches!(region.access, Access::ReadExecute);
+        if !regions.iter().filter(code).all(|code| intact(&board, code)) {
+            board.halt(Halt::BadImage);
         }
         let contexts = core::array::from_fn(|tid| match started(tasks, regions, start, tid) {
             Some(context) => context,
@@ -439,7 +472,12 @@ mod tests {
         /// How deep the kernel let the machine sleep, each time that it
         /// did.
         idles: Vec<usize>,
+        /// What the memory from the address `FLASH` holds. Zero after it.
+        flash: Vec<u8>,
     }
+
+    /// Where the memory for code begins in these tests.
+    const FLASH: u32 = 0x8000;
 
     impl Board for &mut TestBoard {
         fn now(&mut self) -> u64 {
@@ -455,6 +493,10 @@ mod tests {
         }
         fn enable(&mut self, line: u32) {
             self.enabled.push(line);
+        }
+        fn read(&self, address: u32) -> u8 {
+            let at = usize::try_from(address - FLASH).expect("an address fits");
+            self.flash.get(at).copied().unwrap_or(0)
         }
         fn switched(&mut self, now: u64, run: Option<usize>) {
             self.switches.push((now, run));
@@ -1292,6 +1334,99 @@ mod tests {
         let mut board = TestBoard::default();
         let _: TestKernel = Kernel::boot(&mut board, tables(&TASKS, &REGIONS), |_, tid, _| {
             (tid == 0).then_some(at(0))
+        });
+    }
+
+    /// The code region of task 0 in the tests of images: 32 bytes.
+    const CODE: Region = Region {
+        owner: Owner::Task(0),
+        base: FLASH,
+        size: 32,
+        access: Access::ReadExecute,
+        shared: false,
+    };
+
+    /// What `CODE` holds when the image is `image`: the image, nothing up
+    /// to the trailer, and its length and checksum there.
+    fn flash(image: &[u8]) -> Vec<u8> {
+        let length = u32::try_from(image.len()).expect("an image is short");
+        let mut flash = image.to_vec();
+        flash.resize(24, 0);
+        flash.extend(length.to_le_bytes());
+        flash.extend(dertos_core::checksum::checksum(image).to_le_bytes());
+        flash
+    }
+
+    fn holding(flash: Vec<u8>) -> TestBoard {
+        TestBoard {
+            flash,
+            ..TestBoard::default()
+        }
+    }
+
+    // TESTS: REQ-IMG-004
+    #[test]
+    fn an_image_with_its_length_and_checksum_is_intact() {
+        assert!(intact(&&mut holding(flash(b"an image")), &CODE));
+        // One that takes all the room there is.
+        assert!(intact(&&mut holding(flash(&[0xA5; 24])), &CODE));
+    }
+
+    // TESTS: REQ-IMG-004
+    #[test]
+    fn a_changed_bit_anywhere_in_an_image_or_its_trailer_is_noticed() {
+        let image = b"an image";
+        for at in (0..image.len()).chain(24..32) {
+            for bit in 0..8 {
+                let mut changed = flash(image);
+                changed[at] ^= 1 << bit;
+                assert!(
+                    !intact(&&mut holding(changed), &CODE),
+                    "byte {at}, bit {bit}"
+                );
+            }
+        }
+    }
+
+    // TESTS: REQ-IMG-004
+    #[test]
+    fn memory_that_holds_no_image_is_not_intact() {
+        // Nothing was loaded: zeros, as in an emulator, or ones, as in
+        // flash that was erased.
+        assert!(!intact(&&mut holding([0; 32].to_vec()), &CODE));
+        assert!(!intact(&&mut holding([0xFF; 32].to_vec()), &CODE));
+        // A length that reaches into the trailer, with the checksum of
+        // what is there.
+        let mut long = flash(&[0; 24]);
+        long[24..28].copy_from_slice(&25_u32.to_le_bytes());
+        let sum = dertos_core::checksum::checksum(&long[..25]);
+        long[28..].copy_from_slice(&sum.to_le_bytes());
+        assert!(!intact(&&mut holding(long), &CODE));
+        // A region with no room for a trailer.
+        let small = Region { size: 7, ..CODE };
+        assert!(!intact(&&mut holding(flash(b"an image")), &small));
+    }
+
+    // TESTS: REQ-IMG-004
+    #[test]
+    fn boots_when_the_image_of_every_code_region_is_intact() {
+        let regions = [stack(0, 0x100), stack(1, 0x200), CODE];
+        let mut board = holding(flash(b"an image"));
+        let _: TestKernel = Kernel::boot(&mut board, tables(&TASKS, &regions), |_, _, stack| {
+            Some(at(u64::from(stack.base)))
+        });
+    }
+
+    // TESTS: REQ-IMG-004
+    #[test]
+    #[should_panic(expected = "halt: BadImage")]
+    fn halts_before_a_task_is_prepared_when_an_image_has_changed() {
+        let regions = [stack(0, 0x100), stack(1, 0x200), CODE];
+        let mut changed = flash(b"an image");
+        changed[3] ^= 0x10;
+        let mut board = holding(changed);
+        let _: TestKernel = Kernel::boot(&mut board, tables(&TASKS, &regions), |_, _, _| {
+            unreachable!("no stack is touched before the images are known to be intact")
         });
     }
 

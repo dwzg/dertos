@@ -59,6 +59,7 @@
 
 use std::fmt::{self, Display, Formatter};
 
+use dertos_core::checksum::checksum;
 use dertos_core::config::{
     Access, Budget, Channel, Interrupt, OnFault, Owner, Region, Signal, SleepState, TaskConfig,
     validate,
@@ -473,6 +474,23 @@ impl System {
             kernel,
         })
     }
+}
+
+/// The trailer of the code region that holds `image`: what the build
+/// writes into the last two words of the region, and the kernel checks
+/// before a task runs. It is the number of bytes of the image and their
+/// checksum, each with its least significant byte first (ADR 0022).
+///
+/// Returns the reason if `image` cannot be an image.
+// IMPLEMENTS: REQ-IMG-003
+pub fn trailer(image: &[u8]) -> Result<[u8; 8], String> {
+    let length = u32::try_from(image.len()).map_err(|_| "an image is shorter than 4 GiB")?;
+    if length == 0 {
+        return Err("an image has at least one byte".into());
+    }
+    let [l0, l1, l2, l3] = length.to_le_bytes();
+    let [s0, s1, s2, s3] = checksum(image).to_le_bytes();
+    Ok([l0, l1, l2, l3, s0, s1, s2, s3])
 }
 
 /// The names of the tasks in a description, in the order of the task table.
@@ -1373,5 +1391,18 @@ const SLEEPS: [SleepState; 3] = [
         };
         let expected = "MEMORY\n{\n  FLASH (rx) : ORIGIN = 0x0801f800, LENGTH = 0x400\n  RAM (rw) : ORIGIN = 0x00000000, LENGTH = 0x0\n}\n";
         assert_eq!(link.to_string(), expected);
+    }
+
+    // TESTS: REQ-IMG-003
+    #[test]
+    fn a_trailer_is_the_length_and_the_checksum_of_an_image() {
+        // The checksum of these nine bytes is 0xE3069283.
+        let expected = [9, 0, 0, 0, 0x83, 0x92, 0x06, 0xE3];
+        assert_eq!(trailer(b"123456789"), Ok(expected));
+        // A longer image: the length takes more than one byte.
+        let long = trailer(&[0; 0x1_0203]).unwrap();
+        assert_eq!(long[..4], [0x03, 0x02, 0x01, 0]);
+        assert_eq!(long[4..], checksum(&[0; 0x1_0203]).to_le_bytes());
+        assert!(trailer(&[]).is_err());
     }
 }
