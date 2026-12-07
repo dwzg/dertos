@@ -578,6 +578,18 @@ of bits is taken modulo 2^64, where the standard defines nothing."""
 verification = ["proof", "test"]
 
 [[requirement]]
+id = "REQ-LMS-001"
+title = "A signature is accepted exactly if it is valid as RFC 8554 defines"
+text = """
+Of a key, a message and a signature, each any sequence of bytes, the core \
+says whether the signature is a valid LMS signature of the message for the \
+key as RFC 8554 defines it: for one tree with SHA-256 and hashes of 32 \
+bytes, of any of the five heights, and with the one-time signatures \
+LMOTS_SHA256_N32_W4. A key or a signature of another type or of another \
+length is not valid."""
+verification = ["proof", "test"]
+
+[[requirement]]
 id = "REQ-IMG-002"
 title = "A change within one byte of an image changes its checksum"
 text = """

@@ -4,6 +4,7 @@ import DeRTOS.Proofs.Config
 import DeRTOS.Proofs.Idle
 import DeRTOS.Proofs.Kernel
 import DeRTOS.Proofs.Lists
+import DeRTOS.Proofs.Lms
 import DeRTOS.Proofs.Sched
 import DeRTOS.Proofs.Sha256
 import DeRTOS.Proofs.Timer

@@ -1,10 +1,11 @@
 //! Scenario: the compiled core against its reference model.
 //!
-//! Runs the enumeration of `dertos_model::exhaustive` on the target, and
-//! the comparisons of the validator and of SHA-256 with their models, and
-//! prints the number of cases, or the function that disagrees. No task is
-//! started. This checks what the compiler made of the proven code, on the
-//! processor it was made for.
+//! Runs the enumeration of `dertos_model::exhaustive` on the target, the
+//! comparisons of the validator and of SHA-256 with their models, and the
+//! check of signatures that the model makes, and prints the number of
+//! cases, or the function that disagrees. No task is started. This checks
+//! what the compiler made of the proven code, on the processor it was made
+//! for.
 
 #![no_std]
 #![no_main]
@@ -19,14 +20,17 @@ use dertos_semihosting::{Console, exit};
 
 // TESTS: REQ-PORT-001
 // TESTS: REQ-SHA-001
+// TESTS: REQ-LMS-001
 #[unsafe(no_mangle)]
 extern "C" fn dertos_init() {
     let kernel = dertos_model::exhaustive::check();
     let configurations = dertos_model::config::check().map(|(cases, _)| cases);
     let hashes = dertos_model::sha256::check();
+    let signatures = dertos_model::lms::check();
     let result = kernel
         .and_then(|cases| Ok(cases.saturating_add(configurations?)))
-        .and_then(|cases| Ok(cases.saturating_add(hashes?)));
+        .and_then(|cases| Ok(cases.saturating_add(hashes?)))
+        .and_then(|cases| Ok(cases.saturating_add(signatures?)));
     match result {
         Ok(cases) => Console
             .number(cases.into())

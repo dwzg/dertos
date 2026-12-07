@@ -22,6 +22,7 @@ pub mod checksum;
 pub mod config;
 pub mod idle;
 pub mod kernel;
+pub mod lms;
 pub mod sched;
 pub mod sha256;
 pub mod task;

@@ -112,11 +112,17 @@ fn compress(state: [u32; 8], block: &[u8; 64]) -> [u32; 8] {
 
 /// SHA-256 of `message`.
 pub fn hash(message: &[u8]) -> [u8; 32] {
-    let bits = message.len() as u64 * 8;
-    let zeros = (119 - message.len() % 64) % 64;
-    let mut padded = message
+    hash_of(&[message])
+}
+
+/// SHA-256 of the message that `parts` are, one after the other.
+pub fn hash_of(parts: &[&[u8]]) -> [u8; 32] {
+    let length: usize = parts.iter().map(|part| part.len()).sum();
+    let bits = length as u64 * 8;
+    let zeros = (119 - length % 64) % 64;
+    let mut padded = parts
         .iter()
-        .copied()
+        .flat_map(|part| part.iter().copied())
         .chain([0x80])
         .chain(core::iter::repeat_n(0, zeros))
         .chain(bits.to_be_bytes());

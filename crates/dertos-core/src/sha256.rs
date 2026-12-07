@@ -147,11 +147,11 @@ fn majority(x: u32, y: u32, z: u32) -> u32 {
 
 /// Word `t` of a block: four bytes, the most significant first.
 fn word(block: &[u8; 64], t: usize) -> u32 {
-    let at = 4 * t;
-    (block[at] as u32) << 24
-        | (block[at + 1] as u32) << 16
-        | (block[at + 2] as u32) << 8
-        | block[at + 3] as u32
+    let first = 4 * t;
+    (block[first] as u32) << 24
+        | (block[first + 1] as u32) << 16
+        | (block[first + 2] as u32) << 8
+        | block[first + 3] as u32
 }
 
 /// The 64 words that the rounds take from a block: its own sixteen, and
@@ -222,10 +222,10 @@ fn compress(state: [u32; 8], block: &[u8; 64]) -> [u32; 8] {
 // IMPLEMENTS: REQ-SHA-001
 // IMPLEMENTS: REQ-KRN-001
 pub fn with(hash: Hash, byte: u8) -> Hash {
-    let at = (hash.length % 64) as usize;
+    let place = (hash.length % 64) as usize;
     let mut block = hash.block;
-    block[at] = byte;
-    let state = if at == 63 {
+    block[place] = byte;
+    let state = if place == 63 {
         compress(hash.state, &block)
     } else {
         hash.state

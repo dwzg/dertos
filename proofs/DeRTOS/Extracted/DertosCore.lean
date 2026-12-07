@@ -2393,119 +2393,87 @@ def kernel.consistent
     else ok false
   else ok false
 
-/-- [dertos_core::sha256::INITIAL]
-    Source: 'crates/dertos-core/src/sha256.rs', lines 19:0-28:2 -/
-@[global_simps, irreducible]
-def sha256.INITIAL : Array Std.U32 8#usize :=
-  Array.make 8#usize [
-    1779033703#u32, 3144134277#u32, 1013904242#u32, 2773480762#u32,
-    1359893119#u32, 2600822924#u32, 528734635#u32, 1541459225#u32
-    ]
-
-/-- [dertos_core::sha256::ROUNDS]
-    Source: 'crates/dertos-core/src/sha256.rs', lines 32:0-97:2 -/
-@[global_simps, irreducible]
-def sha256.ROUNDS : Array Std.U32 64#usize :=
-  Array.make 64#usize [
-    1116352408#u32, 1899447441#u32, 3049323471#u32, 3921009573#u32,
-    961987163#u32, 1508970993#u32, 2453635748#u32, 2870763221#u32,
-    3624381080#u32, 310598401#u32, 607225278#u32, 1426881987#u32,
-    1925078388#u32, 2162078206#u32, 2614888103#u32, 3248222580#u32,
-    3835390401#u32, 4022224774#u32, 264347078#u32, 604807628#u32,
-    770255983#u32, 1249150122#u32, 1555081692#u32, 1996064986#u32,
-    2554220882#u32, 2821834349#u32, 2952996808#u32, 3210313671#u32,
-    3336571891#u32, 3584528711#u32, 113926993#u32, 338241895#u32,
-    666307205#u32, 773529912#u32, 1294757372#u32, 1396182291#u32,
-    1695183700#u32, 1986661051#u32, 2177026350#u32, 2456956037#u32,
-    2730485921#u32, 2820302411#u32, 3259730800#u32, 3345764771#u32,
-    3516065817#u32, 3600352804#u32, 4094571909#u32, 275423344#u32,
-    430227734#u32, 506948616#u32, 659060556#u32, 883997877#u32, 958139571#u32,
-    1322822218#u32, 1537002063#u32, 1747873779#u32, 1955562222#u32,
-    2024104815#u32, 2227730452#u32, 2361852424#u32, 2428436474#u32,
-    2756734187#u32, 3204031479#u32, 3329325298#u32
-    ]
-
-/-- [dertos_core::sha256::Hash]
-    Source: 'crates/dertos-core/src/sha256.rs', lines 101:0-109:1
+/-- [dertos_core::lms::KEY]
+    Source: 'crates/dertos-core/src/lms.rs', lines 29:0-29:26
     Visibility: public -/
-structure sha256.Hash where
-  state : Array Std.U32 8#usize
-  block : Array Std.U8 64#usize
-  length : Std.U64
+@[global_simps, irreducible] def lms.KEY : Std.Usize := 56#usize
 
-/-- [dertos_core::sha256::{impl core::clone::Clone for dertos_core::sha256::Hash}::clone]:
-    Source: 'crates/dertos-core/src/sha256.rs', lines 100:9-100:14
-    Visibility: public -/
-def sha256.Hash.Insts.CoreCloneClone.clone
-  (self : sha256.Hash) : Result sha256.Hash := do
-  ok self
+/-- [dertos_core::lms::ONE_TIME]
+    Source: 'crates/dertos-core/src/lms.rs', lines 32:0-32:24 -/
+@[global_simps, irreducible] def lms.ONE_TIME : Std.U32 := 3#u32
 
-/-- Trait implementation: [dertos_core::sha256::{impl core::clone::Clone for dertos_core::sha256::Hash}]
-    Source: 'crates/dertos-core/src/sha256.rs', lines 100:9-100:14 -/
-@[reducible]
-def sha256.Hash.Insts.CoreCloneClone : core.clone.Clone sha256.Hash := {
-  clone := sha256.Hash.Insts.CoreCloneClone.clone
-}
+/-- [dertos_core::lms::CHAINS]
+    Source: 'crates/dertos-core/src/lms.rs', lines 36:0-36:25 -/
+@[global_simps, irreducible] def lms.CHAINS : Std.Usize := 67#usize
 
-/-- Trait implementation: [dertos_core::sha256::{impl core::marker::Copy for dertos_core::sha256::Hash}]
-    Source: 'crates/dertos-core/src/sha256.rs', lines 100:16-100:20 -/
-@[reducible]
-def sha256.Hash.Insts.CoreMarkerCopy : core.marker.Copy sha256.Hash := {
-  cloneInst := sha256.Hash.Insts.CoreCloneClone
-}
+/-- [dertos_core::lms::LAST]
+    Source: 'crates/dertos-core/src/lms.rs', lines 39:0-39:20 -/
+@[global_simps, irreducible] def lms.LAST : Std.U8 := 15#u8
 
-/-- [dertos_core::sha256::NONE]
-    Source: 'crates/dertos-core/src/sha256.rs', lines 112:0-116:2
-    Visibility: public -/
-@[global_simps, irreducible]
-def sha256.NONE : sha256.Hash :=
-  let a := Array.repeat 64#usize 0#u8
-  { state := sha256.INITIAL, block := a, length := 0#u64 }
+/-- [dertos_core::lms::RANDOM]
+    Source: 'crates/dertos-core/src/lms.rs', lines 42:0-42:24 -/
+@[global_simps, irreducible] def lms.RANDOM : Std.Usize := 8#usize
 
-/-- [dertos_core::sha256::small0]:
-    Source: 'crates/dertos-core/src/sha256.rs', lines 119:0-121:1 -/
-def sha256.small0 (x : Std.U32) : Result Std.U32 := do
-  let i ← lift (core.num.U32.rotate_right x 7#u32)
-  let i1 ← lift (core.num.U32.rotate_right x 18#u32)
-  let i2 ← lift (i ^^^ i1)
-  let i3 ← x >>> 3#i32
-  ok (i2 ^^^ i3)
+/-- [dertos_core::lms::VALUES]
+    Source: 'crates/dertos-core/src/lms.rs', lines 45:0-45:25 -/
+@[global_simps, irreducible] def lms.VALUES : Std.Usize := 40#usize
 
-/-- [dertos_core::sha256::small1]:
-    Source: 'crates/dertos-core/src/sha256.rs', lines 124:0-126:1 -/
-def sha256.small1 (x : Std.U32) : Result Std.U32 := do
-  let i ← lift (core.num.U32.rotate_right x 17#u32)
-  let i1 ← lift (core.num.U32.rotate_right x 19#u32)
-  let i2 ← lift (i ^^^ i1)
-  let i3 ← x >>> 10#i32
-  ok (i2 ^^^ i3)
+/-- [dertos_core::lms::TREE]
+    Source: 'crates/dertos-core/src/lms.rs', lines 48:0-48:25 -/
+@[global_simps, irreducible] def lms.TREE : Std.Usize := 2184#usize
 
-/-- [dertos_core::sha256::big0]:
-    Source: 'crates/dertos-core/src/sha256.rs', lines 129:0-131:1 -/
-def sha256.big0 (x : Std.U32) : Result Std.U32 := do
-  let i ← lift (core.num.U32.rotate_right x 2#u32)
-  let i1 ← lift (core.num.U32.rotate_right x 13#u32)
-  let i2 ← lift (i ^^^ i1)
-  let i3 ← lift (core.num.U32.rotate_right x 22#u32)
-  ok (i2 ^^^ i3)
+/-- [dertos_core::lms::PATH]
+    Source: 'crates/dertos-core/src/lms.rs', lines 51:0-51:25 -/
+@[global_simps, irreducible] def lms.PATH : Std.Usize := 2188#usize
 
-/-- [dertos_core::sha256::big1]:
-    Source: 'crates/dertos-core/src/sha256.rs', lines 134:0-136:1 -/
-def sha256.big1 (x : Std.U32) : Result Std.U32 := do
-  let i ← lift (core.num.U32.rotate_right x 6#u32)
-  let i1 ← lift (core.num.U32.rotate_right x 11#u32)
-  let i2 ← lift (i ^^^ i1)
-  let i3 ← lift (core.num.U32.rotate_right x 25#u32)
-  ok (i2 ^^^ i3)
+/-- [dertos_core::lms::OF_ENDS]
+    Source: 'crates/dertos-core/src/lms.rs', lines 54:0-54:28 -/
+@[global_simps, irreducible] def lms.OF_ENDS : Std.U16 := 32896#u16
 
-/-- [dertos_core::sha256::choose]:
-    Source: 'crates/dertos-core/src/sha256.rs', lines 139:0-141:1 -/
-def sha256.choose
-  (x : Std.U32) (y : Std.U32) (z : Std.U32) : Result Std.U32 := do
-  let i ← lift (x &&& y)
-  let i1 ← lift (~~~ x)
-  let i2 ← lift (i1 &&& z)
-  ok (i ^^^ i2)
+/-- [dertos_core::lms::OF_MESSAGE]
+    Source: 'crates/dertos-core/src/lms.rs', lines 57:0-57:31 -/
+@[global_simps, irreducible] def lms.OF_MESSAGE : Std.U16 := 33153#u16
+
+/-- [dertos_core::lms::OF_LEAF]
+    Source: 'crates/dertos-core/src/lms.rs', lines 60:0-60:28 -/
+@[global_simps, irreducible] def lms.OF_LEAF : Std.U16 := 33410#u16
+
+/-- [dertos_core::lms::OF_NODES]
+    Source: 'crates/dertos-core/src/lms.rs', lines 63:0-63:29 -/
+@[global_simps, irreducible] def lms.OF_NODES : Std.U16 := 33667#u16
+
+/-- [dertos_core::lms::number]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 66:0-71:1 -/
+def lms.number
+  (bytes : Slice Std.U8) (place : Std.Usize) : Result Std.U32 := do
+  let i ← Slice.index_usize bytes place
+  let i1 ← lift (UScalar.cast .U32 i)
+  let i2 ← i1 <<< 24#i32
+  let i3 ← place + 1#usize
+  let i4 ← Slice.index_usize bytes i3
+  let i5 ← lift (UScalar.cast .U32 i4)
+  let i6 ← i5 <<< 16#i32
+  let i7 ← lift (i2 ||| i6)
+  let i8 ← place + 2#usize
+  let i9 ← Slice.index_usize bytes i8
+  let i10 ← lift (UScalar.cast .U32 i9)
+  let i11 ← i10 <<< 8#i32
+  let i12 ← lift (i7 ||| i11)
+  let i13 ← place + 3#usize
+  let i14 ← Slice.index_usize bytes i13
+  let i15 ← lift (UScalar.cast .U32 i14)
+  ok (i12 ||| i15)
+
+/-- [dertos_core::lms::height_of]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 75:0-84:1 -/
+def lms.height_of (tree : Std.U32) : Result (Option Std.U32) := do
+  match tree with
+  | 5#uscalar => ok (some 5#u32)
+  | 6#uscalar => ok (some 10#u32)
+  | 7#uscalar => ok (some 15#u32)
+  | 8#uscalar => ok (some 20#u32)
+  | 9#uscalar => ok (some 25#u32)
+  | _ => ok none
 
 /-- [dertos_core::sha256::majority]:
     Source: 'crates/dertos-core/src/sha256.rs', lines 144:0-146:1 -/
@@ -2517,28 +2485,100 @@ def sha256.majority
   let i3 ← lift (y &&& z)
   ok (i2 ^^^ i3)
 
+/-- [dertos_core::sha256::choose]:
+    Source: 'crates/dertos-core/src/sha256.rs', lines 139:0-141:1 -/
+def sha256.choose
+  (x : Std.U32) (y : Std.U32) (z : Std.U32) : Result Std.U32 := do
+  let i ← lift (x &&& y)
+  let i1 ← lift (~~~ x)
+  let i2 ← lift (i1 &&& z)
+  ok (i ^^^ i2)
+
+/-- [dertos_core::sha256::big1]:
+    Source: 'crates/dertos-core/src/sha256.rs', lines 134:0-136:1 -/
+def sha256.big1 (x : Std.U32) : Result Std.U32 := do
+  let i ← lift (core.num.U32.rotate_right x 6#u32)
+  let i1 ← lift (core.num.U32.rotate_right x 11#u32)
+  let i2 ← lift (i ^^^ i1)
+  let i3 ← lift (core.num.U32.rotate_right x 25#u32)
+  ok (i2 ^^^ i3)
+
+/-- [dertos_core::sha256::big0]:
+    Source: 'crates/dertos-core/src/sha256.rs', lines 129:0-131:1 -/
+def sha256.big0 (x : Std.U32) : Result Std.U32 := do
+  let i ← lift (core.num.U32.rotate_right x 2#u32)
+  let i1 ← lift (core.num.U32.rotate_right x 13#u32)
+  let i2 ← lift (i ^^^ i1)
+  let i3 ← lift (core.num.U32.rotate_right x 22#u32)
+  ok (i2 ^^^ i3)
+
+/-- [dertos_core::sha256::round]:
+    Source: 'crates/dertos-core/src/sha256.rs', lines 178:0-195:1 -/
+def sha256.round
+  (v : Array Std.U32 8#usize) (constant : Std.U32) (scheduled : Std.U32) :
+  Result (Array Std.U32 8#usize)
+  := do
+  let i ← Array.index_usize v 7#usize
+  let i1 ← Array.index_usize v 4#usize
+  let i2 ← sha256.big1 i1
+  let i3 ← lift (core.num.U32.wrapping_add i i2)
+  let i4 ← Array.index_usize v 5#usize
+  let i5 ← Array.index_usize v 6#usize
+  let i6 ← sha256.choose i1 i4 i5
+  let i7 ← lift (core.num.U32.wrapping_add i3 i6)
+  let i8 ← lift (core.num.U32.wrapping_add i7 constant)
+  let first ← lift (core.num.U32.wrapping_add i8 scheduled)
+  let i9 ← Array.index_usize v 0#usize
+  let i10 ← sha256.big0 i9
+  let i11 ← Array.index_usize v 1#usize
+  let i12 ← Array.index_usize v 2#usize
+  let i13 ← sha256.majority i9 i11 i12
+  let second ← lift (core.num.U32.wrapping_add i10 i13)
+  let i14 ← lift (core.num.U32.wrapping_add first second)
+  let i15 ← Array.index_usize v 3#usize
+  let i16 ← lift (core.num.U32.wrapping_add i15 first)
+  ok (Array.make 8#usize [ i14, i9, i11, i12, i16, i1, i4, i5 ])
+
 /-- [dertos_core::sha256::word]:
     Source: 'crates/dertos-core/src/sha256.rs', lines 149:0-155:1 -/
 def sha256.word
   (block : Array Std.U8 64#usize) (t : Std.Usize) : Result Std.U32 := do
-  let «at» ← 4#usize * t
-  let i ← Array.index_usize block «at»
+  let first ← 4#usize * t
+  let i ← Array.index_usize block first
   let i1 ← lift (UScalar.cast .U32 i)
   let i2 ← i1 <<< 24#i32
-  let i3 ← «at» + 1#usize
+  let i3 ← first + 1#usize
   let i4 ← Array.index_usize block i3
   let i5 ← lift (UScalar.cast .U32 i4)
   let i6 ← i5 <<< 16#i32
   let i7 ← lift (i2 ||| i6)
-  let i8 ← «at» + 2#usize
+  let i8 ← first + 2#usize
   let i9 ← Array.index_usize block i8
   let i10 ← lift (UScalar.cast .U32 i9)
   let i11 ← i10 <<< 8#i32
   let i12 ← lift (i7 ||| i11)
-  let i13 ← «at» + 3#usize
+  let i13 ← first + 3#usize
   let i14 ← Array.index_usize block i13
   let i15 ← lift (UScalar.cast .U32 i14)
   ok (i12 ||| i15)
+
+/-- [dertos_core::sha256::small1]:
+    Source: 'crates/dertos-core/src/sha256.rs', lines 124:0-126:1 -/
+def sha256.small1 (x : Std.U32) : Result Std.U32 := do
+  let i ← lift (core.num.U32.rotate_right x 17#u32)
+  let i1 ← lift (core.num.U32.rotate_right x 19#u32)
+  let i2 ← lift (i ^^^ i1)
+  let i3 ← x >>> 10#i32
+  ok (i2 ^^^ i3)
+
+/-- [dertos_core::sha256::small0]:
+    Source: 'crates/dertos-core/src/sha256.rs', lines 119:0-121:1 -/
+def sha256.small0 (x : Std.U32) : Result Std.U32 := do
+  let i ← lift (core.num.U32.rotate_right x 7#u32)
+  let i1 ← lift (core.num.U32.rotate_right x 18#u32)
+  let i2 ← lift (i ^^^ i1)
+  let i3 ← x >>> 3#i32
+  ok (i2 ^^^ i3)
 
 /-- [dertos_core::sha256::schedule]: loop body 0:
     Source: 'crates/dertos-core/src/sha256.rs', lines 162:4-165:5 -/
@@ -2616,32 +2656,28 @@ def sha256.schedule
   let (words1, t) ← sha256.schedule_loop0 block words 0#usize
   sha256.schedule_loop1 words1 t
 
-/-- [dertos_core::sha256::round]:
-    Source: 'crates/dertos-core/src/sha256.rs', lines 178:0-195:1 -/
-def sha256.round
-  (v : Array Std.U32 8#usize) (constant : Std.U32) (scheduled : Std.U32) :
-  Result (Array Std.U32 8#usize)
-  := do
-  let i ← Array.index_usize v 7#usize
-  let i1 ← Array.index_usize v 4#usize
-  let i2 ← sha256.big1 i1
-  let i3 ← lift (core.num.U32.wrapping_add i i2)
-  let i4 ← Array.index_usize v 5#usize
-  let i5 ← Array.index_usize v 6#usize
-  let i6 ← sha256.choose i1 i4 i5
-  let i7 ← lift (core.num.U32.wrapping_add i3 i6)
-  let i8 ← lift (core.num.U32.wrapping_add i7 constant)
-  let first ← lift (core.num.U32.wrapping_add i8 scheduled)
-  let i9 ← Array.index_usize v 0#usize
-  let i10 ← sha256.big0 i9
-  let i11 ← Array.index_usize v 1#usize
-  let i12 ← Array.index_usize v 2#usize
-  let i13 ← sha256.majority i9 i11 i12
-  let second ← lift (core.num.U32.wrapping_add i10 i13)
-  let i14 ← lift (core.num.U32.wrapping_add first second)
-  let i15 ← Array.index_usize v 3#usize
-  let i16 ← lift (core.num.U32.wrapping_add i15 first)
-  ok (Array.make 8#usize [ i14, i9, i11, i12, i16, i1, i4, i5 ])
+/-- [dertos_core::sha256::ROUNDS]
+    Source: 'crates/dertos-core/src/sha256.rs', lines 32:0-97:2 -/
+@[global_simps, irreducible]
+def sha256.ROUNDS : Array Std.U32 64#usize :=
+  Array.make 64#usize [
+    1116352408#u32, 1899447441#u32, 3049323471#u32, 3921009573#u32,
+    961987163#u32, 1508970993#u32, 2453635748#u32, 2870763221#u32,
+    3624381080#u32, 310598401#u32, 607225278#u32, 1426881987#u32,
+    1925078388#u32, 2162078206#u32, 2614888103#u32, 3248222580#u32,
+    3835390401#u32, 4022224774#u32, 264347078#u32, 604807628#u32,
+    770255983#u32, 1249150122#u32, 1555081692#u32, 1996064986#u32,
+    2554220882#u32, 2821834349#u32, 2952996808#u32, 3210313671#u32,
+    3336571891#u32, 3584528711#u32, 113926993#u32, 338241895#u32,
+    666307205#u32, 773529912#u32, 1294757372#u32, 1396182291#u32,
+    1695183700#u32, 1986661051#u32, 2177026350#u32, 2456956037#u32,
+    2730485921#u32, 2820302411#u32, 3259730800#u32, 3345764771#u32,
+    3516065817#u32, 3600352804#u32, 4094571909#u32, 275423344#u32,
+    430227734#u32, 506948616#u32, 659060556#u32, 883997877#u32, 958139571#u32,
+    1322822218#u32, 1537002063#u32, 1747873779#u32, 1955562222#u32,
+    2024104815#u32, 2227730452#u32, 2361852424#u32, 2428436474#u32,
+    2756734187#u32, 3204031479#u32, 3329325298#u32
+    ]
 
 /-- [dertos_core::sha256::compress]: loop body 0:
     Source: 'crates/dertos-core/src/sha256.rs', lines 202:4-205:5 -/
@@ -2707,15 +2743,23 @@ def sha256.compress
   let i23 ← lift (core.num.U32.wrapping_add i21 i22)
   ok (Array.make 8#usize [ i2, i5, i8, i11, i14, i17, i20, i23 ])
 
+/-- [dertos_core::sha256::Hash]
+    Source: 'crates/dertos-core/src/sha256.rs', lines 101:0-109:1
+    Visibility: public -/
+structure sha256.Hash where
+  state : Array Std.U32 8#usize
+  block : Array Std.U8 64#usize
+  length : Std.U64
+
 /-- [dertos_core::sha256::with]:
     Source: 'crates/dertos-core/src/sha256.rs', lines 224:0-238:1
     Visibility: public -/
 def sha256.with (hash : sha256.Hash) (byte : Std.U8) : Result sha256.Hash := do
   let i ← hash.length % 64#u64
-  let «at» ← lift (UScalar.cast .Usize i)
-  let (_, index_mut_back) ← Array.index_mut_usize hash.block «at»
+  let place ← lift (UScalar.cast .Usize i)
+  let (_, index_mut_back) ← Array.index_mut_usize hash.block place
   let (block, state) ←
-    if «at» = 63#usize
+    if place = 63#usize
     then
       do
       let block1 := index_mut_back byte
@@ -2725,6 +2769,199 @@ def sha256.with (hash : sha256.Hash) (byte : Std.U8) : Result sha256.Hash := do
          ok (a, hash.state)
   let i1 ← lift (core.num.U64.wrapping_add hash.length 1#u64)
   ok { state, block, length := i1 }
+
+/-- [dertos_core::lms::with_bytes]: loop body 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 91:4-94:5 -/
+@[rust_loop_body]
+def lms.with_bytes_loop.body
+  (bytes : Slice Std.U8) (stop : Std.Usize) (hash : sha256.Hash)
+  (i : Std.Usize) :
+  Result (ControlFlow (sha256.Hash × Std.Usize) sha256.Hash)
+  := do
+  if i < stop
+  then
+    let i1 ← Slice.index_usize bytes i
+    let hash1 ← sha256.with hash i1
+    let i2 ← i + 1#usize
+    ok (cont (hash1, i2))
+  else ok (done hash)
+
+/-- [dertos_core::lms::with_bytes]: loop 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 91:4-94:5 -/
+@[rust_loop]
+def lms.with_bytes_loop
+  (bytes : Slice Std.U8) (stop : Std.Usize) (hash : sha256.Hash)
+  (i : Std.Usize) :
+  Result sha256.Hash
+  := do
+  loop
+    (fun (hash1, i1) => lms.with_bytes_loop.body bytes stop hash1 i1)
+    (hash, i)
+
+/-- [dertos_core::lms::with_bytes]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 88:0-96:1 -/
+@[reducible]
+def lms.with_bytes
+  (hash : sha256.Hash) (bytes : Slice Std.U8) (start : Std.Usize)
+  (stop : Std.Usize) :
+  Result sha256.Hash
+  := do
+  lms.with_bytes_loop bytes stop hash start
+
+/-- [dertos_core::lms::with_value]: loop body 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 102:4-105:5 -/
+@[rust_loop_body]
+def lms.with_value_loop.body
+  (value : Array Std.U8 32#usize) (hash : sha256.Hash) (i : Std.Usize) :
+  Result (ControlFlow (sha256.Hash × Std.Usize) sha256.Hash)
+  := do
+  if i < 32#usize
+  then
+    let i1 ← Array.index_usize value i
+    let hash1 ← sha256.with hash i1
+    let i2 ← i + 1#usize
+    ok (cont (hash1, i2))
+  else ok (done hash)
+
+/-- [dertos_core::lms::with_value]: loop 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 102:4-105:5 -/
+@[rust_loop]
+def lms.with_value_loop
+  (value : Array Std.U8 32#usize) (hash : sha256.Hash) (i : Std.Usize) :
+  Result sha256.Hash
+  := do
+  loop
+    (fun (hash1, i1) => lms.with_value_loop.body value hash1 i1)
+    (hash, i)
+
+/-- [dertos_core::lms::with_value]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 99:0-107:1 -/
+@[reducible]
+def lms.with_value
+  (hash : sha256.Hash) (value : Array Std.U8 32#usize) :
+  Result sha256.Hash
+  := do
+  lms.with_value_loop value hash 0#usize
+
+/-- [dertos_core::lms::with_two]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 110:0-112:1 -/
+def lms.with_two
+  (hash : sha256.Hash) (number : Std.U16) : Result sha256.Hash := do
+  let i ← number >>> 8#i32
+  let i1 ← lift (UScalar.cast .U8 i)
+  let h ← sha256.with hash i1
+  let i2 ← lift (UScalar.cast .U8 number)
+  sha256.with h i2
+
+/-- [dertos_core::lms::with_four]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 115:0-117:1 -/
+def lms.with_four
+  (hash : sha256.Hash) (number : Std.U32) : Result sha256.Hash := do
+  let i ← number >>> 16#i32
+  let i1 ← lift (UScalar.cast .U16 i)
+  let h ← lms.with_two hash i1
+  let i2 ← lift (UScalar.cast .U16 number)
+  lms.with_two h i2
+
+/-- [dertos_core::lms::value_at]: loop body 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 123:4-126:5 -/
+@[rust_loop_body]
+def lms.value_at_loop.body
+  (bytes : Slice Std.U8) (place : Std.Usize) (value : Array Std.U8 32#usize)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 32#usize) × Std.Usize) (Array Std.U8
+    32#usize))
+  := do
+  if i < 32#usize
+  then
+    let i1 ← place + i
+    let i2 ← Slice.index_usize bytes i1
+    let a ← Array.update value i i2
+    let i3 ← i + 1#usize
+    ok (cont (a, i3))
+  else ok (done value)
+
+/-- [dertos_core::lms::value_at]: loop 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 123:4-126:5 -/
+@[rust_loop]
+def lms.value_at_loop
+  (bytes : Slice Std.U8) (place : Std.Usize) (value : Array Std.U8 32#usize)
+  (i : Std.Usize) :
+  Result (Array Std.U8 32#usize)
+  := do
+  loop
+    (fun (value1, i1) => lms.value_at_loop.body bytes place value1 i1)
+    (value, i)
+
+/-- [dertos_core::lms::value_at]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 120:0-128:1 -/
+def lms.value_at
+  (bytes : Slice Std.U8) (place : Std.Usize) :
+  Result (Array Std.U8 32#usize)
+  := do
+  let value := Array.repeat 32#usize 0#u8
+  lms.value_at_loop bytes place value 0#usize
+
+/-- [dertos_core::lms::digit]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 132:0-135:1 -/
+def lms.digit
+  (hashed : Array Std.U8 32#usize) (i : Std.Usize) : Result Std.U8 := do
+  let i1 ← i / 2#usize
+  let byte ← Array.index_usize hashed i1
+  let i2 ← i % 2#usize
+  if i2 = 1#usize
+  then ok (byte &&& 15#u8)
+  else byte >>> 4#i32
+
+/-- [dertos_core::lms::checksum]: loop body 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 144:4-147:5 -/
+@[rust_loop_body]
+def lms.checksum_loop.body
+  (hashed : Array Std.U8 32#usize) (sum : Std.U16) (i : Std.Usize) :
+  Result (ControlFlow (Std.U16 × Std.Usize) Std.U16)
+  := do
+  if i < 64#usize
+  then
+    let i1 ← lms.digit hashed i
+    let i2 ← 15#u8 - i1
+    let i3 ← lift (UScalar.cast .U16 i2)
+    let sum1 ← sum + i3
+    let i4 ← i + 1#usize
+    ok (cont (sum1, i4))
+  else ok (done sum)
+
+/-- [dertos_core::lms::checksum]: loop 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 144:4-147:5 -/
+@[rust_loop]
+def lms.checksum_loop
+  (hashed : Array Std.U8 32#usize) (sum : Std.U16) (i : Std.Usize) :
+  Result Std.U16
+  := do
+  loop
+    (fun (sum1, i1) => lms.checksum_loop.body hashed sum1 i1)
+    (sum, i)
+
+/-- [dertos_core::lms::checksum]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 141:0-149:1 -/
+def lms.checksum (hashed : Array Std.U8 32#usize) : Result Std.U16 := do
+  let sum ← lms.checksum_loop hashed 0#u16 0#usize
+  sum <<< 4#i32
+
+/-- [dertos_core::lms::step]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 153:0-159:1 -/
+def lms.step
+  (hashed : Array Std.U8 32#usize) (sum : Std.U16) (i : Std.Usize) :
+  Result Std.U8
+  := do
+  if i < 64#usize
+  then lms.digit hashed i
+  else
+    let i1 ← i - 64#usize
+    let i2 ← 4#usize * i1
+    let i3 ← 12#usize - i2
+    let i4 ← sum >>> i3
+    let i5 ← lift (i4 &&& 15#u16)
+    ok (UScalar.cast .U8 i5)
 
 /-- [dertos_core::sha256::finish]: loop body 0:
     Source: 'crates/dertos-core/src/sha256.rs', lines 249:4-251:5
@@ -2830,6 +3067,297 @@ def sha256.finish (hash : sha256.Hash) : Result (Array Std.U8 32#usize) := do
     sha256.finish_loop1 bits { state := a, block := a1, length := i } 0#i32
   let bytes := Array.repeat 32#usize 0#u8
   sha256.finish_loop2 padded1 bytes 0#usize
+
+/-- [dertos_core::lms::end_of]: loop body 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 167:4-170:5 -/
+@[rust_loop_body]
+def lms.end_of_loop.body
+  (chain : sha256.Hash) (value : Array Std.U8 32#usize) (j : Std.U8) :
+  Result (ControlFlow ((Array Std.U8 32#usize) × Std.U8) (Array Std.U8
+    32#usize))
+  := do
+  if j < lms.LAST
+  then
+    let h ← sha256.with chain j
+    let h1 ← lms.with_value h value
+    let value1 ← sha256.finish h1
+    let j1 ← j + 1#u8
+    ok (cont (value1, j1))
+  else ok (done value)
+
+/-- [dertos_core::lms::end_of]: loop 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 167:4-170:5 -/
+@[rust_loop]
+def lms.end_of_loop
+  (chain : sha256.Hash) (value : Array Std.U8 32#usize) (j : Std.U8) :
+  Result (Array Std.U8 32#usize)
+  := do
+  loop
+    (fun (value1, j1) => lms.end_of_loop.body chain value1 j1)
+    (value, j)
+
+/-- [dertos_core::lms::end_of]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 163:0-172:1 -/
+def lms.end_of
+  (leaf : sha256.Hash) (i : Std.U16) (first : Std.U8)
+  (value : Array Std.U8 32#usize) :
+  Result (Array Std.U8 32#usize)
+  := do
+  let chain ← lms.with_two leaf i
+  lms.end_of_loop chain value first
+
+/-- [dertos_core::lms::one_time_key]: loop body 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 183:4-188:5 -/
+@[rust_loop_body]
+def lms.one_time_key_loop.body
+  (leaf : sha256.Hash) (signature : Slice Std.U8)
+  (hashed : Array Std.U8 32#usize) (sum : Std.U16) (ends : sha256.Hash)
+  (i : Std.Usize) :
+  Result (ControlFlow (sha256.Hash × Std.Usize) sha256.Hash)
+  := do
+  if i < lms.CHAINS
+  then
+    let first ← lms.step hashed sum i
+    let i1 ← lift (UScalar.cast .U16 i)
+    let i2 ← 32#usize * i
+    let i3 ← lms.VALUES + i2
+    let a ← lms.value_at signature i3
+    let reached ← lms.end_of leaf i1 first a
+    let ends1 ← lms.with_value ends reached
+    let i4 ← i + 1#usize
+    ok (cont (ends1, i4))
+  else ok (done ends)
+
+/-- [dertos_core::lms::one_time_key]: loop 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 183:4-188:5 -/
+@[rust_loop]
+def lms.one_time_key_loop
+  (leaf : sha256.Hash) (signature : Slice Std.U8)
+  (hashed : Array Std.U8 32#usize) (sum : Std.U16) (ends : sha256.Hash)
+  (i : Std.Usize) :
+  Result sha256.Hash
+  := do
+  loop
+    (fun (ends1, i1) => lms.one_time_key_loop.body leaf signature hashed sum
+      ends1 i1)
+    (ends, i)
+
+/-- [dertos_core::lms::one_time_key]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 177:0-190:1 -/
+def lms.one_time_key
+  (leaf : sha256.Hash) (message : Slice Std.U8) (signature : Slice Std.U8) :
+  Result (Array Std.U8 32#usize)
+  := do
+  let h ← lms.with_two leaf lms.OF_MESSAGE
+  let randomized ← lms.with_bytes h signature lms.RANDOM lms.VALUES
+  let i := Slice.len message
+  let h1 ← lms.with_bytes randomized message 0#usize i
+  let hashed ← sha256.finish h1
+  let sum ← lms.checksum hashed
+  let ends ← lms.with_two leaf lms.OF_ENDS
+  let ends1 ← lms.one_time_key_loop leaf signature hashed sum ends 0#usize
+  sha256.finish ends1
+
+/-- [dertos_core::lms::top_of]: loop body 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 199:4-217:5 -/
+@[rust_loop_body]
+def lms.top_of_loop.body
+  (tree : sha256.Hash) (height : Std.U32) (signature : Slice Std.U8)
+  (node : Std.U32) (value : Array Std.U8 32#usize) (level : Std.Usize) :
+  Result (ControlFlow (Std.U32 × (Array Std.U8 32#usize) × Std.Usize) (Array
+    Std.U8 32#usize))
+  := do
+  let i ← lift (UScalar.cast .Usize height)
+  if level < i
+  then
+    let i1 ← 32#usize * level
+    let other ← lms.PATH + i1
+    let i2 ← node / 2#u32
+    let h ← lms.with_four tree i2
+    let above ← lms.with_two h lms.OF_NODES
+    let i3 ← node % 2#u32
+    let value1 ←
+      if i3 = 1#u32
+      then
+        do
+        let i4 ← other + 32#usize
+        let h1 ← lms.with_bytes above signature other i4
+        let h2 ← lms.with_value h1 value
+        sha256.finish h2
+      else
+        do
+        let h1 ← lms.with_value above value
+        let i4 ← other + 32#usize
+        let h2 ← lms.with_bytes h1 signature other i4
+        sha256.finish h2
+    let level1 ← level + 1#usize
+    ok (cont (i2, value1, level1))
+  else ok (done value)
+
+/-- [dertos_core::lms::top_of]: loop 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 199:4-217:5 -/
+@[rust_loop]
+def lms.top_of_loop
+  (tree : sha256.Hash) (height : Std.U32) (signature : Slice Std.U8)
+  (node : Std.U32) (value : Array Std.U8 32#usize) (level : Std.Usize) :
+  Result (Array Std.U8 32#usize)
+  := do
+  loop
+    (fun (node1, value1, level1) => lms.top_of_loop.body tree height signature
+      node1 value1 level1)
+    (node, value, level)
+
+/-- [dertos_core::lms::top_of]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 195:0-219:1 -/
+def lms.top_of
+  (tree : sha256.Hash) (height : Std.U32) (leaf : Std.U32)
+  (key : Array Std.U8 32#usize) (signature : Slice Std.U8) :
+  Result (Array Std.U8 32#usize)
+  := do
+  let i ← 1#u32 <<< height
+  let node ← i + leaf
+  let h ← lms.with_four tree node
+  let h1 ← lms.with_two h lms.OF_LEAF
+  let h2 ← lms.with_value h1 key
+  let value ← sha256.finish h2
+  lms.top_of_loop tree height signature node value 0#usize
+
+/-- [dertos_core::lms::same]: loop body 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 225:4-230:5 -/
+@[rust_loop_body]
+def lms.same_loop.body
+  (value : Array Std.U8 32#usize) (bytes : Slice Std.U8) (place : Std.Usize)
+  (same : Bool) (i : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  if i < 32#usize
+  then
+    let i1 ← Array.index_usize value i
+    let i2 ← place + i
+    let i3 ← Slice.index_usize bytes i2
+    let same1 ← if i1 != i3
+                  then ok false
+                  else ok same
+    let i4 ← i + 1#usize
+    ok (cont (same1, i4))
+  else ok (done same)
+
+/-- [dertos_core::lms::same]: loop 0:
+    Source: 'crates/dertos-core/src/lms.rs', lines 225:4-230:5 -/
+@[rust_loop]
+def lms.same_loop
+  (value : Array Std.U8 32#usize) (bytes : Slice Std.U8) (place : Std.Usize)
+  (same : Bool) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (same1, i1) => lms.same_loop.body value bytes place same1 i1)
+    (same, i)
+
+/-- [dertos_core::lms::same]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 222:0-232:1 -/
+@[reducible]
+def lms.same
+  (value : Array Std.U8 32#usize) (bytes : Slice Std.U8) (place : Std.Usize) :
+  Result Bool
+  := do
+  lms.same_loop value bytes place true 0#usize
+
+/-- [dertos_core::lms::form]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 236:0-263:1 -/
+def lms.form
+  (key : Slice Std.U8) (signature : Slice Std.U8) :
+  Result (Option (Std.U32 × Std.U32))
+  := do
+  let i := Slice.len key
+  if i != lms.KEY
+  then ok none
+  else
+    let tree ← lms.number key 0#usize
+    let i1 ← lms.number key 4#usize
+    if i1 != lms.ONE_TIME
+    then ok none
+    else
+      let o ← lms.height_of tree
+      match o with
+      | none => ok none
+      | some height =>
+        let i2 := Slice.len signature
+        let i3 ← lift (UScalar.cast .Usize height)
+        let i4 ← 32#usize * i3
+        let i5 ← lms.PATH + i4
+        if i2 != i5
+        then ok none
+        else
+          let i6 ← lms.number signature 4#usize
+          if i6 != lms.ONE_TIME
+          then ok none
+          else
+            let i7 ← lms.number signature lms.TREE
+            if i7 != tree
+            then ok none
+            else
+              let leaf ← lms.number signature 0#usize
+              let i8 ← 1#u32 <<< height
+              if leaf >= i8
+              then ok none
+              else ok (some (height, leaf))
+
+/-- [dertos_core::sha256::INITIAL]
+    Source: 'crates/dertos-core/src/sha256.rs', lines 19:0-28:2 -/
+@[global_simps, irreducible]
+def sha256.INITIAL : Array Std.U32 8#usize :=
+  Array.make 8#usize [
+    1779033703#u32, 3144134277#u32, 1013904242#u32, 2773480762#u32,
+    1359893119#u32, 2600822924#u32, 528734635#u32, 1541459225#u32
+    ]
+
+/-- [dertos_core::sha256::NONE]
+    Source: 'crates/dertos-core/src/sha256.rs', lines 112:0-116:2
+    Visibility: public -/
+@[global_simps, irreducible]
+def sha256.NONE : sha256.Hash :=
+  let a := Array.repeat 64#usize 0#u8
+  { state := sha256.INITIAL, block := a, length := 0#u64 }
+
+/-- [dertos_core::lms::verify]:
+    Source: 'crates/dertos-core/src/lms.rs', lines 271:0-281:1
+    Visibility: public -/
+def lms.verify
+  (key : Slice Std.U8) (message : Slice Std.U8) (signature : Slice Std.U8) :
+  Result Bool
+  := do
+  let o ← lms.form key signature
+  match o with
+  | none => ok false
+  | some p =>
+    let (height, leaf) := p
+    let tree ← lms.with_bytes sha256.NONE key 8#usize 24#usize
+    let h ← lms.with_four tree leaf
+    let one_time ← lms.one_time_key h message signature
+    let top ← lms.top_of tree height leaf one_time signature
+    lms.same top key 24#usize
+
+/-- [dertos_core::sha256::{impl core::clone::Clone for dertos_core::sha256::Hash}::clone]:
+    Source: 'crates/dertos-core/src/sha256.rs', lines 100:9-100:14
+    Visibility: public -/
+def sha256.Hash.Insts.CoreCloneClone.clone
+  (self : sha256.Hash) : Result sha256.Hash := do
+  ok self
+
+/-- Trait implementation: [dertos_core::sha256::{impl core::clone::Clone for dertos_core::sha256::Hash}]
+    Source: 'crates/dertos-core/src/sha256.rs', lines 100:9-100:14 -/
+@[reducible]
+def sha256.Hash.Insts.CoreCloneClone : core.clone.Clone sha256.Hash := {
+  clone := sha256.Hash.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [dertos_core::sha256::{impl core::marker::Copy for dertos_core::sha256::Hash}]
+    Source: 'crates/dertos-core/src/sha256.rs', lines 100:16-100:20 -/
+@[reducible]
+def sha256.Hash.Insts.CoreMarkerCopy : core.marker.Copy sha256.Hash := {
+  cloneInst := sha256.Hash.Insts.CoreCloneClone
+}
 
 /-- [dertos_core::sha256::sha256]: loop body 0:
     Source: 'crates/dertos-core/src/sha256.rs', lines 274:4-277:5

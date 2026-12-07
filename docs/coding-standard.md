@@ -152,3 +152,8 @@ written in the subset Aeneas handles well.
 - Do not let `simp` unfold a function that is applied many times over
   (`f^[48]`): it does not come back. State what is needed of it as a lemma
   and rewrite with that.
+- A constant of the core is opaque to the proofs. State its value once,
+  as a `@[simp]` lemma (`unfold lms.PATH; rfl`).
+- A proof about bytes taken into a hash states what the hash has taken so
+  far (`Hashes hash bytes`) and goes on from there with `step with`; it
+  never opens SHA-256 again.
