@@ -9,7 +9,7 @@ def show(instr, c):
     f = instr.replace("(", " ").replace(")", " ").split()
     kind = f[0].split(".")[-1]
     num = lambda x: (int(x.split("#")[0], 16), int(x.split("#")[1]))
-    if kind == "lui": return f"lui {reg[num(f[1])[0]]},0x{num(f[2])[0]:x}"
+    if kind in ("lui", "auipc"): return f"{kind} {reg[num(f[1])[0]]},0x{num(f[2])[0]:x}"
     if kind == "imm":
         v, b = num(f[4]); return f"{f[1].split('.')[-1]} {reg[num(f[2])[0]]},{reg[num(f[3])[0]]},{sx(v, b)}"
     if kind == "shift": return f"{f[1].split('.')[-1]} {reg[num(f[2])[0]]},{reg[num(f[3])[0]]},0x{num(f[4])[0]:x}"

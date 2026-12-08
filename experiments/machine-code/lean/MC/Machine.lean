@@ -57,6 +57,7 @@ inductive Cond | eq | ne | ltu
 
 inductive Instr
   | lui (rd : Reg) (imm : BitVec 20)
+  | auipc (rd : Reg) (imm : BitVec 20)
   | imm (f : Imm) (rd rs1 : Reg) (imm : BitVec 12)
   | shift (f : Shift) (rd rs1 : Reg) (amount : BitVec 5)
   | op (f : Op) (rd rs1 rs2 : Reg)
@@ -74,6 +75,7 @@ def exec (i : Instr) (len : Word) (s : State) : State :=
   let next := s.jump (s.pc + len)
   match i with
   | .lui rd imm => next.set rd (imm ++ 0#12)
+  | .auipc rd imm => next.set rd (s.pc + (imm ++ 0#12))
   | .imm .addi rd rs1 imm => next.set rd (s.get rs1 + imm.signExtend 32)
   | .imm .sltiu rd rs1 imm => next.set rd (if s.get rs1 < imm.signExtend 32 then 1 else 0)
   | .imm .xori rd rs1 imm => next.set rd (s.get rs1 ^^^ imm.signExtend 32)
@@ -112,6 +114,7 @@ def decode32 (w : BitVec 32) : Option Instr :=
   let f7 : BitVec 7 := w.extractLsb 31 25
   let imm : BitVec 12 := w.extractLsb 31 20
   if opcode = 0b0110111#7 then some (.lui rd (w.extractLsb 31 12))
+  else if opcode = 0b0010111#7 then some (.auipc rd (w.extractLsb 31 12))
   else if opcode = 0b0010011#7 then
     if f3 = 0 then some (.imm .addi rd rs1 imm)
     else if f3 = 3 then some (.imm .sltiu rd rs1 imm)

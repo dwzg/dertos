@@ -198,6 +198,60 @@ frame that a function has on the stack. -/
 structure Clear (p base : Word) (n : Nat) : Prop where
   out : ∀ i, i < n → 32 ≤ (base + BitVec.ofNat 32 i - p).toNat
 
+/-- The `n` bytes from `a` on are none of the `m` bytes from `b` on: they
+begin after them and end before the addresses come round to them again. -/
+structure Apart (a : Word) (n : Nat) (b : Word) (m : Nat) : Prop where
+  after : m ≤ (a - b).toNat
+  before : (a - b).toNat + n ≤ 2 ^ 32
+
+/-- What lies apart from an area lies apart from a part of it. -/
+theorem Apart.part {a b : Word} {n m : Nat} (h : Apart a n b m) (d : Word) (k : Nat)
+    (hk : d.toNat + k ≤ m) : Apart a n (b + d) k :=
+  ⟨by have := h.after; have := h.before; bv_omega, by have := h.after; have := h.before; bv_omega⟩
+
+theorem Apart.start {a b : Word} {n m : Nat} (h : Apart a n b m) (k : Nat) (hk : k ≤ m) :
+    Apart a n b k :=
+  ⟨by have := h.after; omega, h.before⟩
+
+/-- A part of what lies apart from an area lies apart from it; an empty
+part at the very end would not. -/
+theorem Apart.inside {a b : Word} {n m : Nat} (h : Apart a n b m) (e : Word) (k : Nat)
+    (hk : e.toNat + k ≤ n) (h0 : 0 < k) : Apart (a + e) k b m :=
+  ⟨by have := h.after; have := h.before; bv_omega, by have := h.after; have := h.before; bv_omega⟩
+
+theorem Apart.first {a b : Word} {n m : Nat} (h : Apart a n b m) (k : Nat) (hk : k ≤ n) :
+    Apart a k b m :=
+  ⟨h.after, by have := h.before; omega⟩
+
+/-- To lie apart is mutual, if the other area is not empty. -/
+theorem Apart.symm {a b : Word} {n m : Nat} (h : Apart a n b m) (hm : 0 < m) : Apart b m a n :=
+  ⟨by have := h.after; have := h.before; bv_omega, by have := h.after; have := h.before; bv_omega⟩
+
+/-- A word that lies apart from the two areas in which bytes have changed
+is as it was. -/
+theorem State.word_kept {u t : State} {a o y : Word} {n m : Nat}
+    (hmem : ∀ x, n ≤ (x - a).toNat → m ≤ (x - o).toNat → u.mem x = t.mem x)
+    (h1 : Apart y 4 a n) (h2 : Apart y 4 o m) : u.word y = t.word y := by
+  have := h1.after
+  have := h1.before
+  have := h2.after
+  have := h2.before
+  simp only [State.word]
+  rw [hmem (y + 3) (by bv_omega) (by bv_omega), hmem (y + 2) (by bv_omega) (by bv_omega),
+    hmem (y + 1) (by bv_omega) (by bv_omega), hmem y (by bv_omega) (by bv_omega)]
+
+/-- A word in one of two areas that lie apart, read past a word that was
+stored in the other. -/
+theorem Apart.word_left {a b : Word} {n m : Nat} (h : Apart a n b m) (s : State) {x y : Word}
+    (v : Word) (hx : (x - a).toNat + 4 ≤ n) (hy : (y - b).toNat + 4 ≤ m) :
+    (s.put y v).word x = s.word x :=
+  State.put_word_ne _ _ (by have := h.after; have := h.before; bv_omega)
+
+theorem Apart.word_right {a b : Word} {n m : Nat} (h : Apart a n b m) (s : State) {x y : Word}
+    (v : Word) (hx : (x - a).toNat + 4 ≤ n) (hy : (y - b).toNat + 4 ≤ m) :
+    (s.put x v).word y = s.word y :=
+  State.put_word_ne _ _ (by have := h.after; have := h.before; bv_omega)
+
 /-- Part of what is clear of the frame is clear of it. -/
 theorem Clear.part {p base : Word} {n : Nat} (h : Clear p base n) (off : Word) (m : Nat)
     (hle : off.toNat + m ≤ n) : Clear p (base + off) m :=
@@ -328,7 +382,17 @@ elab "decide_closed" : tactic => withMainContext do
   if type.hasFVar || type.hasMVar then throwError "not closed"
   evalTactic (← `(tactic| decide))
 
-/-- The code is still where it was loaded, after stores into the frame. -/
+open Lean Elab Tactic in
+/-- What the facts at hand about areas that lie apart say, as arithmetic. -/
+elab "apart" : tactic => withMainContext do
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    if (← instantiateMVars d.type).isAppOfArity ``Apart 4 then
+      let h ← Term.exprToSyntax d.toExpr
+      evalTactic (← `(tactic| (have := Apart.after $h; have := Apart.before $h)))
+
+/-- The code is still where it was loaded, after stores into the frame or
+into an area that the code lies apart from. -/
 macro "loaded" : tactic =>
   `(tactic| repeat (first
       | with_reducible exact ‹Loaded _ _ _›
@@ -337,7 +401,11 @@ macro "loaded" : tactic =>
       | (with_reducible refine Loaded.put ?_ ?_; rotate_left;
          focus (intro i hi; have := Clear.out ‹Clear _ _ _› i hi; bv_omega))
       | (with_reducible refine Loaded.store ?_ ?_; rotate_left;
-         focus (intro i hi; have := Clear.out ‹Clear _ _ _› i hi; bv_omega))))
+         focus (intro i hi; have := Clear.out ‹Clear _ _ _› i hi; bv_omega))
+      | (with_reducible refine Loaded.put ?_ ?_; rotate_left;
+         focus (intro i hi; apart; bv_omega))
+      | (with_reducible refine Loaded.store ?_ ?_; rotate_left;
+         focus (intro i hi; apart; bv_omega))))
 
 /-- A state brought into order, and what is read from it looked up.
 
@@ -357,6 +425,7 @@ macro "tidy" : tactic =>
              (try (simp only [*, reduceIte, BitVec.ofNat_eq_ofNat, BitVec.reduceEq,
                BitVec.reduceAdd, BitVec.reduceSignExtend, BitVec.reduceToNat, BitVec.reduceAppend,
                BitVec.reduceShiftLeft, BitVec.reduceUShiftRight, BitVec.reduceSShiftRight,
+               BitVec.reduceHShiftLeft, BitVec.reduceHShiftRight,
                BitVec.reduceAnd, BitVec.reduceOr, BitVec.reduceXOr, BitVec.reduceNot, BitVec.zero_add,
                BitVec.add_zero, BitVec.add_assoc, BitVec.reduceSetWidth]));
              (try (simp (disch := first | decide_closed | assumption | bv_omega | fail) only [State.put_word_same,
@@ -364,7 +433,8 @@ macro "tidy" : tactic =>
                State.put_mem_off, State.store_mem_clear, State.put_mem_clear]));
              (try (simp only [*, reduceIte, BitVec.ofNat_eq_ofNat, BitVec.reduceEq, BitVec.reduceAdd,
                BitVec.zero_add, BitVec.add_zero, BitVec.add_assoc, BitVec.add_right_inj, ne_eq,
-               not_false_eq_true, not_true_eq_false, BitVec.reduceLT]));
+               not_false_eq_true, not_true_eq_false, BitVec.reduceLT, BitVec.reduceAnd,
+               BitVec.and_zero, BitVec.zero_and]));
              (try (simp (disch := first | bv_omega | fail) only [taken, passed]));
              (try (simp only [State.jump_jump, State.set_jump, State.set_set, State.set_zero, orderSets,
                State.store_jump, State.store_set, State.put_jump, State.put_set]))))

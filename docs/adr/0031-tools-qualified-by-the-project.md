@@ -9,7 +9,7 @@ back.
 
 ## TL;DR
 
-DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written. For one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification, and so is a function as it stands in a kernel image, with its loops and its stack frame. The processor model under those proofs is still a small hand-written one, and the outline of each proof was written by hand.
+DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written. For one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification, and so is a function as it stands in a kernel image, with its loops and its stack frame. One function of the proven core is proven in that image against the model that Aeneas made of its source, with the table of tasks in memory. The processor model under those proofs is still a small hand-written one. Code without a loop is walked through by a tactic; what holds each time round a loop, and how the data lies in memory, is written by hand.
 
 ## ELI5
 
@@ -285,9 +285,10 @@ What it says about the stages to come:
   kernel entry that assumption has to come from the layout that the
   generator writes, as a checked fact.
 - **The statement is about memory, not about Rust.** That a region is
-  20 bytes with its size at 12 was read off the machine code. The
-  layout "taken from the compiler as a hint that the proof checks", as
-  this stage is described above, is not there yet.
+  20 bytes with its size at 12 was read off the machine code, and
+  nothing in this proof checks it against Rust's view of a region,
+  because there is no model of this function. (For a function of the
+  core the layout is checked; see below.)
 - **There was no model to prove against.** `images_intact` is shell
   code; its specification was written for the proof, after the source.
   For the core there is the Aeneas model, and the chain of this ADR;
@@ -300,10 +301,34 @@ What it says about the stages to come:
   (the branches back), and has to be told, or take from the proofs of
   the source, what holds each time round.
 
-Open in this stage: the same for a function of the proven core against
-its Aeneas model (`pick_next`); the frame's place from the layout; the
-record's layout from the debug information; the statements of the
-loops from a tool or from the proofs of the source.
+A second function of that image is one of the proven core that the
+compiler kept as a function: `kernel::set`, 36 instructions that read
+and write the table of tasks (`lean/MC/Proof/KernelSet.lean`). It is
+proven against the model that Aeneas made of its source: the bytes do
+to the table in memory what the model does to its table, and leave the
+model's effect. This is the chain of this ADR with data in memory, and
+it needed what the statement above still lacked:
+
+- **The layout as a hint that the proof checks.** The proof defines
+  where the state and the kept notifications of a task are and which
+  number stands for which state. Nothing of that is assumed; it is what
+  ties memory to the model's values, and a wrong offset or number makes
+  the proof fail. A first guess at the numbers did fail: the compiler
+  leaves a gap in them, and the code relies on the gap. The definition
+  covers what `set` touches, and grows with every function proven.
+- **Areas that lie apart.** With the table and the room for the result
+  there are two areas beside the code. That two areas lie apart is two
+  inequalities, and arithmetic decides whether a load sees a store.
+- **The compiler built the function for the system.** The length of the
+  table is a constant in the code. The theorem is about a table of two
+  tasks; another system is another theorem, by the same script if the
+  layout holds.
+
+Open in this stage: a function of the core with a loop against its
+model (`pick_next` is inlined into the kernel's entry, which is the
+subject of stage 4); the whole layout of a task; the frame's place from
+the layout of the system; the statements of the loops from a tool or
+from the proofs of the source.
 
 ## What this does not give
 

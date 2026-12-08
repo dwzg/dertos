@@ -5,7 +5,7 @@ nothing in a shipped image depends on it.
 
 ## TL;DR
 
-One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and fifteen of its twenty-four forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand.
+One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject is a function of the proven core that stands on its own in that image, `kernel::set`, which reads and writes the table of tasks: Lean proves that its bytes do to the table in memory what the model that Aeneas made of the source does to its table. How a task lies in memory is the compiler's choice; the proof takes it as a hint and checks it. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and fifteen of its twenty-four forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand.
 
 ## ELI5
 
@@ -82,10 +82,46 @@ specification of the proven core (`proofs/DeRTOS/Spec/Checksum.lean`).
 Lean reports the same three axioms. Checking everything takes under two
 minutes, this proof half a minute of it.
 
+### A function of the proven core, with its data in memory
+
+`images_intact` is shell code, with no model to prove against. In the
+same image one function of the proven core stands on its own:
+`dertos_core::kernel::set`, which sets notifications for a task (94
+bytes, 36 instructions, no loop). It gets the address of the table of
+tasks, the number of a task, the bits, and the address of room for its
+result. For this function there is the model that Aeneas made of the
+source, and its proof against the specification (`set_spec` in
+`proofs/DeRTOS/Proofs/Kernel.lean`).
+
+The statement (`set_agrees` in `lean/MC/Proof/KernelSet.lean`):
+
+> The model returns a table and an effect, for a table of two tasks and
+> a task of it. If the 94 bytes are in memory where they were linked,
+> the program counter is at the first of them, that table lies at the
+> address in `a1`, `a2` holds the number of the task and `a3` the bits,
+> `a0` holds the address of twelve bytes for the effect, and code, table
+> and those twelve bytes lie apart, then after some number of steps the
+> machine is at the address in `ra`; the model's table lies where the
+> table was and the model's effect where the twelve bytes are; no other
+> memory has changed, and no register that a function has to keep.
+
+"Lies at" is a definition of the proof (`TaskAt`, `TableAt`, `EffectAt`):
+a task is 80 bytes; the number of its state is eight bytes at 24, 0 or 1
+for a task that waits for a message (without or with a time limit), 2 for
+runnable, 3 for sleeping, 4 for faulted, 6 and 7 for the two states of
+sending; its kept notifications are the word at 72. An effect is a number
+(0 for nothing, 2 for a notification) and, for a notification, the task
+and the bits in the next two words. All of this is the compiler's choice
+for this build. None of it is assumed: with a wrong offset or a wrong
+number the proof does not pass. A first guess of 5 for a state did not;
+the compiler leaves a gap there.
+
+Three axioms, six seconds, about 310 lines.
+
 ## How
 
 - `lean/MC/Machine.lean`: a machine with a program counter, 32 registers
-  and memory; eleven kinds of instruction; a decoder for their 32-bit
+  and memory; twelve kinds of instruction; a decoder for their 32-bit
   and their compressed forms; `run`. About 250 lines that import
   nothing, so that the official model's version of Lean reads them too.
 - `lean/MC/Rv32.lean`: what holds of a state after a write to a register
@@ -137,8 +173,16 @@ minutes, this proof half a minute of it.
   which 20 bytes of the frame the code for a region may change); what
   the code's last comparison has to do with an intact image; and the
   theorem.
-- `tools/compare.py` compares the decoder with a disassembler: all 195
-  instructions of the four different machine codes agree.
+- The function of the core has its data in memory, in two places: the
+  table of tasks and the room for its result. That two areas lie apart
+  (`Apart`) is two inequalities, so that arithmetic decides whether a
+  load sees a store before it. The proof goes in three layers: the
+  three ways through the code, each said of the number it finds at the
+  state of the task; one task in any state, against what the
+  specification does to that task; and the table of two tasks, where
+  the task that is not meant is shown to be as it was.
+- `tools/compare.py` compares the decoder with a disassembler: all 231
+  instructions of the five different machine codes agree.
 
 ## What it does not show
 
@@ -148,7 +192,7 @@ minutes, this proof half a minute of it.
   library for Lean has no licence yet. There Lean proves two things.
   The model's own functions for reading and writing a register do to
   its state what `get` and `set` do to the machine's, for all 32 by 32
-  pairs of registers. And for fifteen of the machine's twenty-four
+  pairs of registers. And for fifteen of the machine's twenty-five
   forms of instruction (`add`, `sub`, `sltu`, `xor`, `or`, `and`;
   `addi`, `sltiu`, `xori`, `ori`, `andi`; `lui`; `slli`, `srli`,
   `srai`) the model's code leaves the registers as the machine's
@@ -180,6 +224,18 @@ minutes, this proof half a minute of it.
   not part of the statement. How many steps the function takes is not
   bounded. And the board's `read` is an ordinary load in this image;
   the machine has no memory protection, so a load never traps.
+- **`set` is proven for what it touches, and for this system.** The
+  definition of how a task lies in memory names the state and the kept
+  notifications, the two things that `set` reads or writes; the other
+  fields of a task are not described yet. The numbers 3, 6 and 7 for
+  three of the states, and 0 against 1, are checked only as far as
+  `set` tells states apart. The code is compiled for a table of two tasks (the
+  bound is a constant in it), and the theorem is about two. The model
+  fails for a task that is not in the table, and there the code calls
+  the function that stops the kernel; that way through the code is not
+  walked, because the theorem is about a task of the table. And the
+  effect has other forms than the two that `set` returns, which
+  `EffectAt` does not describe.
 - **It is not automatic.** Where a loop is, and what holds each time
   round it, was written by hand for each machine code, and so were the
   lemmas about the table version. For the kernel's function the proof is
@@ -231,6 +287,27 @@ minutes, this proof half a minute of it.
   states stayed out of order, and two descriptions of one state did not
   match. A small procedure that compares the register numbers and
   nothing else took the rule's place.
+- How the compiler numbers the states of a task is nowhere written
+  down for a reader of the source. `Receiving` carries an optional time,
+  and the compiler puts the other states into numbers that this option
+  does not use: 2, 3, 4, then a gap at 5 where `Receiving` would come
+  in the order of the source, then 6 and 7. The code relies on it: it
+  subtracts 2 and takes 3, the gap, for "waits for a message". With 5,
+  the plausible next number, for a task that has sent a message, the
+  proof does not pass: the code would take that task for one that waits
+  for a message. This is what "the layout is a hint that the proof
+  checks" means in practice. The size of a task and the two offsets
+  were also asked of the compiler (`offset_of!`, in a probe outside
+  this repository), which agrees.
+- The compiler built `set` for this system: the bound of the table, 2,
+  is a constant in the code, and the length that the source passes is
+  not there. A proof about the bytes is a proof about one system.
+- A lemma about areas that lie apart was false as first written: an
+  empty part at the very end of an area does not lie apart from what
+  follows the area. Linear arithmetic gave the counterexample. And the
+  rule of Lean's library that computes a shift of a constant has two
+  names, one for the function and one for the notation; with the wrong
+  one a shift by a constant stayed in every address.
 - No fact needed a solver. `bv_decide` would prove the facts about bits
   at once, and adds an axiom of its own for each (`…._native.bv_decide
   .ax_…`), which the audit of the repository refuses. `grind` and a
