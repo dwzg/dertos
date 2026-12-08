@@ -837,10 +837,11 @@ verification = ["test"]
 id = "REQ-PORT-002"
 title = "The kernel behaves on the device as on the emulated boards"
 text = """
-Every scenario in `boards/qemu` that uses no device of the machine prints on \
-the NUCLEO-U575ZI-Q what it prints on the emulated boards, with the same \
-times and the same number of kernel entries, when the first stage starts it \
-from the flash of the device."""
+Every scenario in `boards/qemu` that writes no flash prints on the \
+NUCLEO-U575ZI-Q what it prints on the emulated boards, with the same times \
+and the same number of kernel entries, when the first stage starts it from \
+the flash of the device. What the UART of the device sends is the same \
+bytes; it is compared apart from what is printed, each in its own order."""
 verification = ["test"]
 
 [[requirement]]

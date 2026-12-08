@@ -4,9 +4,20 @@
 //! it run from its first stage, and compares what it prints, through the
 //! probe, with what the emulated machines must print. It is no part of
 //! `ci`, which must pass where no board is.
+//!
+//! An emulator puts what a scenario prints and what the UART sends into
+//! one file, in the order in which they happen. The device has two ways
+//! out: what is printed comes through the probe, which stops the
+//! processor for every character, and what the UART sends comes through
+//! the serial port that the probe is as well. Which of two bytes on two
+//! ways was first cannot be told. So each is compared in its own order:
+//! what an emulator must print has to be what the device printed and what
+//! its UART sent, laid into each other in some way.
 
-use std::fs;
-use std::process::{Command, Stdio};
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::thread;
 use std::time::Duration;
 
 use crate::assurance::pinned;
@@ -35,15 +46,17 @@ pub const TIMEOUT: Duration = Duration::from_secs(600);
 /// program has printed.
 pub const PROBE_ENDS: &str = "Firmware exited";
 
-/// The scenarios that run on the device: those that use none of its
-/// devices, for which no driver is written yet.
+/// The scenarios that run on the device: all but the one that writes
+/// flash, for which no driver is written yet.
 const ON_DEVICE: &[&str] = &[
     "schedule",
     "faults",
     "isolation",
     "ipc",
     "notify",
+    "irq",
     "supervisor",
+    "sleep",
     "budget",
     "timeout",
     "image",
@@ -71,6 +84,110 @@ pub fn check(scenario: Option<&str>) -> Result {
         run_scenario(&DEVICE, scenario, scenario, Tampering::None)?;
     }
     Ok(())
+}
+
+/// What names the serial port of the debug probe, where there are several.
+const SERIAL: &str = "DERTOS_SERIAL";
+
+/// The rate of the UART of the device, in bits a second, which the board
+/// sets (`boards/qemu/src/nucleo.rs`).
+const RATE: &str = "230400";
+
+/// What the UART of the device sends first, when its wire is held: the
+/// `MARK` of the board.
+const MARK: &[u8] = b"uart\n";
+
+/// How long the last bytes of the UART may take through the probe.
+const LAST_BYTES: Duration = Duration::from_millis(300);
+
+/// The serial port of the debug probe: the one that `SERIAL` names, or the
+/// only one that a probe on USB is.
+fn serial() -> Result<String> {
+    if let Ok(port) = std::env::var(SERIAL) {
+        return Ok(port);
+    }
+    let mut ports = Vec::new();
+    for entry in fs::read_dir("/dev")? {
+        let name = entry?.file_name().to_string_lossy().into_owned();
+        if name.starts_with("cu.usbmodem") {
+            ports.push(format!("/dev/{name}"));
+        }
+    }
+    match ports.as_slice() {
+        [port] => Ok(port.clone()),
+        _ => Err(format!("{SERIAL} must name the serial port of the probe: {ports:?}").into()),
+    }
+}
+
+/// Writes what the UART of the device sends into a file, for as long as
+/// it lives.
+pub struct Listener {
+    copy: Child,
+    heard: PathBuf,
+}
+
+impl Listener {
+    /// Begins to listen, and to write into the file `heard`.
+    pub fn new(heard: &Path) -> Result<Self> {
+        let name = serial()?;
+        // Bytes as they come, and at the rate of the board. Both hold for
+        // as long as the port is open.
+        let port = File::open(&name)?;
+        run(&root(), "stty", &["-f", &name, RATE, "raw", "-echo"])?;
+        let copy = Command::new("cat")
+            .stdin(port)
+            .stdout(File::create(heard)?)
+            .spawn()?;
+        let heard = heard.to_path_buf();
+        Ok(Self { copy, heard })
+    }
+
+    /// What the UART has sent since the board marked that its wire is
+    /// held: nothing, if the board never did.
+    pub fn heard(self) -> Result<Vec<u8>> {
+        thread::sleep(LAST_BYTES);
+        let file = self.heard.clone();
+        drop(self);
+        let all = fs::read(file)?;
+        let marks = all.windows(MARK.len()).rposition(|bytes| bytes == MARK);
+        let after = marks.map_or(all.len(), |mark| mark.saturating_add(MARK.len()));
+        Ok(all[after..].to_vec())
+    }
+}
+
+impl Drop for Listener {
+    /// Ends the listening, also when the run that it belongs to fails.
+    fn drop(&mut self) {
+        // One that has ended already is ended.
+        self.copy.kill().ok();
+        self.copy.wait().ok();
+    }
+}
+
+/// Whether `whole` is `first` and `second` laid into each other: every
+/// byte of it is the next of the one or the next of the other, and none
+/// of either is left.
+pub fn merged(whole: &[u8], first: &[u8], second: &[u8]) -> bool {
+    if whole.len() != first.len().saturating_add(second.len()) {
+        return false;
+    }
+    // After so many bytes of `first`, the counts of bytes of `second` that
+    // can have been taken with them.
+    let mut reached = vec![false; second.len().saturating_add(1)];
+    for taken in 0..=first.len() {
+        for of_second in 0..=second.len() {
+            // The last byte of the whole so far is the last that was taken
+            // of the one or of the other.
+            let last = whole.get(taken.saturating_add(of_second).wrapping_sub(1));
+            let of_first =
+                taken > 0 && reached[of_second] && last == first.get(taken.wrapping_sub(1));
+            let of_the_second = of_second > 0
+                && reached[of_second.wrapping_sub(1)]
+                && last == second.get(of_second.wrapping_sub(1));
+            reached[of_second] = (taken == 0 && of_second == 0) || of_first || of_the_second;
+        }
+    }
+    reached[second.len()]
 }
 
 /// The Intel HEX file that puts each of `pieces` at its address.
@@ -149,6 +266,19 @@ pub fn probe(scenario: &str, system: &Loaded) -> Result<Command> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_texts_laid_into_each_other_are_told_from_others() {
+        assert!(merged(b"a1b2c", b"abc", b"12"));
+        assert!(merged(b"12abc", b"abc", b"12"));
+        assert!(merged(b"abc", b"abc", b""));
+        assert!(merged(b"aab", b"ab", b"a"));
+        assert!(!merged(b"a2b1c", b"abc", b"12"));
+        assert!(!merged(b"acb12", b"abc", b"12"));
+        assert!(!merged(b"a1b2", b"abc", b"12"));
+        assert!(!merged(b"a1b2cc", b"abc", b"12"));
+        assert!(!merged(b"abd", b"abc", b""));
+    }
 
     #[test]
     fn a_hex_file_says_where_each_byte_goes() {

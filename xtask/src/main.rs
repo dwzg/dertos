@@ -24,7 +24,7 @@ mod stack;
 mod tasks;
 mod trace;
 
-use device::{DEVICE, PROBE_ENDS};
+use device::{DEVICE, Listener, PROBE_ENDS};
 use std::error::Error;
 use std::fs::File;
 use std::io::{Read, Write};
@@ -758,18 +758,21 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
     let file = File::create(&output)?;
     // An emulator says what goes wrong where the scenario prints; the
     // debug probe also says there how it gets on, which is kept apart.
-    let errors = if board.name == DEVICE.name {
+    let on_device = board.name == DEVICE.name;
+    let errors = if on_device {
         File::create(output.with_extension("log"))?
     } else {
         file.try_clone()?
     };
+    let heard = output.with_extension("uart");
+    let listener = on_device.then(|| Listener::new(&heard)).transpose()?;
     let mut emulator = runner(board, scenario, &system)?
         .stdout(file)
         .stderr(errors)
         .spawn()
         .map_err(|error| format!("cannot run {}: {error}", board.runner))?;
 
-    let limit = if board.name == DEVICE.name {
+    let limit = if on_device {
         device::TIMEOUT
     } else {
         QEMU_TIMEOUT
@@ -788,11 +791,16 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
     };
 
     let mut printed = fs::read_to_string(&output)?;
-    if board.name == DEVICE.name {
+    if on_device {
         printed.truncate(printed.find(PROBE_ENDS).unwrap_or(printed.len()));
     }
-    if printed != fs::read_to_string(expected_path)? {
-        return Err(format!("{name}: unexpected output:\n{printed}").into());
+    // What the UART of the device sent comes another way than what was
+    // printed; an emulator has put both into one file.
+    let sent = listener.map_or(Ok(Vec::new()), Listener::heard)?;
+    let expected = fs::read(expected_path)?;
+    if !device::merged(&expected, printed.as_bytes(), &sent) {
+        let sent = String::from_utf8_lossy(&sent);
+        return Err(format!("{name}: unexpected output:\n{printed}{sent}").into());
     }
     if status.success() == must_fail {
         return Err(format!("{name}: the scenario reported the wrong outcome ({status})").into());

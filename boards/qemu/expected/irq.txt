@@ -1,12 +1,15 @@
 0 0
 0 1
 0 0
-interrupts
-0 1
-0 0
-work
-.
+irq
 0 1
 0 2
 0 3
-done after 61 kernel entries
+0 - 1
+9 - 0
+10 1
+10 0
+ok
+.
+10 1
+done after 37 kernel entries

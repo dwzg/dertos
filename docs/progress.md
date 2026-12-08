@@ -152,13 +152,19 @@ its debug probe with probe-rs (ADR 0032).
 
 - Done: the device is a fourth board for the same scenarios. `cargo xtask
   board` writes a system to its flash, runs it from the first stage and
-  compares the output with the emulators'. Eleven of fifteen scenarios
+  compares the output with the emulators'. Thirteen of fifteen scenarios
   print the same lines, with the same times and the same number of kernel
   entries, on the real memory protection unit; the compiled core agrees
-  with its model on the chip. The processor runs at 160 MHz, and the
-  kernel's clock counts the chip's oscillator of 32 kHz.
-- Open: drivers for the UART and the flash (the other four scenarios, and
-  anything kept across a reset), sleep states and a clock that counts in
-  them, measured currents, the watchdog and the other monitors, write
-  protection for the first stage and for secrets. The run on the device is
-  done by hand.
+  with its model on the chip. The processor runs at 160 MHz with its
+  instruction cache on, and the kernel's clock counts the chip's
+  oscillator of 32 kHz.
+- Done: a driver task for the chip's UART. Its interrupt comes through
+  the real interrupt controller, and what it sends is heard on the serial
+  port of the debug probe and compared apart from what is printed. The
+  scenario `irq` got shorter lines, ten milliseconds apart, so that its
+  times are the same on a machine whose bytes take time.
+- Open: a driver for the flash (the scenario `update`, and anything kept
+  across a reset), an interrupt that finds its task waiting, sleep states
+  and a clock that counts in them, measured currents, the watchdog and the
+  other monitors, write protection for the first stage and for secrets.
+  The run on the device is done by hand.

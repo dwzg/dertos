@@ -76,7 +76,7 @@ about a real device.
 | Evidence | REQ-SHL-001, REQ-CTX-001, REQ-CTX-002, REQ-TSK-001, REQ-TSK-002, REQ-CLK-001, REQ-IRQ-004, REQ-MPU-001 to REQ-MPU-005, REQ-SLP-004, REQ-BUD-005; the planted faults of `xtask/src/deep.rs` |
 | Check | `cargo xtask qemu`, `cargo xtask kani`, `cargo xtask miri`, `cargo xtask stack`, `cargo xtask deep` |
 | Rests on | QEMU as a model of three processors, their timers, interrupt controllers and protection units; the manuals |
-| Open | Not proven. On the real board only the scenarios without a driver (ADR 0032). That an interrupt wakes a waiting task is tested on the development machine only |
+| Open | Not proven. On the real board the UART's interrupt reaches its driver through the real interrupt controller, but the driver waits the byte out, so that an interrupt wakes a waiting task is still tested on the development machine only (ADR 0032) |
 
 ### C5. A description that is accepted keeps tasks apart
 
@@ -161,9 +161,10 @@ about a real device.
 
 In the order in which it weakens the claim:
 
-1. **Little real hardware.** Eleven scenarios run on one chip, by hand
-   (ADR 0032, REQ-PORT-002). Nothing is measured, the chip's devices have
-   no drivers, and the board code of a product does not exist.
+1. **Little real hardware.** Thirteen scenarios run on one chip, by hand
+   (ADR 0032, REQ-PORT-002). Nothing is measured, of the chip's devices
+   only the UART has a driver, and the board code of a product does not
+   exist.
 2. **The mechanisms that need hardware**: watchdog, second clock, supply
    monitor, memory tests, register read-back, protection of the first
    stage and of what it keeps.

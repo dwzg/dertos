@@ -17,6 +17,7 @@ dertos_user::task!(main);
 // TESTS: REQ-IRQ-003
 // TESTS: REQ-IRQ-004
 // TESTS: REQ-CFG-008
+// TESTS: REQ-PORT-002
 /// Prints the bytes of two messages, and answers each with their number.
 fn main() -> ! {
     for _ in 0..2 {

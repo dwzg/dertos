@@ -1,10 +1,10 @@
-//! The UART of each QEMU machine, for the task that its system gives the
+//! The UART of each machine, for the task that its system gives the
 //! device `uart` to.
 //!
-//! The two Arm machines have another UART than the RISC-V machine. Either
-//! sends a byte and raises its interrupt when the byte is out; the task
-//! takes the interrupt back before it lets the kernel pass the line on
-//! again.
+//! The two emulated Arm machines have another UART than the RISC-V
+//! machine, and the chip on the desk has a third. Each sends a byte and
+//! raises its interrupt when the byte is out; the task takes the interrupt
+//! back before it lets the kernel pass the line on again.
 //!
 //! A task contains no unsafe code (ADR 0014), and a register is not
 //! reached without. So this library does it for the task, behind functions
@@ -23,8 +23,57 @@
 // `BASE` and `LINE`.
 include!(concat!(env!("OUT_DIR"), "/uart.rs"));
 
-/// The CMSDK UART of the Arm machines: registers of a word each.
-#[cfg(target_arch = "arm")]
+/// The UART of the STM32U575: registers of a word each. The board has
+/// given it its pin and its rate before a task runs.
+///
+/// An emulated UART has sent a byte when the byte is written, so its
+/// interrupt comes while the task that wrote runs. A real byte takes 43
+/// microseconds, in which the kernel would let other tasks run. `send`
+/// waits that long, so that the scenarios do on the chip what they do in
+/// the emulators; an interrupt that finds its task waiting is something
+/// that they do not show on either.
+#[cfg(nucleo)]
+mod registers {
+    use super::BASE;
+
+    const CONTROL: usize = 0;
+    const STATUS: usize = 7;
+    const DATA: usize = 10;
+
+    const ON: u32 = 1;
+    const TRANSMIT: u32 = 1 << 3;
+    const SENT_INTERRUPT: u32 = 1 << 6;
+    const SENT: u32 = 1 << 6;
+
+    /// Many times what a byte takes, so that `send` ends on a UART that
+    /// sends nothing.
+    const PATIENCE: u32 = 100_000;
+
+    pub fn send(byte: u8) {
+        let uart = BASE as *mut u32;
+        // SAFETY: these are registers of the UART; see the crate.
+        unsafe {
+            // A byte to send takes back that the one before is out.
+            uart.add(DATA).write_volatile(u32::from(byte));
+            for _ in 0..PATIENCE {
+                if uart.add(STATUS).read_volatile() & SENT != 0 {
+                    break;
+                }
+            }
+            uart.add(CONTROL)
+                .write_volatile(ON | TRANSMIT | SENT_INTERRUPT);
+        }
+    }
+
+    pub fn acknowledge() {
+        let uart = BASE as *mut u32;
+        // SAFETY: as in `send`.
+        unsafe { uart.add(CONTROL).write_volatile(ON | TRANSMIT) };
+    }
+}
+
+/// The CMSDK UART of the emulated Arm machines: registers of a word each.
+#[cfg(all(target_arch = "arm", not(nucleo)))]
 mod registers {
     use super::BASE;
 

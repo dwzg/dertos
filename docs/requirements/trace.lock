@@ -901,10 +901,11 @@ TESTS = "boards/qemu/tasks/src/bin/isolation-reads.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/schedule-fast.rs: fn main"
 
 [REQ-PORT-002]
-requirement = "2c4359ac23878b60"
+requirement = "a9d563e03a024096"
 IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn start"
 TESTS = "boards/qemu/src/bin/selftest.rs: fn dertos_init"
 TESTS = "boards/qemu/tasks/src/bin/faults-tampers.rs: fn main"
+TESTS = "boards/qemu/tasks/src/bin/irq-driver.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/isolation-reads.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/schedule-fast.rs: fn main"
 

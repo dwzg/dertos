@@ -17,7 +17,12 @@ use std::{env, fs};
 mod layout;
 
 fn main() {
-    let machine = &layout::board().machine;
+    let board = layout::board();
+    println!("cargo:rustc-check-cfg=cfg(nucleo)");
+    if board.name == "nucleo-u575" {
+        println!("cargo:rustc-cfg=nucleo");
+    }
+    let machine = &board.machine;
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     println!("cargo:rerun-if-changed=../layout.rs");
 

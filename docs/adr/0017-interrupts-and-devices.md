@@ -112,7 +112,9 @@ is one more reason to enter the kernel, like a system call or the timer.
   written, so in the scenario `irq` the interrupt always finds the driver
   running. That an interrupt wakes a waiting task while another task or
   none runs is proven for the core and tested for the shell on the
-  development machine; on a board it waits for real hardware (Phase 4).
+  development machine. The first device does not show it either: its
+  driver waits until the byte is out, so that the scenario runs there as
+  in the emulators (ADR 0032). It needs a scenario of its own.
 - The vector table of the Cortex-M shell has entries for 96 interrupt
   lines, enough for the boards at hand. A machine with more needs a
   larger number there, and nothing else.
