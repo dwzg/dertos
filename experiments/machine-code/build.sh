@@ -49,4 +49,7 @@ if [ -f "$KERNEL" ]; then
   # A function of the kernel with a frame of its own, which calls both.
   python3 tools/image.py kernel-get KernelGet "$KERNEL" 7ContextE3get
   python3 tools/compare.py kernel-get KernelGet "$KERNEL"
+  # A function that calls it, and then `memcpy` or the board's `halt`.
+  python3 tools/image.py kernel-saved KernelSaved "$KERNEL" 5savedCs
+  python3 tools/compare.py kernel-saved KernelSaved "$KERNEL"
 fi

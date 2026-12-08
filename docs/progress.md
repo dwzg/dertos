@@ -139,8 +139,8 @@ application. It comes after the phase with real hardware.
   `memset`, which the compiler brings into every image, with its three
   loops that store, and a function of the kernel outside the core that
   calls it; `memcmp`, and `memcpy` for areas that lie alike in a word;
-  `Twice::get`, with a frame of its own and three calls
-  (`experiments/machine-code/`). The processor model under those
+  `Twice::get`, with a frame of its own and three calls, and `saved`,
+  which calls it (`experiments/machine-code/`). The processor model under those
   proofs is still a small hand-written one. Code without a loop is walked
   through by a tactic; what holds each time round a loop is written by
   hand.

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Tries wrong statements of `started` and of `get` against their bytes.
+"""Tries wrong statements of `started`, `get` and `saved` against their bytes.
 
-What these two have to do is written by hand (lean/MC/Proof/KernelStarted.lean,
-lean/MC/Proof/KernelGet.lean). Each case changes one thing in such a
+What these three have to do is written by hand (lean/MC/Proof/KernelStarted.lean,
+KernelGet.lean, KernelSaved.lean). Each case changes one thing in such a
 statement, in every place of the file where it is written, and checks the
 file again. A proof that still passes does not depend on what was changed.
 
-Run after ./check.sh: `statements.py` for both, or with `started` or `get`.
-Takes about twelve minutes for `started` and four for `get`. The files are
-put back.
+Run after ./check.sh: `statements.py` for all, or with `started`, `get` or
+`saved`. Takes about twelve minutes for `started`, three for `get` and three
+for `saved`. The files are put back.
 """
 import pathlib
 import subprocess
@@ -60,7 +60,23 @@ GET = [
      [("u.pc = s.get 1#5 &&& ~~~1#32", "u.pc = s.get 5#5 &&& ~~~1#32")]),
 ]
 
-PROOFS = {"started": ("KernelStarted", STARTED), "get": ("KernelGet", GET)}
+SAVED = [
+    ("the registers are kept from 0x80100138 on -> from 0x80100038 on", [("0x80100138#32", "0x80100038#32")]),
+    ("the two copies of a task's registers take 256 bytes -> 128", [("(tid <<< 8)", "(tid <<< 7)")]),
+    ("there are two tasks -> three", [("1#32 < s.get 11#5 →", "2#32 < s.get 11#5 →")]),
+    ("no task is marked 0 -> 1", [("u.word (s.get 10#5) = 0#32", "u.word (s.get 10#5) = 1#32")]),
+    ("the registers are returned from byte 4 on -> from byte 0 on",
+     [("u.mem (s.get 10#5 + 4#32 + BitVec.ofNat 32 i)", "u.mem (s.get 10#5 + BitVec.ofNat 32 i)")]),
+    ("the reason for the halt is 4 -> 3", [("u.get 12#5 = 4#32", "u.get 12#5 = 3#32")]),
+    ("the board is the word at 0x80100090 -> at 0x80100094", [("u.get 10#5 = s.word 0x80100090#32", "u.get 10#5 = s.word 0x80100094#32")]),
+    ("`halt` is at 0x80006488 -> the machine returns to the caller",
+     [("u.pc = 0x80006488#32", "u.pc = s.get 1#5 &&& ~~~1#32")]),
+    ("memory is as it was but for 416 bytes of stack -> 144, the frame of `saved` alone",
+     [("∀ x, 416 ≤ (x - (s.get 2#5 - 416#32)).toNat → 132", "∀ x, 144 ≤ (x - (s.get 2#5 - 144#32)).toNat → 132")]),
+]
+
+PROOFS = {"started": ("KernelStarted", STARTED), "get": ("KernelGet", GET),
+          "saved": ("KernelSaved", SAVED)}
 
 
 def main():

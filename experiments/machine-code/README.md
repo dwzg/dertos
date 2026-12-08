@@ -5,7 +5,7 @@ nothing in a shipped image depends on it.
 
 ## TL;DR
 
-One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. A fifth is a function of the kernel outside the proven core, `started`, which prepares the registers of a task, contains unsafe code of the board, and calls `memset`: Lean proves that its 62 instructions return what its source says, and the proof takes the call with the theorem about `memset` and goes on after the return. Two more functions of the compiler's library are proven as well: `memcmp`, and `memcpy`, which the kernel calls in 41 places, for two areas that lie alike in a word or are shorter than sixteen bytes. A sixth subject is the function with which the kernel reads what it keeps twice, `Twice::get`: 50 instructions with a frame of 272 bytes, a loop and three calls of those two. Lean proves that it returns the value exactly if every byte of the second copy is the byte of the first, inverted, and that it changes nothing but its frame and its result. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and seventeen of its thirty-one forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand.
+One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. A fifth is a function of the kernel outside the proven core, `started`, which prepares the registers of a task, contains unsafe code of the board, and calls `memset`: Lean proves that its 62 instructions return what its source says, and the proof takes the call with the theorem about `memset` and goes on after the return. Two more functions of the compiler's library are proven as well: `memcmp`, and `memcpy`, which the kernel calls in 41 places, for two areas that lie alike in a word or are shorter than sixteen bytes. A sixth subject is the function with which the kernel reads what it keeps twice, `Twice::get`: 50 instructions with a frame of 272 bytes, a loop and three calls of those two. Lean proves that it returns the value exactly if every byte of the second copy is the byte of the first, inverted, and that it changes nothing but its frame and its result. The function that calls it, `saved`, is proven with that theorem: it gives the registers of a task, or halts the system if their two copies do not fit. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and seventeen of its thirty-one forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand.
 
 ## ELI5
 
@@ -414,6 +414,55 @@ tried as for `started`:
 | memory is as it was but for a frame of 272 bytes -> 256 | yes |
 | the machine returns to the address in ra -> in t0 | yes |
 
+### A call of a function with a frame, and an end that does not return
+
+`Kernel::saved` gives the registers of a task as they were last kept. In
+the image it is 36 instructions at `0x80004338` with a frame of 144
+bytes: it finds the place of the task's registers in the kernel's state,
+calls `get` with room for the answer in its own frame, and then either
+copies the registers to its caller with `memcpy`, or, if `get` found that
+the two copies do not fit, calls the board's `halt` with the reason
+"state corrupt". That call does not come back.
+
+The theorem `saved_bytes` (`lean/MC/Proof/KernelSaved.lean`) has three
+ends. For a task that does not exist the machine is back at the caller
+with a zero. For a task whose copies fit it is back with a one and the
+128 bytes of its registers. For one whose copies do not fit it is at the
+first instruction of `halt`, with a four in `a2` and the board in `a0`
+and `a1`; what `halt` does from there is not part of this theorem.
+Memory is as it was but for the result and 416 bytes below the stack
+pointer, the two frames.
+
+- **The call.** The walk stops at the first address of `get`, and one
+  application of `get_bytes` gives what is known at the return address.
+  Its eleven assumptions about where things lie are a line each, from
+  the assumptions of `saved`: the frame of `get` is the 272 bytes below
+  the frame of `saved`, and its result lies in that frame.
+- **After the call.** `saved` has stored three registers in its frame
+  before the call and reads them back at the end. The theorem about
+  `get` says that memory is as it was but for 272 bytes below its stack
+  pointer and its result; the three words lie above both, so they are
+  what was stored. That is the whole of what a caller needs of a callee
+  with a frame, and it was enough.
+- **An end at another function.** "The machine comes to `halt` with
+  these registers" is a statement like "it comes to the return address";
+  nothing new was needed for it.
+
+Three axioms, 19 seconds, about 270 lines. Nine wrong statements were
+tried:
+
+| Wrong in the statement | Rejected |
+|---|---|
+| the registers are kept from 0x80100138 on -> from 0x80100038 on | yes |
+| the two copies of a task's registers take 256 bytes -> 128 | yes |
+| there are two tasks -> three | yes |
+| no task is marked 0 -> 1 | yes |
+| the registers are returned from byte 4 on -> from byte 0 on | yes |
+| the reason for the halt is 4 -> 3 | yes |
+| the board is the word at 0x80100090 -> at 0x80100094 | yes |
+| `halt` is at 0x80006488 -> the machine returns to the caller | yes |
+| memory is as it was but for 416 bytes of stack -> 144, the frame of `saved` alone | yes |
+
 ## How
 
 - `lean/MC/Machine.lean`: a machine with a program counter, 32 registers
@@ -489,8 +538,8 @@ tried as for `started`:
   and that code apart from the area is still loaded; the tactics move a
   `fill` or a `copy` below the writes to registers, as they do with
   stores.
-- `tools/compare.py` compares the decoder with a disassembler: all 554
-  instructions of the eleven different machine codes agree.
+- `tools/compare.py` compares the decoder with a disassembler: all 590
+  instructions of the twelve different machine codes agree.
 
 ## What it does not show
 
@@ -547,13 +596,18 @@ tried as for `started`:
   table and says nothing else. And an effect has other forms than the
   three that these functions return, which `EffectAt` does not
   describe.
-- **No call of a function with a frame.** `started` and `get` call
-  `memset`, `memcpy` and `memcmp`, which store nothing on the stack on
-  the ways that are proven. `get` has a frame, and its theorem says what
-  a caller needs: nothing changes but 272 bytes below the stack pointer
-  and the result. No proof has used a theorem of that kind at a call
-  yet; the kernel's entry is where that happens.
-- **What `started` and `get` have to do is written by hand.** For the
+- **One call of a function with a frame.** `saved` calls `get`, and the
+  proof of the one uses the theorem about the other. That is two frames
+  deep and one place in the image. The kernel's entry calls sixteen
+  functions in 49 places; eight of the sixteen have a theorem now. How
+  the assumptions about where things lie carry through many calls is
+  not known yet. They grow at each
+  level: `saved` assumes 416 bytes of stack and four pieces of code.
+- **Where the kernel's state lies is taken from the image.** `saved`
+  reads the registers of a task at `0x80100138`, an address that the
+  linker chose. The theorem holds for this image; a new build may put
+  the state elsewhere, and then the statement changes with the bytes.
+- **What `started`, `get` and `saved` have to do is written by hand.** For the
   functions of the core the statement is the model that Aeneas made,
   which nobody wrote. For `started` it is thirty lines of Lean that a
   person has to read against twenty lines of Rust in three crates; for
@@ -732,10 +786,10 @@ tried as for `started`:
 
 ```sh
 (cd ../../proofs && lake build)   # the specification and the model
-./check.sh                        # checks every proof here, four minutes
+./check.sh                        # checks every proof here, four and a half minutes
 ./build.sh                        # compiles and links again, writes the Lean data again
 python3 tools/layouts.py          # tries wrong layouts against the proofs, twenty minutes
-python3 tools/statements.py       # tries wrong statements of `started` and `get`, sixteen minutes
+python3 tools/statements.py       # tries wrong statements of three functions, eighteen minutes
 python3 tools/outline.py ../../target/riscv32imac-unknown-none-elf/release/check images_intact
                                   # the loops of a function of an image
 ```
