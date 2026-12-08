@@ -40,8 +40,8 @@ type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 /// A check: its command name, a one-line description, and what it runs.
 type Check = (&'static str, &'static str, fn() -> Result);
 
-/// Every check, in the order `ci` runs them: cheapest first.
-const CHECKS: &[Check] = &[
+/// The checks that read the sources.
+const SOURCES: &[Check] = &[
     ("fmt", "check source formatting", fmt),
     (
         "tools",
@@ -59,7 +59,34 @@ const CHECKS: &[Check] = &[
         "build the API documentation without warnings",
         assurance::rustdoc,
     ),
-    ("build", "build the kernel for every board", build),
+    (
+        "tasks",
+        "check that the tasks contain no unsafe code",
+        tasks::check,
+    ),
+    (
+        "core-surface",
+        "check what the core depends on",
+        assurance::core_surface,
+    ),
+    ("trace", "check requirements traceability", trace::check),
+    (
+        "seeds",
+        "check that every seeded fault of `deep` still applies to the code",
+        deep::apply,
+    ),
+    (
+        "documents",
+        "check that every document in docs/ has a TL;DR and an ELI5",
+        documents::check,
+    ),
+];
+
+/// The build of what runs on a board.
+const BUILD: &[Check] = &[("build", "build the kernel for every board", build)];
+
+/// The checks of what was built, the tests and the proofs.
+const RUNS: &[Check] = &[
     (
         "size",
         "check that every image fits its flash budget",
@@ -81,11 +108,6 @@ const CHECKS: &[Check] = &[
         "check how much of the code the host tests execute",
         assurance::coverage,
     ),
-    (
-        "tasks",
-        "check that the tasks contain no unsafe code",
-        tasks::check,
-    ),
     ("miri", "run host unit tests under Miri", miri),
     ("kani", "model-check the architecture shell", kani),
     (
@@ -93,25 +115,24 @@ const CHECKS: &[Check] = &[
         "check that the extracted Lean code is current",
         extract_check,
     ),
-    (
-        "core-surface",
-        "check what the core depends on",
-        assurance::core_surface,
-    ),
     ("lean", "check all Lean proofs and audit their axioms", lean),
     ("qemu", "run every scenario on every board", qemu_all),
-    ("trace", "check requirements traceability", trace::check),
-    (
-        "seeds",
-        "check that every seeded fault of `deep` still applies to the code",
-        deep::apply,
-    ),
-    (
-        "documents",
-        "check that every document in docs/ has a TL;DR and an ELI5",
-        documents::check,
-    ),
 ];
+
+/// Every check, in the stages of `ci`. A stage begins when the one before
+/// it has passed. The checks of a stage do not need each other, so they
+/// run at the same time where `DERTOS_JOBS` allows it.
+const STAGES: &[(&str, &[Check])] = &[
+    ("sources", SOURCES),
+    ("build", BUILD),
+    ("images, tests and proofs", RUNS),
+];
+
+/// Every command that is a check: those of `ci`, then the parts of `deep`.
+fn checks() -> impl Iterator<Item = &'static Check> {
+    let stages = STAGES.iter().flat_map(|(_, checks)| *checks);
+    stages.chain(deep::PARTS)
+}
 
 /// A board that the scenarios run on: the program that runs a system on
 /// it, and the arguments that tell that program which machine it is.
@@ -234,15 +255,15 @@ fn main() {
     let command = args.next().unwrap_or_default();
     let result = match (command.as_str(), args.next()) {
         ("ci", _) => ci(),
-        ("deep", _) => deep::check(),
+        ("deep", _) => stage("seeded and injected faults", deep::PARTS).map(drop),
         ("extract", _) => extract(&root().join(EXTRACTED_DIR)),
         ("qemu", Some(board)) if board != "--all" => qemu(&board),
         ("board", scenario) => device::check(scenario.as_deref()),
-        ("inject", board) => inject::check(board.as_deref()),
+        ("inject", Some(board)) => inject::check(Some(&board)),
         ("stack", Some(board)) => stack::check(Some(&board)),
         ("trace", Some(accept)) if accept == "accept" => trace::accept(),
         ("key", Some(file)) => key(Path::new(&file), args.next().as_deref()),
-        (name, _) => match CHECKS.iter().find(|(check, ..)| *check == name) {
+        (name, _) => match checks().find(|(check, ..)| *check == name) {
             Some((_, _, run)) => run(),
             None => {
                 usage();
@@ -259,8 +280,11 @@ fn main() {
 fn usage() {
     println!("usage: cargo xtask <command>\n");
     println!("  {:<14} run every check below", "ci");
-    for (name, about, _) in CHECKS {
-        println!("  {name:<14} {about}");
+    for (stage, checks) in STAGES {
+        println!("  {stage}:");
+        for (name, about, _) in *checks {
+            println!("  {name:<14} {about}");
+        }
     }
     println!("  {:<14} run every scenario on one board", "qemu <board>");
     println!(
@@ -268,12 +292,15 @@ fn usage() {
         "board [scenario]", DEVICE.name
     );
     println!(
-        "  {:<14} seed faults and check that each is caught (slow)",
+        "  {:<14} seed faults and check that each is caught (slow):",
         "deep"
     );
+    for (name, about, _) in deep::PARTS {
+        println!("  {name:<14} {about}");
+    }
     println!(
-        "  {:<14} change bits in running systems and report what becomes of them",
-        "inject [board]"
+        "  {:<14} change bits in the systems of one board",
+        "inject <board>"
     );
     println!(
         "  {:<14} record the traceability state as reviewed",
@@ -290,14 +317,46 @@ fn usage() {
 
 fn ci() -> Result {
     let mut seconds = Vec::new();
-    for (name, _, run) in CHECKS {
-        println!("\n== {name} ==");
-        let start = Instant::now();
-        run()?;
-        seconds.push(format!("{name} {}", start.elapsed().as_secs()));
+    for (name, checks) in STAGES {
+        seconds.extend(stage(name, checks)?);
     }
     println!("\nAll checks passed. Seconds: {}.", seconds.join(", "));
     Ok(())
+}
+
+/// Where a check that a stage runs prints, until it has ended.
+const STAGE_DIR: &str = "target/stage";
+
+/// Runs the checks of a stage, as many at once as `jobs` says, and returns
+/// how long each took. A check is a run of this program of its own, so
+/// that what it prints stays in one piece: it goes to a file of
+/// `STAGE_DIR`, and from there to the output when the check has ended.
+fn stage(name: &str, checks: &[Check]) -> Result<Vec<String>> {
+    println!("\n==== stage: {name} ====");
+    let (start, dir) = (Instant::now(), root().join(STAGE_DIR));
+    fs::create_dir_all(&dir)?;
+    let seconds = each(checks, |_, (check, ..)| {
+        let start = Instant::now();
+        let printed = dir.join(check).with_extension("log");
+        let file = File::create(&printed)?;
+        let status = Command::new(env::current_exe()?)
+            .arg(check)
+            .stdout(file.try_clone()?)
+            .stderr(file)
+            .status()?;
+        let seconds = start.elapsed().as_secs();
+        println!(
+            "\n== {check} ==\n{}",
+            fs::read_to_string(printed)?.trim_end()
+        );
+        if status.success() {
+            Ok(format!("{check} {seconds}"))
+        } else {
+            Err(format!("{check} failed").into())
+        }
+    })?;
+    println!("\n==== stage: {name}: {} s ====", start.elapsed().as_secs());
+    Ok(seconds)
 }
 
 fn fmt() -> Result {
@@ -613,14 +672,16 @@ pub(crate) fn load(board: &Board, scenario: &str, tampering: Tampering) -> Resul
 /// the scenario of the update.
 fn run_board(board: &Board) -> Result {
     build_board(board)?;
-    for scenario in SCENARIOS {
-        if *scenario != layout::UPDATE.1 {
-            run_scenario(board, scenario, scenario, Tampering::None)?;
+    each(SCENARIOS, |_, scenario| {
+        if *scenario == layout::UPDATE.1 {
+            return Ok(());
         }
-    }
-    for (name, scenario, tampering) in REFUSED {
-        run_scenario(board, name, scenario, *tampering)?;
-    }
+        run_scenario(board, scenario, scenario, Tampering::None)?;
+        // A tampered run writes the files of its scenario anew, so it
+        // comes after it and not beside it.
+        let mut tampered = REFUSED.iter().filter(|(_, of, _)| of == scenario);
+        tampered.try_for_each(|(name, of, tampering)| run_scenario(board, name, of, *tampering))
+    })?;
     Ok(())
 }
 

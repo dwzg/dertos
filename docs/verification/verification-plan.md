@@ -47,11 +47,25 @@ commit `67b908c` passed on Linux on x86-64, in the container that
 `ci/Containerfile` describes, built there from nothing. It is started by
 hand for a commit, and is not yet run for every change.
 
-The slow checks try one fault after another, each in a build of its own.
-With `DERTOS_JOBS` set to a number, `cargo xtask deep` and `cargo xtask
-inject` work on that many at once, in a copy of the code each: what a
-machine with many processors is for. The result is the same; only the
-order of the lines printed differs.
+`cargo xtask ci` is three stages: the checks that read the sources, the
+build, and the checks of what was built with the tests and the proofs.
+`cargo xtask deep` is a fourth. A stage begins when the one before it has
+passed. With `DERTOS_JOBS` set to a number, that many checks of a stage
+run at the same time, and so do the scenarios of a board, the campaigns of
+injected faults and the seeded faults, each of these in a copy of the code:
+what a machine with many processors is for. Without it one thing runs at
+a time, as before. A check prints into a file of its own below
+`target/stage`, which is shown when the check has ended, so the result
+reads the same; only the order differs.
+
+Many things at once can make the machine fail a tool: on the second
+machine the container allowed 2048 processes and threads, the compiler
+could not start its threads, and the tool that seeds faults into the Rust
+code set fifteen faults aside as "does not build". So the slow checks
+fail when what a tool printed shows such a failure (an error of the
+operating system, a compiler that gave up): it is no fault found. The
+copies that must pass as they are before a fault is seeded caught the
+same failure for the other seeded faults.
 
 ## How a proof is connected to the code
 

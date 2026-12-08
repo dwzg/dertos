@@ -15,8 +15,9 @@
 //!
 //! All of this works on copies below `target/deep`; the repository itself is
 //! never changed. It takes several minutes, so `cargo xtask ci` leaves it
-//! out and `cargo xtask deep` runs it. With `DERTOS_JOBS` set to a number,
-//! that many faults are tried at once, each in a copy of its own, which
+//! out and `cargo xtask deep` runs it: its four parts as one stage, at the
+//! same time where `DERTOS_JOBS` allows it. With that set to a number, that
+//! many faults are also tried at once, each in a copy of its own, which
 //! takes that many times the room on the disk.
 
 use std::fs;
@@ -24,7 +25,9 @@ use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{BOARDS, DEVICE_CRATES, MIRI_TESTED, Result, SAFE_TESTED, each, jobs, root, run};
+use crate::{
+    BOARDS, Check, DEVICE_CRATES, JOBS, MIRI_TESTED, Result, SAFE_TESTED, each, jobs, root, run,
+};
 
 const COPIES_DIR: &str = "target/deep";
 
@@ -709,12 +712,29 @@ const NOT_MUTATED: &[&str] = &[
     r"replace > with >= in went_well$",
 ];
 
-pub fn check() -> Result {
-    crate::inject::check(None)?;
-    seeded_proof_faults()?;
-    seeded_shell_faults()?;
-    seeded_rust_faults()
-}
+/// The parts of `cargo xtask deep`, which do not need each other.
+pub const PARTS: &[Check] = &[
+    (
+        "inject",
+        "change bits in running systems and report what becomes of them",
+        || crate::inject::check(None),
+    ),
+    (
+        "proof-faults",
+        "seed faults into the proofs",
+        seeded_proof_faults,
+    ),
+    (
+        "shell-faults",
+        "seed faults into the code that runs on a board",
+        seeded_shell_faults,
+    ),
+    (
+        "rust-faults",
+        "seed faults into the code that the tests of the development machine run",
+        seeded_rust_faults,
+    ),
+];
 
 fn seeded_proof_faults() -> Result {
     let proofs = root().join(COPIES_DIR).join("proofs");
@@ -799,6 +819,9 @@ fn caught_all(faults: &[(Fault, &str)], check: &str, by: &str) -> Result {
             ((false, output), _) => {
                 Err(format!("does not build: {}\n{output}", fault.about).into())
             }
+            (_, (false, output)) if machine_failed(&output) => {
+                Err(format!("not tried, the machine failed: {}\n{output}", fault.about).into())
+            }
             (_, (survived, _)) => Ok(survived.then_some(fault.about)),
         }
     })?;
@@ -813,7 +836,12 @@ fn caught_all(faults: &[(Fault, &str)], check: &str, by: &str) -> Result {
 
 fn seeded_rust_faults() -> Result {
     let (not_mutated, jobs) = (NOT_MUTATED.join("|"), jobs().to_string());
+    // The tool tests each fault in a copy of the code. Without being told,
+    // it also copies what git leaves out: the libraries of the proofs,
+    // several gigabytes for every job.
     let options = [
+        "--gitignore",
+        "true",
         "--jobs",
         &jobs,
         "--exclude-re",
@@ -827,7 +855,26 @@ fn seeded_rust_faults() -> Result {
         &root(),
         "cargo",
         &[&["mutants"], MIRI_TESTED, SAFE_TESTED, &options].concat(),
-    )
+    )?;
+    // The tool sets a fault that does not build aside, and one whose tests
+    // fail counts as found, whatever made the build or the tests fail.
+    for log in fs::read_dir(root().join("target/mutants/mutants.out/log"))? {
+        let log = log?.path();
+        if machine_failed(&String::from_utf8_lossy(&fs::read(&log)?)) {
+            return Err(format!("not tried, the machine failed: {}", log.display()).into());
+        }
+    }
+    Ok(())
+}
+
+/// What a tool prints when the machine fails it: no process or thread to
+/// be had, no room on the disk, a compiler that gives up. A run that ends
+/// so has shown nothing about the fault that was tried, and many things
+/// at once are what makes a machine fail so.
+const MACHINE_FAILED: &[&str] = &["(os error", "unexpectedly panicked"];
+
+fn machine_failed(printed: &str) -> bool {
+    MACHINE_FAILED.iter().any(|sign| printed.contains(sign))
 }
 
 /// Seeds `fault` below `dir` and returns the original content of its file.
@@ -923,9 +970,12 @@ fn copy_entry(from: &Path, to: &Path) -> Result {
 /// Runs a program quietly. Returns whether it succeeded, and what it
 /// printed.
 fn outcome(dir: &Path, program: &str, args: &[&str]) -> Result<(bool, String)> {
+    // What runs in a copy does one thing at a time: the copies are what
+    // runs at the same time.
     let output = Command::new(program)
         .args(args)
         .current_dir(dir)
+        .env(JOBS, "1")
         .output()
         .map_err(|error| format!("cannot run {program}: {error}"))?;
     let printed = [output.stdout, output.stderr].concat();
