@@ -1,0 +1,145 @@
+# Progress: what each phase built
+
+## TL;DR
+
+DeRTOS is built in phases. Phases 0 to 3 are complete: the tools, boot and scheduling, isolation, and communication between tasks. Of phases 4, 5 and 6 (energy, safety mechanisms, security) everything is built that an emulator allows; what is left needs a real board, and none is chosen yet. Phase 8 (assurance) has its first versions, phase 9 (qualifying the tools ourselves) is in work, and phase 7 (the sensor stack) is not begun. This document says for each phase what was built, where the decision is recorded, and what was left open. The short form is the roadmap in `README.md`.
+
+## ELI5
+
+Think of a house that is built floor by floor. This is the builder's notebook: for every floor, what was finished, which drawing it follows, and what could not be done yet because the ground outside is still missing. Here the missing ground is a real circuit board; so far the house stands in a simulator.
+
+## How to read this
+
+Each phase names its decisions by their record in `docs/adr/`. A requirement
+has the form `REQ-…` and is in `docs/requirements/`; a hazard (`HAZ-…`) is in
+`docs/safety/hazard-analysis.md`, a threat (`THR-…`) in
+`docs/security/threat-model.md`. "Open" means not built; where nothing else
+is said, it waits for the phase with real hardware.
+
+## Phase 0 and 1: foundations, boot and scheduling (done)
+
+- The split into a proven core and a thin shell (ADR 0001), the tools
+  (ADR 0002), the static design (ADR 0003), the three targets (ADR 0004).
+- The core as a state machine in safe Rust, translated to Lean by Aeneas
+  and proven: which task runs next, sleeping until a time, a fault of a
+  task. The kernel never sleeps past the earliest wake-up time.
+- A shell for Cortex-M33, Cortex-M4 and RISC-V, without a periodic tick
+  (ADR 0007). The same scenario gives the same trace on three emulated
+  boards.
+- A second, independent model of the core, compared with it by Kani and by
+  tests; requirements traced to code, theorems and tests, with a lock file
+  that fails when one changes without the others; planted faults that the
+  checks must find (`cargo xtask deep`); the compiler argument (ADR 0008).
+
+## Phase 2: isolation (done, 2026-12-06)
+
+- A system is described in `system.toml` and generated from it. The
+  validator of the description is in the core and proven; it runs at build
+  time and again at boot (ADR 0009, ADR 0011).
+- The registers of a task are kept in kernel memory (ADR 0012).
+- Memory protection on all three architectures: a task that reads another
+  task's memory, writes the kernel's, executes its data or overflows its
+  stack is stopped (ADR 0013).
+- The kernel checks at every entry that its state is one the proofs say is
+  possible (ADR 0010).
+- Open: the step from the tables to the registers of the protection unit
+  is model-checked and tested, not proven.
+
+## Phase 3: communication (done, 2026-12-07)
+
+- Every task is a program of its own, with its own flash, without unsafe
+  code (ADR 0014).
+- Messages of four words with an answer, only to a more urgent task, which
+  is proven to rule out tasks that wait for each other (ADR 0015).
+- Notifications in any direction that the description allows (ADR 0016).
+- A device given to one task, with its interrupt as a notification
+  (ADR 0017).
+- What a fault means is declared for each task: stop, safe state, or a
+  supervisor that may restart it (ADR 0018).
+- Open: an interrupt that wakes a waiting task is tested on the development
+  machine only, because the emulated device answers at once. A restart
+  renews a task, not its device or shared memory.
+
+## Phase 4: energy (the decision is done, 2026-12-07)
+
+- While no task runs, the core names the deepest sleep state that the
+  waiting tasks allow and from which the processor is awake in time. Proven
+  (ADR 0019). The emulated boards declare two made-up states to show the
+  choice; they save nothing.
+- Open: a clock that keeps counting in deep sleep, a real board, measured
+  currents.
+
+## Phase 5: safety mechanisms (done as far as an emulator allows, 2026-12-07)
+
+- Time budgets: a task that still runs when its budget is used up is
+  stopped, as for any other fault (ADR 0020).
+- Waiting for a message until a time (ADR 0021).
+- A checksum of every image, checked before the first task runs
+  (ADR 0022), and again at an interval that the description names, together
+  with the registers kept of every task (ADR 0026).
+- Faults injected into running systems: single bits changed in images and
+  in the kernel's memory, with a report of what becomes of each
+  (ADR 0023).
+- Everything the kernel keeps between two entries is kept twice and
+  compared (ADR 0024).
+- A bound on the kernel's stack, read from every image (ADR 0025).
+- Open: a watchdog on an independent clock, a cross-check of the clock, a
+  supply monitor, tests of real memory, read-back of device registers, and
+  the safe state of a real product.
+
+## Phase 6: security (done as far as an emulator allows, 2026-12-08)
+
+- SHA-256 in the core, proven against FIPS 180-4 (ADR 0027).
+- The check of an LMS signature in the core, proven against RFC 8554
+  (ADR 0028).
+- A first stage that starts a system only if the list of its images is
+  signed and every image is the one listed (ADR 0029).
+- Two places for a system, and a version: which system starts after an
+  update is decided by a proven function of the core, so that an older one
+  never comes back and a loss of power never leaves a device that does not
+  start (ADR 0030).
+- Open: nothing protects the first stage or the words it keeps; nothing
+  installs a whole system yet; the key on the emulated boards is a public
+  test key, and a real one belongs in a hardware module. A service that
+  keeps keys for one task comes with the first protocol, in phase 7.
+
+## Phase 7: sensor stack (not begun)
+
+Driver interfaces, example drivers, one industrial protocol, a reference
+application. It comes after the phase with real hardware.
+
+## Phase 8: assurance (first versions, 2026-12-08)
+
+- A proof audit: every proven requirement read against its specification
+  and its theorem by readers who did not write them, with fourteen findings
+  fixed or recorded (`docs/verification/proof-audit.md`).
+- Why the compiler is trusted as far as it is, with a review of its open
+  miscompilation reports (`docs/verification/compiler.md`).
+- A safety manual for whoever builds a product on DeRTOS
+  (`docs/safety/safety-manual.md`).
+- An assurance case: every claim with its evidence and with what is open
+  (`docs/assurance-case.md`).
+- Open: a second pass after the hardware phase; a mapping to the clauses of
+  IEC 61508-3 and IEC 62443-4-2; a review by someone independent of the
+  project, which the project cannot do for itself.
+
+## Phase 9: the tools are qualified by the project (in work, ADR 0031)
+
+- Step 1, written: every tool classified, with what catches its faults and
+  what is missing (`docs/verification/tool-qualification.md`).
+- Step 2, not begun: the compiler validated on the three targets with the
+  settings of the build.
+- Step 3, research in work: the bytes of an image proven against a
+  specification, so that the compiler leaves the argument, for Rust, C and
+  C++ alike. One small function is proven as five compilers made it, and
+  one function as it stands in a kernel image, with loops and a stack
+  frame (`experiments/machine-code/`). The processor model under those
+  proofs is still a small hand-written one, and the outline of each proof
+  was written by hand.
+
+## The phase with real hardware (not begun)
+
+No board is chosen. It will take up what phases 4, 5 and 6 left open:
+the clock across deep sleep, measured currents, the watchdog and the other
+monitors, write protection for the first stage and for secrets, a flash
+driver for updates.

@@ -1,4 +1,4 @@
-//! Checks on the documents in `README.md` and `docs/`.
+//! Checks on the documents in `docs/`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ const OPENING: [&str; 2] = ["## TL;DR", "## ELI5"];
 
 /// Fails if a document does not start with the sections in [`OPENING`].
 pub fn check() -> Result {
-    let mut documents = vec![root().join("README.md")];
+    let mut documents = Vec::new();
     collect(&root().join("docs"), &mut documents)?;
     documents.sort();
 

@@ -23,11 +23,14 @@ the overview and `docs/adr/` for the decisions behind it.
 - **Safety and security documents move with the code.** Update
   `docs/safety/hazard-analysis.md` and `docs/security/threat-model.md` in
   the same change as a feature that affects them.
-- **Every document has a TL;DR and an ELI5.** `README.md` and every file in
-  `docs/` start with a `## TL;DR` section (the point in a few sentences) and
-  a `## ELI5` section (the same for someone with no background). Keep both
-  true when the document changes. `cargo xtask documents` checks that they
-  exist.
+- **Every document in `docs/` has a TL;DR and an ELI5.** It starts with a
+  `## TL;DR` section (the point in a few sentences) and a `## ELI5` section
+  (the same for someone with no background). Keep both true when the
+  document changes. `cargo xtask documents` checks that they exist.
+- **`README.md` stays short.** What DeRTOS is, what is proven, a small
+  roadmap, how to work with it; no TL;DR, no ELI5, no account of what was
+  built when. That account is `docs/progress.md`: update it in the same
+  change as a step of a phase, and the roadmap's state when it changes.
 - **Accepting is reviewing.** `cargo xtask trace accept` records that a
   changed requirement, theorem statement or specification was reviewed.
   Read `target/trace-report.md` first, and say in the commit message what

@@ -62,9 +62,12 @@ These are the house rules for writing DeRTOS: keep everything small, tidy and un
 
 ## Documents
 
-- `README.md` and every document in `docs/` start with two sections:
-  `## TL;DR`, the point in a few sentences, and `## ELI5`, the same explained
-  to someone with no background, by comparison with something familiar.
+- Every document in `docs/` starts with two sections: `## TL;DR`, the point
+  in a few sentences, and `## ELI5`, the same explained to someone with no
+  background, by comparison with something familiar.
+- `README.md` has neither. It stays short: what DeRTOS is, what is proven,
+  a small roadmap, how to work with it. What each phase built is in
+  `docs/progress.md`.
 - A document is changed in the same change as what it describes, and its
   TL;DR and ELI5 with it.
 - Write for a reader who arrives cold: full sentences, terms explained where

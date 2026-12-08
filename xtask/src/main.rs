@@ -105,7 +105,7 @@ const CHECKS: &[Check] = &[
     ),
     (
         "documents",
-        "check that every document has a TL;DR and an ELI5",
+        "check that every document in docs/ has a TL;DR and an ELI5",
         documents::check,
     ),
 ];
