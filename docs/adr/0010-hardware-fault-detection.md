@@ -1,12 +1,14 @@
 # ADR 0010: Detecting faults of the hardware
 
 Date: 2026-12-06. Status: accepted. The first mechanism, the check of the
-kernel's state at every entry, is in place (REQ-KRN-003); the others arrive
-in Phase 5.
+kernel's state at every entry, is in place (REQ-KRN-003). Since then:
+the second copy (ADR 0024), the check at an interval (ADR 0026) and the
+injection of faults (ADR 0023). The watchdog and the diagnostics of
+memory, clock and supply wait for a real board.
 
 ## TL;DR
 
-DeRTOS cannot prevent a bit from flipping or a clock from stopping, but it detects such faults and brings the device to its safe state instead of continuing with a wrong result. The first detector is nearly free: the kernel checks at every entry that its state is one the proofs say is possible, so anything else can only be a hardware fault or an attack. Watchdog, memory, clock and supply diagnostics follow in Phase 5.
+DeRTOS cannot prevent a bit from flipping or a clock from stopping, but it detects such faults and brings the device to its safe state instead of continuing with a wrong result. The first detector is nearly free: the kernel checks at every entry that its state has the properties that the proofs say every entry leaves, so anything else can only be a hardware fault or an attack. Watchdog, memory, clock and supply diagnostics follow with the first real board.
 
 ## ELI5
 
@@ -45,6 +47,8 @@ or the clock on purpose.
 4. **How often a diagnostic runs is configuration**, derived from how
    quickly the product must react, and checked by the validator. Tests
    cost energy; the interval is where a product trades one for the other.
+   (As built, ADR 0026: one interval that the product declares, and no
+   validator that compares it with a reaction time.)
 5. **Diagnostics are tested by injecting faults**: bits flipped in the
    emulated memory and registers must be detected. This extends
    `cargo xtask deep`.
@@ -71,11 +75,11 @@ or the clock on purpose.
   is not in the past, a code that changes in four or more bits into
   another code without altering the scheduler's choice, a notification
   that appears or vanishes for a task that does not wait for a message,
-  and the saved registers of a task. These need a second copy to compare with, which is
-  Phase 5.
+  and the saved registers of a task. These need a second copy to compare
+  with: they are kept twice since ADR 0024.
 - The check is tested by changing the kernel's state in tests on the
   development machine, bit by bit. Changing the emulated memory of a
-  running system comes with the fault injection of Phase 5.
+  running system is `cargo xtask inject` (ADR 0023).
 - The check costs a few instructions on every kernel entry, on purpose.
 - A single processor core cannot fully check itself. Faults inside the
   core are covered only in part, by the watchdog and by flow monitoring;

@@ -4,7 +4,7 @@ Date: 2026-12-08. Status: accepted and built, on the emulated boards. What prote
 
 ## TL;DR
 
-The program that runs at reset is no longer the kernel but a first stage of 4.5 KiB. It is built with a public key, and it starts the kernel only if a list of the images of the system (where each starts, how long it is, its SHA-256) carries a valid LMS signature for that key and every image in flash is the one listed. Otherwise it says why and starts nothing. The build writes the list and signs it; the tool that signs counts the leaf of the key off in the key file before a signature leaves it. On all three emulated boards every scenario now starts through the first stage, a task image that is changed with its checksum written anew is refused, and so is a list that is changed to fit. The key of the emulated boards is public and protects nothing. Nothing protects the first stage or its key against being overwritten yet, and there are no versions: both come later.
+The program that runs at reset is no longer the kernel but a first stage of 4.5 KiB (5.2 since ADR 0030). It is built with a public key, and it starts the kernel only if a list of the images of the system (where each starts, how long it is, its SHA-256) carries a valid LMS signature for that key and every image in flash is the one listed. Otherwise it says why and starts nothing. The build writes the list and signs it; the tool that signs counts the leaf of the key off in the key file before a signature leaves it. On all three emulated boards every scenario now starts through the first stage, a task image that is changed with its checksum written anew is refused, and so is a list that is changed to fit. The key of the emulated boards is public and protects nothing. Nothing protects the first stage or its key against being overwritten yet. Versions came with ADR 0030.
 
 ## ELI5
 
@@ -40,7 +40,7 @@ changed in the field.
    Nothing of the first stage is used afterwards, and the kernel is the
    kernel it was: no line of it changed for this.
 2. **What is signed is a list of the images**, of one length whatever it
-   names (644 bytes): how many images, from one to sixteen, and for each
+   names (644 bytes; 648 since ADR 0030): how many images, from one to sixteen, and for each
    its address, its length and its SHA-256. Numbers have their least
    significant byte first, as the processors have them. The kernel is
    first. The signature follows the list, and both lie at a place that
@@ -83,7 +83,8 @@ changed in the field.
 9. **The layout**: the first 16 KiB of the flash of every emulated
    machine are the first stage's, 12 for the program and 4 for the list
    and its signature (3.6 KiB with the largest tree). The generator lays
-   a system out in what follows, as before.
+   a system out in what follows, as before. (ADR 0030 replaced this
+   layout by two places, each with a head of four pages.)
 
 ## What shows that it works
 
@@ -136,7 +137,7 @@ changed in the field.
   a hang (HAZ-12), and locked flash decays like any other.
 - **No versions.** An older system with its valid signature starts. The
   list gets a version, and the first stage a memory of the newest it
-  has started, with updates (the next step).
+  has started, with updates (the next step; done in ADR 0030).
 - **A fault at the right instant.** The decision is a few comparisons. A
   glitch of the supply or the clock that turns one over starts a bad
   system (THR-12, hardware phase).
@@ -156,7 +157,8 @@ changed in the field.
   product signs with such a module, and uses of this tool the format.
 - **One key, no way to replace it.** A device whose key has leaked, or
   whose leaves are used up, needs a new first stage. A tree of height 5
-  signs 32 systems; the larger trees take longer to make a key for
+  signs 32 times, which is 16 releases since each is signed for two
+  places (ADR 0030); the larger trees take longer to make a key for
   (the tree of height 25 has 33 million leaves).
 
 ## Consequences

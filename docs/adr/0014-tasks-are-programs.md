@@ -50,8 +50,9 @@ Tasks were functions of the kernel image and could contain any code.
    which faults. A task that panics stops.
 6. **The programs stay separate files.** A system is a kernel image and
    one image per task. The emulator loads them together. Putting them into
-   one file for a device is packaging, and comes with the first real board
-   (Phase 4) and with signed images (Phase 6).
+   one file for a device is packaging, and comes with the first real
+   board. (ADR 0029 signs a list of the separate images; it packages
+   nothing.)
 7. **Tasks contain no unsafe code.** Every task, and every library that a
    task links, forbids unsafe code (`#![forbid(unsafe_code)]`).
    `cargo xtask tasks` fails if one does not. The compiler does not object
@@ -73,7 +74,8 @@ Tasks were functions of the kernel image and could contain any code.
   `isolation`). The kernel's code and constants, and those of other
   tasks, are out of reach. The open point of ADR 0013 and of threat THR-01
   is closed. A place for secrets that no task can read is then a matter of
-  not giving that flash to any task (Phase 6).
+  not giving that flash to any task (with the first key that a task
+  holds, Phase 7).
 - Tasks share no code. Each carries its own copy of the library code it
   uses; the tasks of the scenarios take between 60 and 500 bytes each.
 - Flash is given out in powers of two, so up to half of what a task gets

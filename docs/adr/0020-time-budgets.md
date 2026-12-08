@@ -148,8 +148,8 @@ functions and no proof that two tables stay the same length.
 - The account has no invalid form: a flipped bit in it is not noticed by
   the state check (ADR 0010). It gives a task more or less time than its
   budget until its period ends, and a flipped bit in the end of the period
-  can make that long. Keeping such values twice is step 5.5 of the plan
-  (HAZ-08).
+  can make that long. (Since ADR 0024 the account is kept twice, and a
+  changed bit halts the system: HAZ-08.)
 - A task without a budget is as unlimited as before. The watchdog, which
   catches a kernel that no longer runs, needs hardware and comes with it.
 - The kernel images grow by about 1 KiB, most of it arithmetic with

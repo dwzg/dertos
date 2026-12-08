@@ -27,7 +27,9 @@ critical one.
 1. **Send, receive, reply.** A client sends a message to a server and
    waits until the server has replied. A server receives the next message
    sent to it, learns from whom it came, and replies to that task. There
-   is nothing else: no queue, no buffer in the kernel, no time-out.
+   is nothing else: no queue, no buffer in the kernel, no time-out. (A
+   wait for a message can have a time limit since ADR 0021; sending has
+   none.)
 2. **A third table: channels.** `channels: &[Channel]`, where a channel
    names the task that sends and the task that receives. A task without a
    channel to another cannot send to it. In `system.toml` a task lists the
@@ -91,15 +93,16 @@ critical one.
   is the server and gets the more urgent priority.
 - A client is delayed by its server and by the server's other clients.
   That is the usual cost of a server; how long a server may take is a
-  matter of time budgets (Phase 5).
+  matter of time budgets (ADR 0020).
 - Four words are enough for a request and its answer in a sensor: a
   command and a value, a reading and its time. A product that needs more
-  shares memory, and the kernel stays out of it.
+  shares memory, and the kernel stays out of it. (The validator has the
+  rule for shared memory; a description cannot declare any yet.)
 - The kernel now validates three tables at boot (REQ-CFG-004).
 - There is no time-out: a client waits as long as its server takes. The
   server is more urgent and at least as critical, so the client depends on
-  it by design. A server that hangs without faulting is found by the time
-  budgets and the watchdog of Phase 5.
+  it by design. A server that hangs without faulting is found by its
+  time budget (ADR 0020), or by a watchdog (with the first real board).
 - A server must not trust what a message says: the kernel guarantees who
   sent it and that a channel allows it, not that its four words make
   sense.

@@ -164,7 +164,7 @@ run after the trial began, and so is the system on trial.
 - **Half the flash holds the other system.**
 - **Both places are checked at every start**, so a start hashes twice as
   much as with one place (ADR 0029). The first stage is 5.2 KiB (4.5
-  before), with 1.7 KiB of stack as before. A first stage could check the other
+  before), with 1.6 KiB of stack as before. A first stage could check the other
   place only when it is asked to try it; that is left until a start is
   measured on a real processor.
 - **A trial that is cut short counts as one that failed.** The power

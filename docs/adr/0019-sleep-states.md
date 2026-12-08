@@ -93,7 +93,7 @@ The shell now takes the six tables as one value (`Tables`).
 - A task can make the sleep lighter, never deeper. So no task can make
   another late through this table; it can cost energy. Which task may
   keep the machine how awake is a matter for the review of the
-  configuration, and of time budgets (Phase 5).
+  configuration, and of time budgets (ADR 0020).
 - The latency of a task counts only while that task waits for a message. A
   client that waits for the answer of a server is served as fast as the
   server allows: a server has to ask for what its clients need. The

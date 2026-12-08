@@ -70,7 +70,7 @@ protection units.
 - At first every task could read all of the flash: the code and constants
   of the kernel and of every other task. Since ADR 0014 each task is a
   program of its own, linked into a flash region of its own, and reaches
-  no other flash. For Phase 6, with key storage: a region for secrets that
+  no other flash. With key storage (Phase 7): a region for secrets that
   no task's code region covers.
 - Memory protection stays the mechanism that isolation rests on. It holds
   whatever the code of a task is: a compiler fault, unsafe code, or memory

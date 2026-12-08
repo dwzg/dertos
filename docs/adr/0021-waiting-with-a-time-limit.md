@@ -94,8 +94,8 @@ a second mechanism for a case that the existing ones already cover.
   what is there, or nothing. That is a way to ask without waiting.
 - There is no "now" for a task to read. A task with a period computes its
   deadlines from the start, as with "sleep until".
-- The time of a wait is not kept twice: a changed bit in it makes the wait
-  longer or shorter and is not noticed, as for a sleeping task (HAZ-08,
-  step 5.5 of the plan).
+- When this was decided the time of a wait was not kept twice. Since
+  ADR 0024 it is, as the rest of what the kernel keeps of a task, and a
+  changed bit halts the system (HAZ-08).
 - The kernel has eight system calls. The self-test image is larger than 23
   KiB on RISC-V; its limit is now 24 KiB.

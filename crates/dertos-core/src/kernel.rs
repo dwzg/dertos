@@ -748,7 +748,7 @@ fn attentive(tasks: &[Task]) -> bool {
     ok
 }
 
-/// Whether the kernel can have left its state like this: `current` is the
+/// Whether the state is as every kernel entry leaves it: `current` is the
 /// task that the scheduler selects from `tasks`, no task sleeps until a
 /// time before `last`, the time of the last entry, every task that waits
 /// for a task has a channel to it, and no task that waits for a message

@@ -449,7 +449,7 @@ pub fn step(tasks: &mut [Task], tables: Tables, event: Event, last: u64, now: u6
     }
 }
 
-/// Whether a kernel entry at time `last` can have left this state: `current`
+/// Whether a state is as every kernel entry at time `last` leaves it: `current`
 /// is the task that the scheduler selects, no task sleeps until a time
 /// before `last`, every task that waits for a task has a channel to it, and
 /// none waits for a message although it has a notification.

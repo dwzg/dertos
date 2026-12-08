@@ -37,8 +37,7 @@ uses it chooses one of the two.
   Rust libraries for embedded systems. Apache-2.0 alone would make its
   patent terms hold for every user, at the price of that combination; MIT
   alone has no patent terms at all. Neither was chosen.
-- A contribution is taken under both licences, as the README says. Until
-  somebody else contributes, the licence can still be changed.
+- A contribution is taken under both licences, as the README says.
 
 ## Current tool set
 

@@ -4,7 +4,7 @@ Date: 2026-12-07. Status: accepted and built, on the emulated machines only.
 
 ## TL;DR
 
-The code region of the kernel and that of every task end in two words: how long the image is, and its checksum (CRC-32C). The build writes them once an image is linked. When the system starts, the kernel computes the checksum of every image again and halts if one does not fit, before any task has run. The function that computes the checksum is part of the proven core: it is proven to compute CRC-32C, and that a change within any one byte changes the checksum. The check is against flash that decays, not against an attacker, who can compute a checksum too; that is the signature of Phase 6, which will stand in the same place.
+The code region of the kernel and that of every task end in two words: how long the image is, and its checksum (CRC-32C). The build writes them once an image is linked. When the system starts, the kernel computes the checksum of every image again and halts if one does not fit, before any task has run. The function that computes the checksum is part of the proven core: it is proven to compute CRC-32C, and that a change within any one byte changes the checksum. The check is against flash that decays, not against an attacker, who can compute a checksum too; that is the signature of ADR 0029, which is on a list of the images in a place of its own.
 
 ## ELI5
 
@@ -85,7 +85,8 @@ another task. And the kernel does nothing in the background: it runs only
 when it is entered, and a kernel entry that sums twenty kilobytes would
 take longer than every budget. It needs a design of its own: a few bytes
 at every entry, or a task that the kernel lets read. It moves to step 5.7,
-where every diagnostic gets its interval.
+where every diagnostic gets its interval. (Built in ADR 0026: the kernel
+checks every image again at a declared interval.)
 
 ## Consequences
 
@@ -94,11 +95,12 @@ where every diagnostic gets its interval.
   the part of the kernel that checks still works. The kernel checks its
   own image with code from that image: a change that breaks the check
   itself can go unnoticed. Only something outside the image closes that
-  gap: the boot code of Phase 6, or a watchdog.
+  gap: the first stage (ADR 0029), or a watchdog.
 - A change after start-up is not noticed until the next start.
 - The check is not a protection against an attacker (THR-03): whoever can
-  write flash can write a fitting trailer. The signature of Phase 6 covers
-  the same bytes and stands where the trailer stands.
+  write flash can write a fitting trailer. The signature of ADR 0029 is
+  on a list of the SHA-256 of every image; the trailer itself is in no
+  list.
 - Starting takes longer: in the order of a hundred instructions for
   every byte of every image, which is an estimate and not measured, so
   one to three million instructions for the scenarios. Nothing is known

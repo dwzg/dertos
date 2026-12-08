@@ -30,8 +30,8 @@ evidence that they work.
 | Faults in one task spreading to others | Memory isolation, static configuration, and a declared meaning of each task's fault: stop, safe state, or a supervisor task that may restart it (ADR 0003, ADR 0018) |
 | Resource exhaustion | No dynamic allocation; all resources fixed and checked at build time |
 | Timing faults | Fixed-priority scheduling, proven wake-up behaviour, per-task time budgets (ADR 0020), later a watchdog |
-| Random hardware faults | Detected and reacted to, since they cannot be prevented (ADR 0010): kernel state checked against its proven invariant at every kernel entry (REQ-KRN-003) and kept twice (REQ-KRN-004); watchdog, memory, clock and supply diagnostics (Phase 5) |
-| Faults introduced by tools | Pinned tool versions, checked against what is installed; trusted base documented and kept small; compiled core compared with a reference model on every target (ADR 0008) |
+| Random hardware faults | Detected and reacted to, since they cannot be prevented (ADR 0010): kernel state checked against its proven invariant at every kernel entry (REQ-KRN-003) and kept twice (REQ-KRN-004); watchdog, memory, clock and supply diagnostics with the first real board |
+| Faults introduced by tools | Pinned tool versions, checked against what is installed; trusted base documented and kept small; compiled core compared with a reference model on every target (ADR 0008, `docs/verification/compiler.md`) |
 | Parts of different criticality on one processor | Declared criticality per task; non-interference rules checked by a proven validator and enforced by memory protection (ADR 0009, ADR 0011, ADR 0013) |
 | Evidence going stale | Every link between requirements, code, proofs and tests is a check that fails on a one-sided change (verification plan) |
 

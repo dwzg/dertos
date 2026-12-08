@@ -91,9 +91,9 @@ changed what the system did and the kernel did not notice.
 - **A change to both copies that still fits** is not noticed: the same
   bit in both. Two faults, not one.
 - **Registers of a task that is never resumed** are never compared. A
-  check of everything at some interval, used or not, belongs to the
-  diagnostic intervals of step 5.7: a fault that lies unnoticed for long
-  can meet a second one.
+  check of everything at some interval, used or not, came with ADR 0026,
+  for a system that declares `check`: a fault that lies unnoticed for
+  long can meet a second one.
 - **A value that changes while the kernel uses it**, after the
   comparison, is used.
 - **The stack of the kernel** is not kept twice. While the processor
@@ -129,6 +129,8 @@ do harm.
 The image of the kernel, which this step does not touch, stays reported
 only: of 150 bits changed there, 144 kept the system from starting and 6
 hung the machine before the check had run or a task had started.
+(Since ADR 0029 a bit changed in the kernel's image must keep the system
+from starting: the first stage refuses it.)
 
 The bits are other bits than before: they are chosen anew when the
 programs change. These are counts of a small sample, not rates.

@@ -84,12 +84,12 @@ when it can.
   it run. It can do so only while it runs itself, so a task between the
   two in urgency can be delayed by the time that one notification takes
   to handle, and a task more urgent than both not at all. Whether a signal upwards is wanted is a question for the review of the
-  configuration; time budgets (Phase 5) bound the effect.
+  configuration; time budgets (ADR 0020) bound the effect.
 - The kept notifications are kernel state that a hardware fault can
   change without the check noticing, unless the task waits for a message:
   a notification can appear or vanish. A task must tolerate a notification
-  without cause; one that vanishes needs the second copy of Phase 5
-  (HAZ-08).
+  without cause. (Since ADR 0024 the notifications are kept twice, and a
+  changed bit halts the system: HAZ-08.)
 - The kernel has five system calls, and four tables of which the validator
   judges three.
 - Interrupts are notifications that the kernel sets for the task that

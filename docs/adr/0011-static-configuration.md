@@ -73,7 +73,8 @@ in a generated file.
   (`docs/verification/trusted-base.md`). Separation is the validator's
   verdict.
 - A task has its stack, its code and its variables, each a private region
-  (ADR 0014), and no other memory.
+  (ADR 0014), and no other memory but the registers of a device that it
+  is given (ADR 0017).
 - Shared memory costs two table entries, and the pair must agree on its
   addresses by construction of whoever writes it. A pair that does not
   agree is still safe: the validator judges every overlap, whatever was

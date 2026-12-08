@@ -11,8 +11,8 @@
 //! how deep the machine may sleep if no task runs, and hand back the
 //! registers of the task to resume. It makes no decisions of its own.
 //!
-//! Before it uses its own state, it checks that the state is one that the
-//! core can have left (ADR 0010). The state is therefore kept as plain
+//! Before it uses its own state, it checks that the state is as every entry
+//! of the core leaves it (ADR 0010). The state is therefore kept as plain
 //! numbers, so that whatever a hardware fault has made of it can be
 //! examined. Every one of them, and the registers of every task, is kept
 //! twice, the second time with every bit inverted, and used only if the
@@ -114,9 +114,9 @@ pub enum Halt {
     /// it cannot start on. No task has run.
     BadConfig,
     /// The code of the kernel or of a task is not what was built: its
-    /// checksum does not fit. No task has run.
+    /// checksum does not fit, before any task has run or at a later check.
     BadImage,
-    /// The kernel's state is not one that the kernel can have left: its
+    /// The kernel's state is not as every kernel entry leaves it: its
     /// memory has changed by a fault of the hardware, or by an attack on it.
     StateCorrupt,
     /// A task has faulted whose fault means the safe state of the system.
@@ -425,7 +425,7 @@ impl<'a, B: Board, const N: usize> Kernel<'a, B, N> {
 
     /// The task table that the kernel left at its last entry, the task
     /// that has run since, and the time of that entry. Halts if what is
-    /// kept has changed since, or is not what the kernel can have left.
+    /// kept has changed since, or is not as every entry leaves it.
     // IMPLEMENTS: REQ-KRN-003
     // IMPLEMENTS: REQ-KRN-004
     fn resume(&mut self, tables: &Tables<'a, N>) -> ([Task; N], Option<usize>, u64) {

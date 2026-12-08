@@ -91,8 +91,8 @@ is one more reason to enter the kernel, like a system call or the timer.
 - A device cannot flood the processor. However often it raises its line,
   the kernel is entered once and then again only after the driver has
   asked. What a faulty device can take is bounded by what its driver may
-  take, which is a matter of the driver's priority and, in Phase 5, of
-  its time budget.
+  take, which is a matter of the driver's priority and of its time
+  budget (ADR 0020).
 - A driver learns that its device wants attention, not how often. The
   device says the rest: its status registers are the driver's to read.
 - A driver that lets its line through before the device has taken the
