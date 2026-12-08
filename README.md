@@ -110,7 +110,7 @@ Targets: Arm Cortex-M33 (lead), Arm Cortex-M4 and RISC-V RV32IMAC.
 | `ci/` | The container in which hosted CI runs the checks |
 | `docs/adr/` | Design decisions |
 | `docs/requirements/` | Numbered requirements |
-| `docs/safety/`, `docs/security/` | Hazard analysis, threat model |
+| `docs/safety/`, `docs/security/` | Safety manual (what a product must do itself), hazard analysis, threat model |
 | `docs/verification/` | Verification plan, trusted base, proof audit, the compiler, tools |
 
 ## Working with it

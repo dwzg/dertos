@@ -1,0 +1,189 @@
+# Safety manual
+
+Status: first version, 2026-12-08, written before DeRTOS has run on a
+real board. A second version follows the hardware phase. No certificate
+is claimed (ADR 0005).
+
+## TL;DR
+
+For whoever builds a product on DeRTOS. What DeRTOS guarantees holds only if the product does its part, and this is the list of that part: what a board must do, what the description of a system must get right because nothing checks it, what tasks must do themselves, what the product must add because DeRTOS does not have it, and how to build and release. Then what the system does on each kind of fault, and what is not known yet. Every condition has a number, so a product's own safety case can refer to it.
+
+## ELI5
+
+DeRTOS is like a very careful referee. But a referee only helps if the pitch is marked, the players know the rules and somebody brought a ball. This is the list of what you have to bring yourself, and of what the referee will do when someone breaks a rule.
+
+## What DeRTOS provides
+
+- **Tasks that cannot disturb each other**: each in memory of its own
+  (ADR 0013, ADR 0014), talking only along declared channels and signals
+  (ADR 0015, ADR 0016), with a time budget if it declares one (ADR 0020).
+- **A kernel core that is proven** to do what its specification says for
+  every input, without a run-time error (`docs/verification/`).
+- **A known reaction to a fault** of a task or of the kernel's own memory
+  (below).
+- **Only a signed system starts**, none older than allowed, and a new
+  system is tried before it is settled on (ADR 0029, ADR 0030).
+- **The deepest sleep that the declarations allow**, and a wake-up in time
+  (ADR 0019).
+
+Everything has run on three emulated processors only.
+
+## Conditions of use
+
+A condition is something the guarantees rest on and DeRTOS cannot check,
+unless it says "checked". Sources are in brackets.
+
+### The board
+
+The board crate is the product's unsafe code next to the kernel. The
+kernel decides; the board carries out (`Board` in `dertos-kernel`).
+
+| No. | Condition |
+|---|---|
+| SM-B1 | One processor core. The kernel's state has no lock [assumptions] |
+| SM-B2 | No interrupt and no exception interrupts the kernel: on Cortex-M all have one priority, on RISC-V the kernel runs with interrupts off, and interrupts are held back while the kernel starts [ADR 0007, ADR 0025] |
+| SM-B3 | `halt` never returns and no task runs after it. It first sets the outputs of the product to their safe values, using only the processor and the registers of devices: it trusts no memory that is not kept twice. It takes no trap and leaves interrupts off. What it calls is part of the kernel's stack bound. Whether it then stays or resets is the product's decision [ADR 0026, REQ-KRN-003] |
+| SM-B4 | `now` counts ticks and never goes back, also while the kernel runs and in every sleep state that the board uses. Kernel time begins when the kernel has started [ADR 0022, assumptions] |
+| SM-B5 | `set_alarm` causes a timer trap no later than the time it is given [REQ-CLK-001] |
+| SM-B6 | `claim` names the interrupt line and holds it back until `enable`; `enable` lets it through, and the line interrupts again at once if the device still raises it [ADR 0017, REQ-IRQ-004] |
+| SM-B7 | `idle(depth)` puts the machine into sleep state `depth` or a lighter one, never a deeper one, and what the board needs afterwards is restored when it wakes [ADR 0019] |
+| SM-B8 | The table of sleep states is true of the machine: waking from a state takes no longer than the table says, and a device works in every state up to the depth that its entry names. Measure both. If waking is slower, tasks are late by the difference; if a device stops, its driver waits for ever [ADR 0019, HAZ-23] |
+| SM-B9 | `read` returns a byte of a code region with no other effect [ADR 0022] |
+| SM-B10 | Everything the board keeps between two kernel entries (its clock, the values for the protection unit, counters) is kept through `Twice`. The compiler does not notice a value that is kept otherwise [ADR 0024, REQ-KRN-004] |
+| SM-B11 | The memory protection of the chip does what the encoders assume: regions as fine as the description needs, registers off after reset. A task has at most four regions; more, or one that cannot be expressed exactly, stops the system before any task runs (checked) [ADR 0013] |
+| SM-B12 | The machine that the build script describes exists: flash, RAM, clock rate, and for each device its registers and its interrupt line. The generator believes it [ADR 0011, ADR 0017] |
+| SM-B13 | No floating-point unit in use and no switching between secure and non-secure state: the stack bound counts nine words for an exception [ADR 0025] |
+| SM-B14 | Kernel, architecture and board code has no function pointer, no `dyn`, no `core::fmt` and no jump table; otherwise the stack bound cannot be computed and `cargo xtask stack` fails (checked) [ADR 0025] |
+| SM-B15 | The kernel's stack lies below its variables, at the start of RAM, so that an overflow leaves RAM and faults [ADR 0025, HAZ-01] |
+| SM-B16 | The first stage is at the start of flash, and that flash is locked against writing. The debug port is closed. Nothing checks the first stage itself [ADR 0029, THR-06] |
+| SM-B17 | The words that the first stage keeps can be written by the first stage only, survive a reset, and are replaced as a whole or not at all when the power fails. On real flash that takes two copies and a way to tell which is whole [ADR 0030, HAZ-26] |
+| SM-B18 | Something causes the reset that starts a trial, and the reset that ends a trial which hangs [ADR 0030] |
+| SM-B19 | The Cortex-M vector table has 96 interrupt lines; a machine with more changes that number [ADR 0017] |
+
+### The description of a system
+
+`system.toml` is checked by the proven validator, at build time and again
+before the first task runs. What follows is what the validator cannot
+know.
+
+| No. | Condition |
+|---|---|
+| SM-D1 | The criticality of each task says what the product means by it. A larger number is more critical; DeRTOS gives the levels no other meaning [ADR 0009] |
+| SM-D2 | The budgets and periods leave every task the time it needs before its deadline. Nothing computes this [ADR 0020, HAZ-05] |
+| SM-D3 | A budget is the time after which a task is wrong, with a margin: a task that uses all of it is stopped, and the kernel's own time and the interrupts of other tasks' devices are charged to the task that runs [ADR 0020, HAZ-25] |
+| SM-D4 | A task without a budget runs as long as it is the most urgent one that can. Which tasks may be without one is decided in a review [THR-04] |
+| SM-D5 | `check`, the interval at which images and kept registers are compared again, is chosen from the time within which the product must react. Until the next check a changed image runs. Without `check`, images are checked at the start only [ADR 0026, HAZ-11, HAZ-17] |
+| SM-D6 | `latency` of a task is the longest wake-up that it and the tasks it serves tolerate. It counts only while the task waits for a message [ADR 0019] |
+| SM-D7 | A task that is given a device which can reach memory by itself is as critical as that memory [ADR 0017, THR-11] |
+| SM-D8 | A task whose fault means the safe state (`fault = "halt"`) can cause the safe state at will. The validator allows it only for the most critical tasks (checked); the product trusts that task with it [ADR 0018, THR-13] |
+| SM-D9 | Signals are reviewed: one that sets, for a supervisor, the bits that a fault sets looks like that fault, and one from a less urgent to a more urgent task can delay the tasks between them [ADR 0016, ADR 0018] |
+| SM-D10 | A notification does not say who set it. If that matters, each sender has bits of its own [ADR 0016, THR-05] |
+| SM-D11 | A supervisor has an entry of its own that says what its fault means; while it is stopped, its tasks stay stopped [ADR 0018, HAZ-22] |
+| SM-D12 | The update words are given to one task, and a newer release has a greater version. Version 0 can start, but cannot be tried or called good [ADR 0030] |
+| SM-D13 | The sizes of stack, code and data are declared, not measured. No tool bounds the stack of a task: an overflow is a fault of that task, and what that means is its entry's [ADR 0014, ADR 0025] |
+| SM-D14 | A device that cannot wait for one kernel entry and for the more urgent tasks has hardware that buffers. No handler of a task interrupts the kernel [ADR 0017] |
+
+### Tasks, drivers and supervisors
+
+| No. | Condition |
+|---|---|
+| SM-T1 | A task and every library it links contain no unsafe code (checked by `cargo xtask tasks`; an exception is a line with its reason in `xtask/src/tasks.rs`, and is reviewed) [ADR 0014] |
+| SM-T2 | A driver brings its device to a known state at every start. A restart renews the task, not its device and not shared memory [ADR 0018, HAZ-22] |
+| SM-T3 | A client deals with a message that fails: the server has faulted [ADR 0015, REQ-IPC-003] |
+| SM-T4 | A server does not trust what a message says. The kernel vouches for who sent it and that a channel allows it, no more [ADR 0015, THR-05] |
+| SM-T5 | A task that must not miss a single event uses messages. Notifications are not counted, and a task tolerates one without a cause [ADR 0016, HAZ-20] |
+| SM-T6 | A driver lets its interrupt through again only when the device has taken it back, and lets it through again after a restart [ADR 0017] |
+| SM-T7 | A driver whose device must keep working while it waits, waits for a message, not for a time [ADR 0019] |
+| SM-T8 | A supervisor counts restarts and decides when to give up; it gives up by stopping itself. The kernel has no counter. It learns which task faulted, not why [ADR 0018] |
+| SM-T9 | A task that falls silent without faulting is noticed by another task, which waits for its sign of life with a time limit. The kernel supervises no deadline [ADR 0021, HAZ-18] |
+| SM-T10 | The system on trial calls itself good only when it works well enough to receive the next update. A system that wrongly does so is settled on [ADR 0030, HAZ-26] |
+| SM-T11 | The task that updates writes only the place that the system does not run from [ADR 0030, assumptions] |
+| SM-T12 | Faults of the sensor element and of devices are found by the driver: plausibility, redundancy [ADR 0010, HAZ-16] |
+| SM-T13 | A task gives up the processor before its budget is used up, and its function never returns [ADR 0014, ADR 0020] |
+
+### What the product adds
+
+DeRTOS does not have these. Most wait for the hardware phase.
+
+| No. | Condition |
+|---|---|
+| SM-P1 | A watchdog on a clock of its own, with a window, fed only while every critical task meets its deadline. It is the only answer to a kernel that hangs, a trap inside the kernel, a first stage that hangs, a system on trial that hangs, and a task without a budget that hangs [HAZ-12] |
+| SM-P2 | A comparison of two independent clocks [HAZ-13] |
+| SM-P3 | A supply monitor that leads to the safe state [HAZ-15] |
+| SM-P4 | Tests of the memory that is not kept twice: the memory of tasks and the kernel's stack [HAZ-08] |
+| SM-P5 | Reading back the registers of the protection unit, the interrupt controller and the devices [HAZ-14] |
+| SM-P6 | The safe state itself (SM-B3), and what the device does when no system starts [ADR 0026, ADR 0029] |
+| SM-P7 | A way to receive a whole system and write it into a place: a protocol and a flash driver [ADR 0030] |
+| SM-P8 | A place for secrets. Until there is one, no task holds a secret [THR-01, THR-07] |
+| SM-P9 | Redundant hardware, where faults inside the processor must be found with high coverage. One core cannot check itself fully [ADR 0010] |
+| SM-P10 | Protection against an attacker who measures time or power, or who disturbs the supply or the clock while a signature is checked. Out of scope [threat model] |
+
+### Building and releasing
+
+| No. | Condition |
+|---|---|
+| SM-R1 | The tools are the pinned versions, and the settings of the compiler are those of the repository (checked by `cargo xtask tools`). A compiler changes only with the review in `docs/verification/compiler.md` repeated |
+| SM-R2 | `cargo xtask ci` passes on what is released, and so do `cargo xtask deep` and `cargo xtask inject`, which `ci` does not run |
+| SM-R3 | A product that needs a qualified compiler builds the same sources with one and repeats the checks. None comes with DeRTOS [ADR 0008] |
+| SM-R4 | A board of the product repeats what was shown on the emulated boards for its own code: the scenarios, the stack bound with its `halt`, the injection of faults into what it keeps, measured wake-up times and budgets |
+| SM-R5 | The key that signs releases is made and used in a hardware module. `cargo xtask key` and its file with a counter are for development. No one-time key is ever used twice: no older copy of a key file is ever used [ADR 0028, ADR 0029] |
+| SM-R6 | The key in `boards/qemu/test-key.toml` is public. Nothing ships with it [ADR 0029] |
+| SM-R7 | A key is as large as the releases it must sign: a release is signed twice, once for each place, and a first stage trusts one key for good. A leaked or used-up key takes a new first stage [ADR 0029, ADR 0030] |
+| SM-R8 | A device is sent the build for the place it does not run from [ADR 0030] |
+
+## What the system does on a fault
+
+| What happens | What DeRTOS does |
+|---|---|
+| A task reads, writes or executes outside its memory, leaves its stack, executes an invalid instruction, panics or returns | The task is stopped. Then what its entry says: nothing more, the safe state, or its supervisor is notified and may restart it (REQ-FLT-002, REQ-SUP-001, REQ-SUP-002) |
+| A task asks the kernel for what the description does not allow: a message without a channel, a notification without a signal, an answer to a task that does not wait, another task's interrupt, the restart of a task that is not its own | The same: it is stopped |
+| A task with a budget has none left and still runs | The same: it is stopped (REQ-BUD-002) |
+| A task waits for a task that faults | It continues, with an error (REQ-IPC-003) |
+| The description of the system is not valid | No task runs: `halt` with `BadConfig` |
+| An image is not what was built | No task runs, or at the next check the system stops: `halt` with `BadImage` (REQ-IMG-004, REQ-CHK-001) |
+| A bit of what the kernel keeps has changed | At the next use: `halt` with `StateCorrupt`. Found: any change of one copy of what is kept twice, and a state of which one of the four checked properties is not true (REQ-KRN-003, REQ-KRN-004). Not found: the same change in both copies, a change after the comparison, the kernel's stack |
+| A fault while no task runs | `halt` with `KernelFault` |
+| A trap while the kernel itself runs | A loop in assembly. Only a watchdog ends it (SM-P1) |
+| No task can run again | `halt` with `NothingToRun` (REQ-SLP-003) |
+| The system in a place is not signed, is changed, or is older than allowed | The first stage does not start it. It starts the system of the other place if that one may start; otherwise none, and it says why (REQ-BOOT-001, REQ-BOOT-002, REQ-UPD-001) |
+| A system on trial does not call itself good | The system before it starts at the next start (REQ-UPD-004) |
+| The power fails during an update | The next start starts a signed system that is not older than allowed, if SM-B17 and SM-T11 hold (REQ-UPD-002, REQ-UPD-003) |
+
+## Not known or not decided yet
+
+A product has to answer these; DeRTOS does not yet.
+
+- **Shared memory cannot be declared.** ADR 0015 points to shared memory
+  for more than the four words of a message. The validator has the rule
+  for it, but `system.toml` has no way to say it and the generator makes
+  no shared region.
+- **No method for the numbers.** Nothing says how `check`, budgets and
+  periods follow from the time within which the product must react.
+- **Who feeds the watchdog** is not designed: which task, with which
+  device, at which criticality.
+- **A `halt` that resets** can fault again and reset again. Whether the
+  safe state must hold across a reset is the product's question.
+- **Wear of the flash** that holds the first stage's words, which are
+  written at every start.
+- **No source of random numbers on the device.**
+- **A repeatable build with a real key.** Two builds give the same images;
+  the signature of a key that counts differs each time.
+- **Output for diagnosis.** The emulated boards print. Whether a product
+  must remove that is not said.
+- **The operator.** No document gives whoever runs the device a duty.
+
+## Limits of the evidence
+
+In short; the documents say more.
+
+- Proven, for every input: the core. Trusted: its specifications, the
+  translation to Lean, the compiler (`docs/verification/trusted-base.md`,
+  `proof-audit.md`, `compiler.md`).
+- Tested, not proven: the shell, the first stage around the core's
+  decisions, the generator.
+- Emulated only: everything. No number of time, current or coverage is
+  measured on hardware.
+- Injected faults are counts of small samples: one bit at a time, while
+  the processor waits (ADR 0023, ADR 0024).
+- The hazard analysis and the threat model say for each hazard and
+  threat what is covered and what is not.
