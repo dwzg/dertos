@@ -135,8 +135,9 @@ application. It comes after the phase with real hardware.
   one function as it stands in a kernel image, with loops and a stack
   frame; and two functions of the proven core in that image against the
   models that Aeneas made of them, with the table of tasks in memory,
-  the proof of one using the theorem about the bytes of the other
-  (`experiments/machine-code/`). The processor model under those
+  the proof of one using the theorem about the bytes of the other; and
+  `memset`, which the compiler brings into every image, with its three
+  loops that store (`experiments/machine-code/`). The processor model under those
   proofs is still a small hand-written one. Code without a loop is walked
   through by a tactic; what holds each time round a loop is written by
   hand.

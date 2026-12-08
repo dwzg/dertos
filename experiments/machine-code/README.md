@@ -5,7 +5,7 @@ nothing in a shipped image depends on it.
 
 ## TL;DR
 
-One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and fifteen of its twenty-five forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand.
+One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and fifteen of its twenty-seven forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand.
 
 ## ELI5
 
@@ -183,10 +183,52 @@ partner and of the fault policy, which its code never reads, so it
 now names only what its code touches, and takes the rest from lemmas of
 the layout ("no word from 32 on has changed").
 
+### A function that the compiler brought
+
+`memset` is in no source of this repository. It comes with the compiler
+(the crate `compiler_builtins`), the compiler calls it where a source
+sets memory to a value, and its bytes are in every image: 35
+instructions at `0x80006c60` in this one. No model by Aeneas exists for
+it, and none is needed: what it has to do can be said of memory
+directly (`lean/MC/Proof/KernelMemset.lean`).
+
+The code stores single bytes up to an address that four divides, then
+whole words, then the bytes that are left; for fewer than sixteen bytes
+it stores bytes only. So it has three loops, and each of them writes
+memory, as many times as a register says. What such a loop leaves is
+said with one definition, `fill`: the state in which the `n` bytes from
+an address on hold one byte. A loop's statement is then one state
+again, as for the loops that only compute: "from here, with `k + 1` in
+`a5`, the machine comes to the state that is this one with `k + 1`
+bytes filled from the address in `a6`, `a5` zero and `a6` moved on".
+The proof is an induction over `k`, and each step is a walk once round
+and a lemma: a byte stored and the bytes after it filled is one byte
+more filled.
+
+The theorem about the whole function, `memset_bytes`: with `n` in `a2`,
+the area below the top of the address space and apart from the code,
+the machine comes to the return address in the state
+
+    fill (a0) n (the low byte of a1), with a2, a3, a4, a5, a6 changed
+
+and that is all: every other register, and every byte outside the
+area, is as it was, because the state says so. A caller's walk can go
+on from that state, which is what a call that returns needs. Four
+ways lead through the code (nothing to do; fewer than sixteen bytes;
+an address that four divides; one that it does not), and the last
+joins three areas into one.
+
+Two things about arithmetic had to be told to Lean: the byte in the low
+end of a word, times `0x01010101`, is that byte four times (checked for
+all 256 bytes), and the masks `& 3` and `& -4` are a remainder and a
+rounding. The machine got two forms of instruction, `mul` and `bgeu`.
+
+Three axioms, six seconds, about 250 lines.
+
 ## How
 
 - `lean/MC/Machine.lean`: a machine with a program counter, 32 registers
-  and memory; twelve kinds of instruction; a decoder for their 32-bit
+  and memory; thirteen kinds of instruction; a decoder for their 32-bit
   and their compressed forms; `run`. About 250 lines that import
   nothing, so that the official model's version of Lean reads them too.
 - `lean/MC/Rv32.lean`: what holds of a state after a write to a register
@@ -250,8 +292,13 @@ the layout ("no word from 32 on has changed").
   a register. The loop needs no statement: the flag is a constant each
   time, so the walk goes round twice. One lemma says what the body does
   to one task, in any state, and is used twice.
-- `tools/compare.py` compares the decoder with a disassembler: all 272
-  instructions of the six different machine codes agree.
+- A loop that stores is stated with `State.fill`, the state with an
+  area of memory set to one byte. Lemmas say that a store next to a
+  filled area gives a larger one, that two areas side by side are one,
+  and that code apart from the area is still loaded; the tactics move a
+  `fill` below the writes to registers, as they do with stores.
+- `tools/compare.py` compares the decoder with a disassembler: all 307
+  instructions of the seven different machine codes agree.
 
 ## What it does not show
 
@@ -311,6 +358,14 @@ the layout ("no word from 32 on has changed").
 - **A jump, not yet a call.** `fault` ends in `set`; nothing comes after
   it. A call that returns needs the same use of a theorem, and then the
   rest of the caller with what the callee has kept. That is not done.
+  The theorem about `memset` is made for it (it gives the state at the
+  return address), but no caller of `memset` is proven yet.
+- **`memset` is proven for an area below the top of the address
+  space.** The theorem assumes that the address after the last byte is
+  still an address. Rust and C promise that of every object, so a
+  correct caller gives it; a proof of a caller has to show it. And the
+  theorem says what the bytes of this build do, not how long they
+  take.
 - **It is not automatic.** Where a loop is, and what holds each time
   round it, was written by hand for each machine code, and so were the
   lemmas about the table version. For the kernel's function the proof is
@@ -334,6 +389,15 @@ the layout ("no word from 32 on has changed").
 
 - The calling convention is part of the statement: both compilers rely
   on `a1` holding the byte with its upper bits zero.
+- An assumption of a theorem can be shown to be needed. `memset`
+  compares the first address with the address after the last. If the
+  area ends exactly at the top of the address space, that address has
+  come round to zero, and for fewer than sixteen bytes the code returns
+  without a store. This is proven of the bytes (`nothing_at_the_top`),
+  next to the theorem that assumes it away. It is no fault of the
+  code, because no object of Rust or C ends there; but it is a fact
+  about the image that no test of the source would show, and the
+  caller's proof owes the assumption.
 - Lean's kernel can be made to compute where it should only compare,
   and then a proof that is right takes for ever to check. The first
   version of the tactic took a step "by definition"; the kernel then
@@ -443,7 +507,7 @@ the layout ("no word from 32 on has changed").
 
 ```sh
 (cd ../../proofs && lake build)   # the specification and the model
-./check.sh                        # checks every proof here, about two minutes
+./check.sh                        # checks every proof here, two and a half minutes
 ./build.sh                        # compiles and links again, writes the Lean data again
 python3 tools/layouts.py          # tries wrong layouts against the proofs, twenty minutes
 python3 tools/outline.py ../../target/riscv32imac-unknown-none-elf/release/check images_intact

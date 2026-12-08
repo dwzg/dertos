@@ -13,6 +13,7 @@ def show(instr, c):
     if kind == "imm":
         v, b = num(f[4]); return f"{f[1].split('.')[-1]} {reg[num(f[2])[0]]},{reg[num(f[3])[0]]},{sx(v, b)}"
     if kind == "shift": return f"{f[1].split('.')[-1]} {reg[num(f[2])[0]]},{reg[num(f[3])[0]]},0x{num(f[4])[0]:x}"
+    if kind == "mul": return f"mul {reg[num(f[1])[0]]},{reg[num(f[2])[0]]},{reg[num(f[3])[0]]}"
     if kind == "op": return f"{f[1].split('.')[-1]} {reg[num(f[2])[0]]},{reg[num(f[3])[0]]},{reg[num(f[4])[0]]}"
     if kind in ("lw", "lbu"): v, b = num(f[3]); return f"{kind} {reg[num(f[1])[0]]},{sx(v, b)}({reg[num(f[2])[0]]})"
     if kind in ("sw", "sb"): v, b = num(f[3]); return f"{kind} {reg[num(f[2])[0]]},{sx(v, b)}({reg[num(f[1])[0]]})"

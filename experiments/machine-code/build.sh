@@ -30,9 +30,12 @@ KERNEL=../../target/riscv32imac-unknown-none-elf/release/check
 if [ -f "$KERNEL" ]; then
   python3 tools/image.py kernel-check Kernel "$KERNEL" images_intact
   python3 tools/compare.py kernel-check Kernel "$KERNEL"
-  # Two functions of the proven core that stand on their own in that image.
+  # Two functions of the proven core that stand on their own in that image,
+  # and one that the compiler brought.
   python3 tools/image.py kernel-set KernelSet "$KERNEL" 6kernel3set
   python3 tools/compare.py kernel-set KernelSet "$KERNEL"
   python3 tools/image.py kernel-fault KernelFault "$KERNEL" 6kernel5fault
   python3 tools/compare.py kernel-fault KernelFault "$KERNEL"
+  python3 tools/image.py kernel-memset KernelMemset "$KERNEL" memset
+  python3 tools/compare.py kernel-memset KernelMemset "$KERNEL"
 fi

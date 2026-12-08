@@ -9,7 +9,7 @@ back.
 
 ## TL;DR
 
-DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written. For one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification, and so is a function as it stands in a kernel image, with its loops and its stack frame. Two functions of the proven core are proven in that image against the models that Aeneas made of their sources, with the table of tasks in memory; one of them ends in a jump to the other, and its proof uses the theorem about the other's bytes. The processor model under those proofs is still a small hand-written one. Code without a loop is walked through by a tactic; what holds each time round a loop, and how the data lies in memory, is written by hand.
+DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written. For one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification, and so is a function as it stands in a kernel image, with its loops and its stack frame. Two functions of the proven core are proven in that image against the models that Aeneas made of their sources, with the table of tasks in memory; one of them ends in a jump to the other, and its proof uses the theorem about the other's bytes. `memset`, which the compiler brings into every image, is proven too, with its three loops that store. The processor model under those proofs is still a small hand-written one. Code without a loop is walked through by a tactic; what holds each time round a loop, and how the data lies in memory, is written by hand.
 
 ## ELI5
 
@@ -231,10 +231,10 @@ from such ideas where there is none.
 The hand-written machine of the experiment is tied to the Sail model
 for a beginning, outside the repository while the model's support
 library has no licence: reading and writing a register, and fifteen
-of the machine's twenty-five forms of instruction (seventeen of them
+of the machine's twenty-seven forms of instruction (seventeen of them
 occur in the five images; seven were added to read the function that
-contains the checksum in a real kernel image, and one for the
-functions of the core). The lemmas about the
+contains the checksum in a real kernel image, one for the functions of
+the core, and two for `memset`). The lemmas about the
 registers, the instructions with a constant and `lui` rest on the
 three axioms. Those for the instructions on two registers and for the
 shifts list nine and five of the model's own axioms although none of
@@ -350,6 +350,22 @@ things more:
   number modulo 2^32: with the weaker relation the statement about
   `fault` would be false, for a task that waits for task 2^32 + 1 while
   task 1 is stopped.
+
+A fourth function is one that no source of this repository contains:
+`memset`, from the compiler's own library, 35 instructions with three
+loops that store bytes and words as often as a register says
+(`lean/MC/Proof/KernelMemset.lean`). There is no model by Aeneas for
+it; its statement is said of memory directly. What a storing loop
+leaves is one definition, memory with an area filled, and the theorem
+gives the whole state at the return address: the area filled, five
+registers changed, nothing else. That is the form a caller's proof
+needs for a call that returns. It also shows what the method is for
+beyond the core: the compiler's library is in every image, is trusted
+like the compiler, and is covered by none of the proofs of the source.
+One assumption of the theorem is proven to be needed: an area of fewer
+than sixteen bytes that ends exactly at the top of the address space
+is not written. No object of Rust or C ends there, so this is a
+condition on the caller and not a fault.
 
 Open in this stage: a function of the core with a loop whose count is
 not a constant, against its model (`pick_next` is inlined into the

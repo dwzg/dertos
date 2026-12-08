@@ -40,6 +40,10 @@ def put (s : State) (a v : Word) : State :=
   (((s.store a (v.extractLsb 7 0)).store (a + 1) (v.extractLsb 15 8)).store (a + 2)
     (v.extractLsb 23 16)).store (a + 3) (v.extractLsb 31 24)
 
+/-- Writes the byte `b` to the `n` places from `a` on. -/
+def fill (s : State) (a : Word) (n : Nat) (b : BitVec 8) : State :=
+  { s with mem := fun x => if (x - a).toNat < n then b else s.mem x }
+
 /-- Four bytes of memory, the least significant first. -/
 def word (s : State) (a : Word) : Word :=
   s.mem (a + 3) ++ s.mem (a + 2) ++ s.mem (a + 1) ++ s.mem a
@@ -52,7 +56,7 @@ inductive Shift | slli | srli | srai
   deriving DecidableEq, Repr
 inductive Op | add | sub | sltu | xor | or | and
   deriving DecidableEq, Repr
-inductive Cond | eq | ne | ltu
+inductive Cond | eq | ne | ltu | geu
   deriving DecidableEq, Repr
 
 inductive Instr
@@ -61,6 +65,7 @@ inductive Instr
   | imm (f : Imm) (rd rs1 : Reg) (imm : BitVec 12)
   | shift (f : Shift) (rd rs1 : Reg) (amount : BitVec 5)
   | op (f : Op) (rd rs1 rs2 : Reg)
+  | mul (rd rs1 rs2 : Reg)
   | lw (rd rs1 : Reg) (offset : BitVec 12)
   | lbu (rd rs1 : Reg) (offset : BitVec 12)
   | sw (rs1 rs2 : Reg) (offset : BitVec 12)
@@ -90,12 +95,15 @@ def exec (i : Instr) (len : Word) (s : State) : State :=
   | .op .xor rd rs1 rs2 => next.set rd (s.get rs1 ^^^ s.get rs2)
   | .op .or rd rs1 rs2 => next.set rd (s.get rs1 ||| s.get rs2)
   | .op .and rd rs1 rs2 => next.set rd (s.get rs1 &&& s.get rs2)
+  | .mul rd rs1 rs2 => next.set rd (s.get rs1 * s.get rs2)
   | .lw rd rs1 offset => next.set rd (s.word (s.get rs1 + offset.signExtend 32))
   | .lbu rd rs1 offset => next.set rd ((s.mem (s.get rs1 + offset.signExtend 32)).zeroExtend 32)
   | .sw rs1 rs2 offset => next.put (s.get rs1 + offset.signExtend 32) (s.get rs2)
   | .sb rs1 rs2 offset => next.store (s.get rs1 + offset.signExtend 32) ((s.get rs2).extractLsb 7 0)
   | .branch .ltu rs1 rs2 offset =>
     if s.get rs1 < s.get rs2 then s.jump (s.pc + offset.signExtend 32) else next
+  | .branch .geu rs1 rs2 offset =>
+    if s.get rs1 < s.get rs2 then next else s.jump (s.pc + offset.signExtend 32)
   | .jal rd offset => (s.jump (s.pc + offset.signExtend 32)).set rd (s.pc + len)
   | .branch .eq rs1 rs2 offset =>
     if s.get rs1 = s.get rs2 then s.jump (s.pc + offset.signExtend 32) else next
@@ -134,6 +142,7 @@ def decode32 (w : BitVec 32) : Option Instr :=
       else if f3 = 7 then some (.op .and rd rs1 rs2)
       else none
     else if f7 = 0b0100000#7 ∧ f3 = 0 then some (.op .sub rd rs1 rs2)
+    else if f7 = 1 ∧ f3 = 0 then some (.mul rd rs1 rs2)
     else none
   else if opcode = 0b0000011#7 ∧ f3 = 2 then some (.lw rd rs1 imm)
   else if opcode = 0b0000011#7 ∧ f3 = 4 then some (.lbu rd rs1 imm)
@@ -145,6 +154,7 @@ def decode32 (w : BitVec 32) : Option Instr :=
     if f3 = 0 then some (.branch .eq rs1 rs2 offset)
     else if f3 = 1 then some (.branch .ne rs1 rs2 offset)
     else if f3 = 6 then some (.branch .ltu rs1 rs2 offset)
+    else if f3 = 7 then some (.branch .geu rs1 rs2 offset)
     else none
   else if opcode = 0b1101111#7 then
     some (.jal rd (w.extractLsb 31 31 ++ w.extractLsb 19 12 ++ w.extractLsb 20 20 ++

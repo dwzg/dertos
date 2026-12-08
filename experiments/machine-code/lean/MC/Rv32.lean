@@ -129,6 +129,67 @@ theorem put_word_same (s : State) (a v : Word) : (s.put a v).word a = v := by
   simp only [word, put, store_mem, h1, h2, h3, h12, h13, h23, ite_true, ite_false]
   exact bytes_word v
 
+/-! Memory filled with a byte: what a loop of stores leaves. -/
+
+@[simp] theorem fill_get (s : State) (a : Word) (n : Nat) (b : BitVec 8) (q : Reg) :
+    (s.fill a n b).get q = s.get q := by
+  cases s; rfl
+@[simp] theorem fill_pc (s : State) (a : Word) (n : Nat) (b : BitVec 8) :
+    (s.fill a n b).pc = s.pc := rfl
+theorem fill_mem (s : State) (a x : Word) (n : Nat) (b : BitVec 8) :
+    (s.fill a n b).mem x = if (x - a).toNat < n then b else s.mem x := rfl
+theorem fill_jump (s : State) (p a : Word) (n : Nat) (b : BitVec 8) :
+    (s.jump p).fill a n b = (s.fill a n b).jump p := rfl
+theorem fill_set (s : State) (r : Reg) (v a : Word) (n : Nat) (b : BitVec 8) :
+    (s.set r v).fill a n b = (s.fill a n b).set r v := by
+  unfold set; split <;> rfl
+
+theorem fill_zero (s : State) (a : Word) (b : BitVec 8) : s.fill a 0 b = s := by
+  cases s; simp [fill]
+
+/-- A byte stored, and the same byte in the places after it. -/
+theorem fill_store (s : State) (a : Word) (n : Nat) (b : BitVec 8) :
+    (s.store a b).fill (a + 1#32) n b = s.fill a (n + 1) b := by
+  obtain ⟨pc, reg, mem⟩ := s
+  simp only [fill, store, State.mk.injEq, true_and]
+  funext x
+  by_cases h : x = a
+  · subst h
+    simp
+  · have e : (x - a).toNat = (x - (a + 1#32)).toNat + 1 := by bv_omega
+    simp [h, e]
+
+/-- A word of four equal bytes stored, and the same byte in the places
+after it. -/
+theorem fill_put (s : State) (a : Word) (n : Nat) (b : BitVec 8) :
+    (s.put a (b ++ b ++ b ++ b)).fill (a + 4#32) n b = s.fill a (n + 4) b := by
+  have e0 : (b ++ b ++ b ++ b).extractLsb 7 0 = b := by ext i hi; simp; grind
+  have e1 : (b ++ b ++ b ++ b).extractLsb 15 8 = b := by ext i hi; simp; grind
+  have e2 : (b ++ b ++ b ++ b).extractLsb 23 16 = b := by ext i hi; simp; grind
+  have e3 : (b ++ b ++ b ++ b).extractLsb 31 24 = b := by ext i hi; simp; grind
+  unfold put
+  rw [e0, e1, e2, e3, show a + 4#32 = a + 3 + 1#32 by bv_omega, fill_store,
+    show a + 3 = a + 2 + 1#32 by bv_omega, fill_store,
+    show a + 2 = a + 1 + 1#32 by bv_omega, fill_store, show a + 1 = a + 1#32 from rfl,
+    fill_store]
+
+/-- Two areas filled one after the other are one. -/
+theorem fill_fill (s : State) (a : Word) (n m : Nat) (b : BitVec 8) (h : n + m ≤ 2 ^ 32) :
+    (s.fill a n b).fill (a + BitVec.ofNat 32 n) m b = s.fill a (n + m) b := by
+  obtain ⟨pc, reg, mem⟩ := s
+  simp only [fill, State.mk.injEq, true_and]
+  funext x
+  have hx := (x - a).isLt
+  by_cases h2 : (x - a).toNat < n
+  · have e : (x - (a + BitVec.ofNat 32 n)).toNat = (x - a).toNat + 2 ^ 32 - n := by bv_omega
+    have e1 : ¬(x - (a + BitVec.ofNat 32 n)).toNat < m := by omega
+    have e3 : (x - a).toNat < n + m := by omega
+    simp only [e1, h2, e3, reduceIte]
+  · have e : (x - a).toNat = (x - (a + BitVec.ofNat 32 n)).toNat + n := by bv_omega
+    have e1 : ((x - (a + BitVec.ofNat 32 n)).toNat < m) = ((x - a).toNat < n + m) :=
+      propext (by omega)
+    simp only [e1, h2, reduceIte]
+
 /-- A constant added to a register is written with the register first, as
 an address at a constant distance. -/
 theorem const_add_get (s : State) (n : Nat) (r : Reg) :
@@ -285,6 +346,17 @@ theorem State.put_mem_clear (s : State) {p d x : Word} (v : Word)
     (hx : 32 ≤ (x - p).toNat) (hd : d.toNat + 4 ≤ 32) : (s.put (p + d) v).mem x = s.mem x :=
   put_mem_ne _ _ (by bv_omega)
 
+/-- Code that lies apart from an area that was filled is still loaded. -/
+theorem Loaded.fill {s : State} {base a : Word} {bytes : Array (BitVec 8)} {n : Nat}
+    {b : BitVec 8} (h : Loaded s.mem base bytes) (ha : Apart base bytes.size a n) :
+    Loaded (s.fill a n b).mem base bytes := fun i hi => by
+  have hout : ¬(base + BitVec.ofNat 32 i - a).toNat < n := by
+    have := ha.after
+    have := ha.before
+    bv_omega
+  simp only [State.fill_mem, hout, reduceIte]
+  exact h i hi
+
 /-- Code that lies apart from the bytes that have changed is still
 loaded. -/
 theorem Loaded.apart {m m' : Word → BitVec 8} {base a : Word} {bytes : Array (BitVec 8)} {n : Nat}
@@ -425,6 +497,8 @@ macro "loaded" : tactic =>
          focus (intro i hi; have := Clear.out ‹Clear _ _ _› i hi; bv_omega))
       | (with_reducible refine Loaded.store ?_ ?_; rotate_left;
          focus (intro i hi; have := Clear.out ‹Clear _ _ _› i hi; bv_omega))
+      | (with_reducible refine Loaded.fill ?_ ?_; rotate_left;
+         focus (refine ⟨?_, ?_⟩ <;> (apart; bv_omega)))
       | (with_reducible refine Loaded.put ?_ ?_; rotate_left;
          focus (intro i hi; apart; bv_omega))
       | (with_reducible refine Loaded.store ?_ ?_; rotate_left;
@@ -444,7 +518,8 @@ the context decides is decided. -/
 macro "tidy" : tactic =>
   `(tactic| ((try (simp only [State.set_get, State.jump_get, State.get_zero, State.set_pc,
                State.jump_pc, State.set_mem, State.jump_mem, State.set_word, State.jump_word,
-               State.store_get, State.put_get, State.store_pc, State.put_pc]));
+               State.store_get, State.put_get, State.store_pc, State.put_pc, State.fill_get,
+               State.fill_pc]));
              (try (simp only [*, reduceIte, BitVec.ofNat_eq_ofNat, BitVec.reduceEq,
                BitVec.reduceAdd, BitVec.reduceSignExtend, BitVec.reduceToNat, BitVec.reduceAppend,
                BitVec.reduceShiftLeft, BitVec.reduceUShiftRight, BitVec.reduceSShiftRight,
@@ -460,7 +535,8 @@ macro "tidy" : tactic =>
                BitVec.and_zero, BitVec.zero_and]));
              (try (simp (disch := first | bv_omega | fail) only [taken, passed]));
              (try (simp only [State.jump_jump, State.set_jump, State.set_set, State.set_zero, orderSets,
-               State.store_jump, State.store_set, State.put_jump, State.put_set]))))
+               State.store_jump, State.store_set, State.put_jump, State.put_set, State.fill_jump,
+               State.fill_set]))))
 
 /-- That the code is loaded in the state that runs, and where that state is. -/
 macro "is_loaded" : tactic =>
