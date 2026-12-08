@@ -45,8 +45,15 @@ use dertos_kernel::{Board, Halt, Kernel, Mirror, Twice, entry_of};
 use dertos_semihosting::{Console, exit};
 pub use trap::Context;
 
-#[cfg(target_arch = "arm")]
+#[cfg(nucleo)]
+mod nucleo;
+
+#[cfg(all(target_arch = "arm", not(nucleo)))]
 const CLOCK: Clock = Clock::new();
+// The counter of the device counts another clock than the processor's,
+// which is too fast for its 24 bits (`nucleo`).
+#[cfg(nucleo)]
+const CLOCK: Clock = Clock::on_reference();
 #[cfg(target_arch = "riscv32")]
 // SAFETY: the QEMU `virt` machine has its CLINT at this address, and only
 // the kernel uses it.
@@ -67,6 +74,14 @@ const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
     Ok(hz) => hz / 1000,
     Err(_) => panic!("CLOCK_HZ is a number"),
 };
+
+/// Sets the machine up for a program that runs with every right, before
+/// it does anything else: on the device, its clocks. An emulated machine
+/// needs nothing.
+pub fn prepare() {
+    #[cfg(nucleo)]
+    nucleo::start();
+}
 
 /// Declares the kernel image of the scenario `$name`: the tables of its
 /// system, the kernel for them, and the two functions that the reset code
@@ -141,6 +156,7 @@ impl<const N: usize> System<N> {
     /// regions of the tasks are then memory, and the linker keeps the
     /// kernel out of it.
     pub unsafe fn init(&self, tables: Tables<'static, N>) {
+        prepare();
         if let Some((register, bits)) = GATE {
             // SAFETY: the machine has this register, which the kernel may
             // write; it decides who reaches the devices, and is no memory.

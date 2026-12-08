@@ -15,14 +15,16 @@
 //!
 //! All of this works on copies below `target/deep`; the repository itself is
 //! never changed. It takes several minutes, so `cargo xtask ci` leaves it
-//! out and `cargo xtask deep` runs it.
+//! out and `cargo xtask deep` runs it. With `DERTOS_JOBS` set to a number,
+//! that many faults are tried at once, each in a copy of its own, which
+//! takes that many times the room on the disk.
 
 use std::fs;
 use std::os::unix::fs::symlink;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use crate::{BOARDS, DEVICE_CRATES, MIRI_TESTED, Result, SAFE_TESTED, root, run};
+use crate::{BOARDS, DEVICE_CRATES, MIRI_TESTED, Result, SAFE_TESTED, each, jobs, root, run};
 
 const COPIES_DIR: &str = "target/deep";
 
@@ -749,29 +751,37 @@ fn seeded_proof_faults() -> Result {
     Ok(())
 }
 
-fn seeded_shell_faults() -> Result {
-    let workspace = root().join(COPIES_DIR).join("workspace");
-    copy_tree(&root(), &workspace, &["target", ".git", "proofs", "docs"])?;
-    let scenarios = |board: &str| outcome(&workspace, "cargo", &["xtask", "qemu", board]);
-
-    for board in BOARDS {
-        println!("{}: the code as it is ...", board.name);
-        let (passed, output) = scenarios(board.name)?;
-        if !passed {
-            return Err(format!("the copy fails without a fault:\n{output}").into());
-        }
-    }
-    caught_all(&workspace, SHELL_FAULTS, "qemu", "the scenarios")?;
-    caught_all(&workspace, STACK_FAULTS, "stack", "the stack bound")?;
-    caught_all(&workspace, INJECTED_FAULTS, "inject", "the injected faults")
+/// The copy of the workspace that a worker seeds faults into.
+fn copy(worker: usize) -> PathBuf {
+    root().join(COPIES_DIR).join(format!("copy{worker}"))
 }
 
-/// Seeds each of `faults` into the copy of the workspace in turn, and
-/// fails unless `cargo xtask <check>` on the board of each then fails.
-fn caught_all(workspace: &Path, faults: &[(Fault, &str)], check: &str, by: &str) -> Result {
-    let mut survivors = Vec::new();
-    for (fault, board) in faults {
+fn seeded_shell_faults() -> Result {
+    // A copy for each worker, each of which passes as it is.
+    let copies: Vec<_> = (0..jobs()).collect();
+    each(&copies, |_, worker| {
+        let workspace = copy(*worker);
+        copy_tree(&root(), &workspace, &["target", ".git", "proofs", "docs"])?;
+        for board in BOARDS {
+            println!("copy {worker}, {}: the code as it is ...", board.name);
+            let (passed, output) = outcome(&workspace, "cargo", &["xtask", "qemu", board.name])?;
+            if !passed {
+                return Err(format!("the copy fails without a fault:\n{output}").into());
+            }
+        }
+        Ok(())
+    })?;
+    caught_all(SHELL_FAULTS, "qemu", "the scenarios")?;
+    caught_all(STACK_FAULTS, "stack", "the stack bound")?;
+    caught_all(INJECTED_FAULTS, "inject", "the injected faults")
+}
+
+/// Seeds each of `faults` into a copy of the workspace, and fails unless
+/// `cargo xtask <check>` on the board of each then fails.
+fn caught_all(faults: &[(Fault, &str)], check: &str, by: &str) -> Result {
+    let survived = each(faults, |worker, (fault, board)| {
         println!("{} ...", fault.about);
+        let workspace = &copy(worker);
         let target = BOARDS.iter().find(|b| b.name == *board).map(|b| b.target);
         let target = target.ok_or_else(|| format!("unknown board {board}"))?;
         let original = seed(workspace, fault)?;
@@ -787,12 +797,12 @@ fn caught_all(workspace: &Path, faults: &[(Fault, &str)], check: &str, by: &str)
         fs::write(workspace.join(fault.file), original)?;
         match result? {
             ((false, output), _) => {
-                return Err(format!("does not build: {}\n{output}", fault.about).into());
+                Err(format!("does not build: {}\n{output}", fault.about).into())
             }
-            (_, (true, _)) => survivors.push(fault.about),
-            (_, (false, _)) => {}
+            (_, (survived, _)) => Ok(survived.then_some(fault.about)),
         }
-    }
+    })?;
+    let survivors: Vec<_> = survived.into_iter().flatten().collect();
     if survivors.is_empty() {
         println!("{by} caught all {} seeded faults", faults.len());
         Ok(())
@@ -802,8 +812,10 @@ fn caught_all(workspace: &Path, faults: &[(Fault, &str)], check: &str, by: &str)
 }
 
 fn seeded_rust_faults() -> Result {
-    let not_mutated = NOT_MUTATED.join("|");
+    let (not_mutated, jobs) = (NOT_MUTATED.join("|"), jobs().to_string());
     let options = [
+        "--jobs",
+        &jobs,
         "--exclude-re",
         &not_mutated,
         "--output",

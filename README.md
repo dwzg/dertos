@@ -5,8 +5,10 @@ written in Rust and formally verified from the first line of kernel code. It
 is built for low energy consumption, functional safety and cyber security,
 using only open-source tools.
 
-It runs on three emulated boards today: Arm Cortex-M33, Arm Cortex-M4 and
-RISC-V RV32IMAC. No real board has run it yet.
+It runs on three emulated boards: Arm Cortex-M33, Arm Cortex-M4 and RISC-V
+RV32IMAC. Since December 2026 it also runs on a real one, an STM32U575
+(Cortex-M33): the scenarios that need no driver print there what they print
+in the emulators.
 
 ## What it does
 
@@ -45,9 +47,9 @@ The same scenarios give the same trace on all three architectures.
   check of a signature, and which system starts after an update.
 - **Model-checked and tested, not proven**: the shell, and with it the step
   from the configuration to the registers of the protection unit.
-- **Not there yet**: a real board, measured currents, a watchdog. Nothing
-  protects the first stage itself, and the key on the emulated boards is a
-  public test key.
+- **Not there yet**: drivers and sleep states on the real board, measured
+  currents, a watchdog. Nothing protects the first stage itself, and the
+  key on the boards is a public test key.
 
 Requirements, code, proofs and tests are tied together by checks that fail
 when one changes without the others, and the checks are themselves tested
@@ -67,7 +69,7 @@ evidence and with what is open.
 | 7 | Sensor stack: drivers, one industrial protocol, keys for one task | not begun |
 | 8 | Assurance: proof audit, safety manual, assurance case | first versions; a second pass after hardware |
 | 9 | Tool qualification (ADR 0031) | the plan is written; research on proving the machine code itself is in work |
-| | Real hardware: a board, measurements, watchdog | not begun; no board is chosen |
+| | Real hardware: a board, measurements, watchdog | begun: eleven scenarios run on an STM32U575 (ADR 0032) |
 
 What each phase built and what it left open is in `docs/progress.md`.
 

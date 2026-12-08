@@ -7,10 +7,15 @@ use std::{env, fs};
 
 use dertos_config::{Device, Link, Machine, Memory, System};
 
-/// A QEMU board: its target, what the generator has to know of the
+/// A board: its name, its target, what the generator has to know of the
 /// machine, and what only the kernel image has to.
 pub struct Board {
+    pub name: &'static str,
     target: &'static str,
+    /// What the flash is divided by: the room for the list of the images
+    /// of a system and for its signature, and for the few words that are
+    /// kept. On a device it is what the flash erases at once.
+    page: u32,
     /// The machine with all of its flash. A system has the flash of one
     /// place: [`Board::place`].
     pub machine: Machine<'static>,
@@ -19,26 +24,28 @@ pub struct Board {
     pub gate: Option<(u32, u32)>,
 }
 
-/// A page of flash: the room for the list of the images of a system and
-/// for its signature, and for the few words that are kept.
-const PAGE: u32 = 4 * KIB;
+/// The pages that the first stage is linked into, at the start of the
+/// flash.
+const FIRST: u32 = 2;
 
-/// What the first stage is linked into, at the start of the flash.
-const FIRST: u32 = 2 * PAGE;
-
-/// What each of the two places for a system has before the system
-/// (ADR 0030): four pages, of which the last is for the list of the images
-/// of the system and its signature. The others are, in the first place,
-/// the first stage and then what it keeps; in the second place, the words
-/// that a system leaves for the first stage, then the list of a system
-/// that has been received and is not installed yet, then nothing.
-const HEAD: u32 = 4 * PAGE;
+/// The pages that each of the two places for a system has before the
+/// system (ADR 0030). The last is for the list of the images of the system
+/// and its signature. The others are, in the first place, the first stage
+/// and then what it keeps; in the second place, the words that a system
+/// leaves for the first stage, then the list of a system that has been
+/// received and is not installed yet, then nothing.
+const HEAD: u32 = 4;
 
 /// The private key that signs the systems of the emulated boards, which
 /// is no secret, in the directory of this file.
 pub const KEY: &str = "test-key.toml";
 
 impl Board {
+    /// The size of `count` pages.
+    const fn pages(&self, count: u32) -> u32 {
+        count.saturating_mul(self.page)
+    }
+
     /// Where `place`, the first (0) or the second (1), begins and ends:
     /// each has half of the flash.
     fn half(&self, place: u32) -> (u32, u32) {
@@ -51,7 +58,7 @@ impl Board {
     /// place, after its head.
     pub fn place(&self, place: u32) -> Machine<'static> {
         let (begin, end) = self.half(place);
-        let begin = begin.saturating_add(HEAD);
+        let begin = begin.saturating_add(self.pages(HEAD));
         let flash = memory(begin, end.saturating_sub(begin));
         Machine {
             flash,
@@ -63,7 +70,7 @@ impl Board {
     /// the RAM, which it leaves to the kernel that it starts.
     pub fn first(&self) -> Link {
         Link {
-            flash: memory(self.machine.flash.base, FIRST),
+            flash: memory(self.machine.flash.base, self.pages(FIRST)),
             ram: self.machine.ram,
         }
     }
@@ -71,14 +78,14 @@ impl Board {
     /// Where the first stage keeps the oldest version that may start and
     /// the version on trial, a word each: after itself.
     pub fn kept(&self) -> u32 {
-        self.machine.flash.base.saturating_add(FIRST)
+        self.machine.flash.base.saturating_add(self.pages(FIRST))
     }
 
     /// Where the list of the images of the system in `place` is, and
     /// where the place ends. The signature of the list follows it.
     pub fn list(&self, place: u32) -> (u32, u32) {
         let (begin, end) = self.half(place);
-        (begin.saturating_add(HEAD - PAGE), end)
+        (begin.saturating_add(self.pages(HEAD - 1)), end)
     }
 
     /// Where the words are that a system leaves for the first stage.
@@ -89,7 +96,7 @@ impl Board {
     /// Where the emulator puts the list and the signature of the system
     /// that the scenario `update` installs.
     pub fn staged(&self) -> u32 {
-        self.words().saturating_add(PAGE)
+        self.words().saturating_add(self.pages(1))
     }
 }
 
@@ -101,12 +108,16 @@ impl Board {
 /// scenarios and measured nowhere.
 const SLEEPS: &[u32] = &[1_000, 5_000];
 
+/// A page of the emulated machines, whose flash is plain memory.
+const PAGE: u32 = 4 * KIB;
+
 /// The flash of each machine.
 const M33_FLASH: Memory = memory(0x1000_0000, 4 * MIB);
 const M4_FLASH: Memory = memory(0x0000_0000, 4 * MIB);
 // The `virt` machine has only RAM, at 0x80000000, where execution starts;
 // the first part of it stands in for flash.
 const RV32_FLASH: Memory = memory(0x8000_0000, MIB);
+const NUCLEO_FLASH: Memory = memory(0x0800_0000, 2 * MIB);
 
 const BOARDS: &[Board] = &[
     // mps2-an505 (Cortex-M33). DeRTOS runs in the secure state, so these
@@ -115,15 +126,17 @@ const BOARDS: &[Board] = &[
     // lets unprivileged code through only once the bit of the UART is set
     // in its register for that.
     Board {
+        name: "mps2-an505",
         target: "thumbv8m.main-none-eabi",
+        page: PAGE,
         machine: Machine {
             flash: M33_FLASH,
             ram: memory(0x3800_0000, 2 * MIB),
             clock_hz: 20_000_000,
             devices: &[
                 uart(0x5020_0000, 0x1000, 33),
-                words(M33_FLASH),
-                update(M33_FLASH),
+                words(M33_FLASH, PAGE),
+                update(M33_FLASH, PAGE),
             ],
             sleeps: SLEEPS,
         },
@@ -131,15 +144,17 @@ const BOARDS: &[Board] = &[
     },
     // mps2-an386 (Cortex-M4).
     Board {
+        name: "mps2-an386",
         target: "thumbv7em-none-eabi",
+        page: PAGE,
         machine: Machine {
             flash: M4_FLASH,
             ram: memory(0x2000_0000, 4 * MIB),
             clock_hz: 25_000_000,
             devices: &[
                 uart(0x4000_4000, 0x1000, 1),
-                words(M4_FLASH),
-                update(M4_FLASH),
+                words(M4_FLASH, PAGE),
+                update(M4_FLASH, PAGE),
             ],
             sleeps: SLEEPS,
         },
@@ -147,15 +162,42 @@ const BOARDS: &[Board] = &[
     },
     // virt (RV32).
     Board {
+        name: "riscv32-virt",
         target: "riscv32imac-unknown-none-elf",
+        page: PAGE,
         machine: Machine {
             flash: RV32_FLASH,
             ram: memory(0x8010_0000, MIB),
             clock_hz: 10_000_000,
             devices: &[
                 uart(0x1000_0000, 0x100, 10),
-                words(RV32_FLASH),
-                update(RV32_FLASH),
+                words(RV32_FLASH, PAGE),
+                update(RV32_FLASH, PAGE),
+            ],
+            sleeps: SLEEPS,
+        },
+        gate: None,
+    },
+    // NUCLEO-U575ZI-Q (STM32U575, Cortex-M33): the first of its static RAM
+    // blocks. The kernel image gives the processor 160 MHz, and the
+    // kernel's clock the slow oscillator of the chip, 32 kHz. Its flash
+    // erases 8 KiB at once.
+    // The UART is the one that the
+    // debug probe of the board passes on to its USB port. No driver is
+    // written yet for it or for the flash, so the scenarios that use a
+    // device do not run on this board (`cargo xtask board`).
+    Board {
+        name: "nucleo-u575",
+        target: "thumbv8m.main-none-eabi",
+        page: 8 * KIB,
+        machine: Machine {
+            flash: NUCLEO_FLASH,
+            ram: memory(0x2000_0000, 192 * KIB),
+            clock_hz: 32_000,
+            devices: &[
+                uart(0x4001_3800, 0x400, 61),
+                words(NUCLEO_FLASH, 8 * KIB),
+                update(NUCLEO_FLASH, 8 * KIB),
             ],
             sleeps: SLEEPS,
         },
@@ -185,10 +227,10 @@ const fn uart(base: u32, size: u32, line: u32) -> Device {
 /// The words that a system leaves for the first stage, as a device for
 /// the task that speaks for the system: the first page of the second half
 /// of `flash`. It works in every sleep state.
-const fn words(flash: Memory) -> Device {
+const fn words(flash: Memory, page: u32) -> Device {
     Device {
         name: "words",
-        registers: memory(flash.base.saturating_add(flash.size / 2), PAGE),
+        registers: memory(flash.base.saturating_add(flash.size / 2), page),
         line: None,
         depth: SLEEPS.len(),
     }
@@ -197,10 +239,13 @@ const fn words(flash: Memory) -> Device {
 /// The same words together with all that a task needs to install a
 /// system in the second place: the whole head of that place. A system has
 /// this device or [`words`], not both.
-const fn update(flash: Memory) -> Device {
+const fn update(flash: Memory, page: u32) -> Device {
     Device {
         name: "update",
-        registers: memory(flash.base.saturating_add(flash.size / 2), HEAD),
+        registers: memory(
+            flash.base.saturating_add(flash.size / 2),
+            HEAD.saturating_mul(page),
+        ),
         line: None,
         depth: SLEEPS.len(),
     }
@@ -231,15 +276,26 @@ pub const SCENARIOS: &[&str] = &[
     UPDATE.1,
 ];
 
-/// The board that the target being built for runs on.
+/// What names the board to build for, where the target leaves a choice.
+pub const CHOICE: &str = "DERTOS_BOARD";
+
+/// The board that is being built for: the one that the environment names,
+/// or else the emulated machine of the target.
 pub fn board() -> &'static Board {
-    board_of(&env::var("TARGET").expect("cargo sets TARGET"))
+    println!("cargo:rerun-if-env-changed={CHOICE}");
+    let target = env::var("TARGET").expect("cargo sets TARGET");
+    let board = match env::var(CHOICE) {
+        Ok(name) => board_of(&name),
+        Err(_) => BOARDS.iter().find(|board| board.target == target),
+    };
+    board
+        .filter(|board| board.target == target)
+        .unwrap_or_else(|| panic!("no board for target {target}"))
 }
 
-/// The board that programs for `target` run on.
-pub fn board_of(target: &str) -> &'static Board {
-    let board = BOARDS.iter().find(|board| board.target == target);
-    board.unwrap_or_else(|| panic!("no QEMU machine for target {target}"))
+/// The board of that name.
+pub fn board_of(name: &str) -> Option<&'static Board> {
+    BOARDS.iter().find(|board| board.name == name)
 }
 
 /// The system of `scenario`, whose description is in the directory

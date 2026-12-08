@@ -10,6 +10,7 @@
 
 mod assurance;
 mod deep;
+mod device;
 mod documents;
 mod inject;
 #[path = "../../boards/qemu/layout.rs"]
@@ -23,12 +24,14 @@ mod stack;
 mod tasks;
 mod trace;
 
+use device::{DEVICE, PROBE_ENDS};
 use std::error::Error;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use std::{env, fs, thread};
 
@@ -110,34 +113,72 @@ const CHECKS: &[Check] = &[
     ),
 ];
 
-/// A QEMU machine that the scenarios run on.
+/// A board that the scenarios run on: the program that runs a system on
+/// it, and the arguments that tell that program which machine it is.
 struct Board {
     name: &'static str,
     target: &'static str,
-    emulator: &'static str,
+    runner: &'static str,
     machine: &'static [&'static str],
 }
 
+/// The emulated machines. Every check runs on each of them.
 const BOARDS: &[Board] = &[
     Board {
         name: "mps2-an505",
         target: "thumbv8m.main-none-eabi",
-        emulator: "qemu-system-arm",
+        runner: "qemu-system-arm",
         machine: &["-machine", "mps2-an505", "-cpu", "cortex-m33"],
     },
     Board {
         name: "mps2-an386",
         target: "thumbv7em-none-eabi",
-        emulator: "qemu-system-arm",
+        runner: "qemu-system-arm",
         machine: &["-machine", "mps2-an386", "-cpu", "cortex-m4"],
     },
     Board {
         name: "riscv32-virt",
         target: "riscv32imac-unknown-none-elf",
-        emulator: "qemu-system-riscv32",
+        runner: "qemu-system-riscv32",
         machine: &["-machine", "virt", "-bios", "none"],
     },
 ];
+
+impl Board {
+    /// The board as the build lays it out.
+    fn laid_out(&self) -> &'static layout::Board {
+        layout::board_of(self.name).expect("every board is laid out")
+    }
+
+    /// Where the build is told to put what it makes. The device has the
+    /// target of an emulated machine, so it gets a directory of its own.
+    fn target_dir(&self) -> PathBuf {
+        let target = root().join("target");
+        if self.name == DEVICE.name {
+            target.join(self.name)
+        } else {
+            target
+        }
+    }
+
+    /// Runs cargo with the arguments `command` on the crates that run on a
+    /// board, for this board, and with the arguments `rest` at the end.
+    fn cargo(&self, command: &[&str], rest: &[&str]) -> Result {
+        let (dir, mut choice) = (self.target_dir(), Vec::new());
+        let mut args = [command, DEVICE_CRATES, &["--target", self.target]].concat();
+        if self.name == DEVICE.name {
+            args.extend(["--target-dir", path_str(&dir)?]);
+            choice.push((layout::CHOICE, self.name));
+        }
+        args.extend(rest);
+        run_with(&root(), "cargo", &args, &choice)
+    }
+
+    /// Where the build puts the programs.
+    fn release(&self) -> PathBuf {
+        self.target_dir().join(self.target).join("release")
+    }
+}
 
 /// The crates that run on the boards. Each scenario is a kernel image, a
 /// binary of the first, and a program `<scenario>-<task>` for each task of
@@ -196,6 +237,7 @@ fn main() {
         ("deep", _) => deep::check(),
         ("extract", _) => extract(&root().join(EXTRACTED_DIR)),
         ("qemu", Some(board)) if board != "--all" => qemu(&board),
+        ("board", scenario) => device::check(scenario.as_deref()),
         ("inject", board) => inject::check(board.as_deref()),
         ("stack", Some(board)) => stack::check(Some(&board)),
         ("trace", Some(accept)) if accept == "accept" => trace::accept(),
@@ -221,6 +263,10 @@ fn usage() {
         println!("  {name:<14} {about}");
     }
     println!("  {:<14} run every scenario on one board", "qemu <board>");
+    println!(
+        "  {:<14} run on the {} what it can run, or one scenario",
+        "board [scenario]", DEVICE.name
+    );
     println!(
         "  {:<14} seed faults and check that each is caught (slow)",
         "deep"
@@ -263,31 +309,19 @@ fn lint() -> Result {
     let deny = ["--", "-D", "warnings"];
     let host = [&["clippy", "--all-targets"], &deny[..]].concat();
     run(&root(), "cargo", &host)?;
-    for board in BOARDS {
-        let args = [
-            &["clippy"],
-            DEVICE_CRATES,
-            &["--target", board.target],
-            &deny[..],
-        ]
-        .concat();
-        run(&root(), "cargo", &args)?;
-    }
-    Ok(())
+    let boards = BOARDS.iter().chain([&DEVICE]);
+    boards
+        .into_iter()
+        .try_for_each(|board| board.cargo(&["clippy"], &deny))
 }
 
 fn build() -> Result {
-    BOARDS.iter().try_for_each(build_board)
+    BOARDS.iter().chain([&DEVICE]).try_for_each(build_board)
 }
 
+/// Builds the first stage and every program of every scenario for `board`.
 fn build_board(board: &Board) -> Result {
-    let args = [
-        &["build", "--release"],
-        DEVICE_CRATES,
-        &["--target", board.target],
-    ]
-    .concat();
-    run(&root(), "cargo", &args)
+    board.cargo(&["build", "--release"], &[])
 }
 
 fn test() -> Result {
@@ -349,8 +383,7 @@ const FIRST: &str = "first";
 /// right: the first stage, or the kernel image of a scenario.
 fn privileged(board: &Board, name: &str) -> Result<PathBuf> {
     if name == FIRST {
-        let release = root().join("target").join(board.target).join("release");
-        return Ok(release.join(FIRST));
+        return Ok(board.release().join(FIRST));
     }
     let images = images(board, name)?;
     Ok(images.first().ok_or("a scenario has a kernel")?.clone())
@@ -359,7 +392,7 @@ fn privileged(board: &Board, name: &str) -> Result<PathBuf> {
 /// Where the build puts the programs of `scenario` for `board`: the kernel
 /// image first, then the program of each task.
 fn images(board: &Board, scenario: &str) -> Result<Vec<PathBuf>> {
-    let release = root().join("target").join(board.target).join("release");
+    let release = board.release();
     let description = root().join(SYSTEMS_DIR).join(scenario);
     let description = fs::read_to_string(description.with_extension("toml"))?;
     let tasks = dertos_config::names(&description)?;
@@ -479,8 +512,7 @@ fn beside(program: &Path, suffix: &str) -> PathBuf {
 /// The code regions of `scenario` on `board`, and its version: the region
 /// of the kernel, then that of each task.
 fn regions(board: &Board, scenario: &str) -> (Vec<dertos_config::Memory>, u32) {
-    let laid_out = layout::board_of(board.target);
-    let system = layout::system(laid_out, &root().join(SYSTEMS_DIR), scenario);
+    let system = layout::system(board.laid_out(), &root().join(SYSTEMS_DIR), scenario);
     let links = [system.kernel].into_iter().chain(system.links);
     (links.map(|link| link.flash).collect(), system.version)
 }
@@ -552,7 +584,7 @@ pub(crate) fn load(board: &Board, scenario: &str, tampering: Tampering) -> Resul
     let dir = root().join("target/images").join(board.name);
     let mut file = dir.join(format!("{scenario}.list"));
     fs::write(&file, [list, signature].concat())?;
-    let laid_out = layout::board_of(board.target);
+    let laid_out = board.laid_out();
     let mut received = Vec::new();
     if scenario == layout::UPDATE.0 {
         let next = load(board, layout::UPDATE.1, Tampering::None)?;
@@ -626,7 +658,7 @@ pub(crate) fn emulator(board: &Board, system: &Loaded) -> Result<Command> {
         "-semihosting-config",
         "enable=on,target=native",
     ];
-    let mut emulator = Command::new(board.emulator);
+    let mut emulator = Command::new(board.runner);
     emulator
         .args(board.machine)
         .args(emulation)
@@ -636,6 +668,18 @@ pub(crate) fn emulator(board: &Board, system: &Loaded) -> Result<Command> {
         .args(loaded)
         .stdin(Stdio::null());
     Ok(emulator)
+}
+
+/// What runs `system`, the one of `scenario`, on `board` from its first
+/// stage: the emulator with the system loaded, or the debug probe once
+/// the system is in the flash of the device. Where what it prints goes is
+/// for the caller to say.
+fn runner(board: &Board, scenario: &str, system: &Loaded) -> Result<Command> {
+    if board.name == DEVICE.name {
+        device::probe(scenario, system)
+    } else {
+        emulator(board, system)
+    }
 }
 
 /// Runs `scenario` on `board`, changed by `tampering`, and compares what
@@ -651,26 +695,41 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
     let output = root().join(format!("target/qemu/{}.txt", name.replace(' ', "-")));
     fs::create_dir_all(output.parent().expect("output path has a parent"))?;
     let file = File::create(&output)?;
-    let mut emulator = emulator(board, &system)?
-        .stdout(file.try_clone()?)
-        .stderr(file)
+    // An emulator says what goes wrong where the scenario prints; the
+    // debug probe also says there how it gets on, which is kept apart.
+    let errors = if board.name == DEVICE.name {
+        File::create(output.with_extension("log"))?
+    } else {
+        file.try_clone()?
+    };
+    let mut emulator = runner(board, scenario, &system)?
+        .stdout(file)
+        .stderr(errors)
         .spawn()
-        .map_err(|error| format!("cannot run {}: {error}", board.emulator))?;
+        .map_err(|error| format!("cannot run {}: {error}", board.runner))?;
 
+    let limit = if board.name == DEVICE.name {
+        device::TIMEOUT
+    } else {
+        QEMU_TIMEOUT
+    };
     let start = Instant::now();
     let status = loop {
         if let Some(status) = emulator.try_wait()? {
             break status;
         }
-        if start.elapsed() > QEMU_TIMEOUT {
+        if start.elapsed() > limit {
             emulator.kill()?;
             emulator.wait()?;
-            return Err(format!("{name}: no result after {QEMU_TIMEOUT:?}").into());
+            return Err(format!("{name}: no result after {limit:?}").into());
         }
         thread::sleep(Duration::from_millis(20));
     };
 
-    let printed = fs::read_to_string(&output)?;
+    let mut printed = fs::read_to_string(&output)?;
+    if board.name == DEVICE.name {
+        printed.truncate(printed.find(PROBE_ENDS).unwrap_or(printed.len()));
+    }
     if printed != fs::read_to_string(expected_path)? {
         return Err(format!("{name}: unexpected output:\n{printed}").into());
     }
@@ -758,6 +817,54 @@ fn lean() -> Result {
         }
     }
     run(&proofs, "lake", &["build"])
+}
+
+/// What says how many things the slow checks do at once.
+const JOBS: &str = "DERTOS_JOBS";
+
+/// How many things the slow checks do at once: as many as `JOBS` says, or
+/// one. More than one is for a machine with processors and memory to spare.
+fn jobs() -> usize {
+    let jobs = env::var(JOBS).ok().and_then(|jobs| jobs.parse().ok());
+    jobs.filter(|jobs| *jobs > 0).unwrap_or(1)
+}
+
+/// Does `work` on each of `items`, on as many of them at once as `jobs`
+/// says, and returns what it gave for each, in their order, or a failure.
+/// `work` is told which of the workers it is, counted from zero: no two
+/// that run at the same time are the same.
+fn each<T: Sync, R: Send>(
+    items: &[T],
+    work: impl Fn(usize, &T) -> Result<R> + Sync,
+) -> Result<Vec<R>> {
+    let next = AtomicUsize::new(0);
+    let worker = |worker: usize| {
+        let mut done = Vec::new();
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(item) = items.get(index) else {
+                return Ok(done);
+            };
+            // An error need not be something that a thread can hand on.
+            let result = work(worker, item).map_err(|error| error.to_string())?;
+            done.push((index, result));
+        }
+    };
+    let worker = &worker;
+    let results: Vec<std::result::Result<Vec<_>, String>> = thread::scope(|scope| {
+        let workers = 0..jobs().min(items.len());
+        let workers: Vec<_> = workers.map(|w| scope.spawn(move || worker(w))).collect();
+        let results = workers.into_iter().map(|worker| worker.join());
+        results
+            .map(|result| result.expect("a worker does not panic"))
+            .collect()
+    });
+    let mut all = Vec::new();
+    for result in results {
+        all.extend(result?);
+    }
+    all.sort_by_key(|(index, _)| *index);
+    Ok(all.into_iter().map(|(_, result)| result).collect())
 }
 
 fn run(dir: &Path, program: &str, args: &[&str]) -> Result {

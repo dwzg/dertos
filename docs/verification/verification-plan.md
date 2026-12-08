@@ -17,6 +17,7 @@ Different checks for different parts: mathematics for the thinking part, trying 
 | Undefined-behaviour check | Host tests of all crates | Miri | `cargo xtask miri` |
 | Test | Everything that builds on the development machine | `cargo test`, including random inputs and event sequences against the reference model | `cargo xtask test` |
 | Test on target | The whole kernel with its shell; the compiled core against its reference model | The scenarios in `boards/qemu` (`schedule`, `faults`, `isolation`, `ipc`, `notify`, `irq`, `supervisor`, `sleep`, `budget`, `timeout`, `image`, `check`, `update`, `selftest`, and the tampered runs `forged`, `relisted` and `misplaced`), on QEMU machines for the three architectures; one expected output for all | `cargo xtask qemu` |
+| Test on the device | The same, on a real Cortex-M33: the first stage, the kernel and the tasks in the flash of an STM32U575, with its memory protection unit and its clocks | The scenarios that need no driver (all but `irq`, `sleep` and `update`), with the same expected output (REQ-PORT-002, ADR 0032). Run by hand, with the board on the desk | `cargo xtask board` |
 | Traceability | Requirements to code and evidence, hazards and threats to requirements | `cargo xtask trace` | same |
 | Project checks | Dependencies, API documentation, image size, repeatable builds, tool versions, test coverage, what the core uses of the standard library, that tasks contain no unsafe code, that every seeded fault of `deep` still applies to the code | cargo-deny, rustdoc, cargo-llvm-cov and `xtask` itself | `cargo xtask deny`, `rustdoc`, `size`, `reproducible`, `tools`, `coverage`, `core-surface`, `tasks`, `seeds` |
 | Stack bound | The kernel's stack in every kernel image: the deepest chain of calls from the two functions through which the kernel is entered, with what the trap entry and the processor add (ADR 0025). Fails if the bound is more than the memory that the layout leaves, or if it cannot be read | `xtask`, from the disassembly of `llvm-objdump` | `cargo xtask stack` |
@@ -40,6 +41,17 @@ minutes, and a newer change replaces a run that has not finished. The
 last run that finished is that of commit `4ec56ea`; the runs of the 23
 changes after it were cancelled by the next change each. Whatever runs
 the checks on a second machine again must let a run finish.
+
+On 2026-12-08 a second machine ran the checks again: `cargo xtask ci` of
+commit `67b908c` passed on Linux on x86-64, in the container that
+`ci/Containerfile` describes, built there from nothing. It is started by
+hand for a commit, and is not yet run for every change.
+
+The slow checks try one fault after another, each in a build of its own.
+With `DERTOS_JOBS` set to a number, `cargo xtask deep` and `cargo xtask
+inject` work on that many at once, in a copy of the code each: what a
+machine with many processors is for. The result is the same; only the
+order of the lines printed differs.
 
 ## How a proof is connected to the code
 

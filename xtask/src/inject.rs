@@ -16,12 +16,12 @@
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use std::{fmt, thread};
 
 use crate::{
-    BOARDS, Board, EXPECTED_DIR, Loaded, Result, Tampering, build_board, bytes_of, capture,
+    BOARDS, Board, EXPECTED_DIR, Loaded, Result, Tampering, build_board, bytes_of, capture, each,
     emulator, llvm_tool, load, path_str, root, stamp,
 };
 
@@ -79,18 +79,18 @@ pub fn check(board: Option<&str>) -> Result {
     let boards = BOARDS
         .iter()
         .filter(|b| board.is_none_or(|name| b.name == name));
-    let mut failures = Vec::new();
-    let mut any = false;
+    let mut campaigns = Vec::new();
     for board in boards {
-        any = true;
         build_board(board)?;
-        for scenario in SCENARIOS {
-            failures.extend(campaign(board, scenario)?);
-        }
+        campaigns.extend(SCENARIOS.iter().map(|scenario| (board, *scenario)));
     }
-    if !any {
+    if campaigns.is_empty() {
         return Err("no such board".into());
     }
+    let failures = each(&campaigns, |worker, (board, scenario)| {
+        campaign(board, scenario, worker)
+    })?;
+    let failures = failures.concat();
     if failures.is_empty() {
         Ok(())
     } else {
@@ -162,7 +162,7 @@ type Allowed = fn(Verdict, &str) -> bool;
 /// else. Where the kernel checks the images again while the system runs, a
 /// bit in the image of a task that has stopped is changed later as well,
 /// and anything but the halt for a bad image is not allowed (ADR 0026).
-fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
+fn campaign(board: &Board, scenario: &str, worker: usize) -> Result<Vec<String>> {
     let loaded = load(board, scenario, Tampering::None)?;
     let programs = loaded.programs.split_first();
     let (kernel, tasks) = programs.ok_or("a scenario has a kernel")?;
@@ -183,6 +183,7 @@ fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
     let top = symbol(&symbols, "__stack_top")?.base;
     let system = System {
         board,
+        dir: root().join("target/inject").join(worker.to_string()),
         loaded: &loaded,
         idle,
         stack: Span {
@@ -362,6 +363,9 @@ fn flash(program: &Path) -> Result<Vec<Span>> {
 /// processor waits while no task runs.
 struct System<'a> {
     board: &'a Board,
+    /// Where the files of a run are. Campaigns that run at the same time
+    /// have a directory each.
+    dir: PathBuf,
     loaded: &'a Loaded,
     idle: u32,
     /// The memory in which the use of the kernel's stack is looked for: it
@@ -373,8 +377,8 @@ impl System<'_> {
     /// Runs the scenario, with the bit of `flip` changed if there is one.
     /// With `count`, the waits of the processor are counted all the way.
     fn run(&self, flip: Option<Flip>, count: bool) -> Result<Run> {
-        let dir = root().join("target/inject");
-        fs::create_dir_all(&dir)?;
+        let dir = &self.dir;
+        fs::create_dir_all(dir)?;
         let (socket, output) = (dir.join("port"), dir.join("printed.txt"));
         if socket.exists() {
             fs::remove_file(&socket)?;
@@ -390,7 +394,7 @@ impl System<'_> {
             .stdout(file.try_clone()?)
             .stderr(file)
             .spawn()
-            .map_err(|error| format!("cannot run {}: {error}", self.board.emulator))?;
+            .map_err(|error| format!("cannot run {}: {error}", self.board.runner))?;
 
         let driven = self.drive(&socket, flip, count);
         let success = match &driven {

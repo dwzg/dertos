@@ -145,9 +145,20 @@ application. It comes after the phase with real hardware.
   through by a tactic; what holds each time round a loop is written by
   hand.
 
-## The phase with real hardware (not begun)
+## The phase with real hardware (begun)
 
-No board is chosen. It will take up what phases 4, 5 and 6 left open:
-the clock across deep sleep, measured currents, the watchdog and the other
-monitors, write protection for the first stage and for secrets, a flash
-driver for updates.
+The board is a NUCLEO-U575ZI-Q (STM32U575, Cortex-M33), reached through
+its debug probe with probe-rs (ADR 0032).
+
+- Done: the device is a fourth board for the same scenarios. `cargo xtask
+  board` writes a system to its flash, runs it from the first stage and
+  compares the output with the emulators'. Eleven of fifteen scenarios
+  print the same lines, with the same times and the same number of kernel
+  entries, on the real memory protection unit; the compiled core agrees
+  with its model on the chip. The processor runs at 160 MHz, and the
+  kernel's clock counts the chip's oscillator of 32 kHz.
+- Open: drivers for the UART and the flash (the other four scenarios, and
+  anything kept across a reset), sleep states and a clock that counts in
+  them, measured currents, the watchdog and the other monitors, write
+  protection for the first stage and for secrets. The run on the device is
+  done by hand.

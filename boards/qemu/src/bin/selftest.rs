@@ -14,11 +14,10 @@
     reason = "The entry points that the reset code and the trap handler call"
 )]
 
-// Linked for the reset code and the panic handler.
-use dertos_board_qemu as _;
 use dertos_semihosting::{Console, exit};
 
 // TESTS: REQ-PORT-001
+// TESTS: REQ-PORT-002
 // TESTS: REQ-IMG-001
 // TESTS: REQ-SHA-001
 // TESTS: REQ-LMS-001
@@ -28,6 +27,7 @@ use dertos_semihosting::{Console, exit};
 // TESTS: REQ-UPD-004
 #[unsafe(no_mangle)]
 extern "C" fn dertos_init() {
+    dertos_board_qemu::prepare();
     let kernel = dertos_model::exhaustive::check();
     let configurations = dertos_model::config::check().map(|(cases, _)| cases);
     let checksums = dertos_model::checksum::check();

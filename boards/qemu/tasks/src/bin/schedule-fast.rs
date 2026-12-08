@@ -11,6 +11,7 @@ dertos_user::task!(main);
 // TESTS: REQ-SHL-001
 // TESTS: REQ-CLK-001
 // TESTS: REQ-PORT-001
+// TESTS: REQ-PORT-002
 /// Every 10 ms, three times.
 fn main() -> ! {
     periodic(10, 3)

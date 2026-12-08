@@ -43,8 +43,10 @@ the overview and `docs/adr/` for the decisions behind it.
 cargo xtask ci        # everything; must pass before a change is done
 cargo xtask <check>   # one check; `cargo xtask` lists them
 cargo xtask deep      # seeded and injected faults; slow; run when the shell or the checks change
+                      # DERTOS_JOBS=n lets deep and inject work on n things at once (a copy of the code each)
 cargo xtask inject [board]   # single bits changed in running systems (ADR 0023); part of deep
 cargo xtask qemu <board>   # mps2-an505 (M33), mps2-an386 (M4), riscv32-virt
+cargo xtask board [scenario]   # on the NUCLEO-U575ZI-Q on the desk, with probe-rs (ADR 0032); not part of ci
 cargo xtask extract   # regenerate proofs/DeRTOS/Extracted after changing dertos-core
 cargo xtask key <file>   # a new private key that signs systems (ADR 0029); never commit one
 ```

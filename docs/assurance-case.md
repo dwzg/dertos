@@ -63,7 +63,7 @@ about a real device.
 | | |
 |---|---|
 | Argument | The compiler is not qualified. The compiled core is compared with a separately written model on each target, the settings are fixed, builds repeat, and the compiler's known faults were reviewed against what the code uses |
-| Evidence | REQ-PORT-001; 3 046 710 cases agree on each of three processors; `docs/verification/compiler.md` |
+| Evidence | REQ-PORT-001; 3 046 710 cases agree on each of three emulated processors, and on a real Cortex-M33 when run by hand (REQ-PORT-002, ADR 0032); `docs/verification/compiler.md` |
 | Check | `cargo xtask qemu` (scenario `selftest`), `cargo xtask kani`, `cargo xtask test`, `cargo xtask reproducible`, `cargo xtask tools` |
 | Rests on | The cases that run. The model being wrong in the same way is unlikely, not excluded |
 | Open | One known fault of the pinned compiler gives wrong code for the targets with other settings. The core inside a kernel image is translated separately from the core inside `selftest`. A product that needs a qualified compiler has a step of its own (SM-R3). Planned: the project qualifies its tools itself, and for the core checks the machine code (ADR 0031) |
@@ -76,7 +76,7 @@ about a real device.
 | Evidence | REQ-SHL-001, REQ-CTX-001, REQ-CTX-002, REQ-TSK-001, REQ-TSK-002, REQ-CLK-001, REQ-IRQ-004, REQ-MPU-001 to REQ-MPU-005, REQ-SLP-004, REQ-BUD-005; the planted faults of `xtask/src/deep.rs` |
 | Check | `cargo xtask qemu`, `cargo xtask kani`, `cargo xtask miri`, `cargo xtask stack`, `cargo xtask deep` |
 | Rests on | QEMU as a model of three processors, their timers, interrupt controllers and protection units; the manuals |
-| Open | Not proven. No real board. That an interrupt wakes a waiting task is tested on the development machine only |
+| Open | Not proven. On the real board only the scenarios without a driver (ADR 0032). That an interrupt wakes a waiting task is tested on the development machine only |
 
 ### C5. A description that is accepted keeps tasks apart
 
@@ -161,8 +161,9 @@ about a real device.
 
 In the order in which it weakens the claim:
 
-1. **No real hardware.** Nothing is measured, and the board code of a
-   product does not exist.
+1. **Little real hardware.** Eleven scenarios run on one chip, by hand
+   (ADR 0032, REQ-PORT-002). Nothing is measured, the chip's devices have
+   no drivers, and the board code of a product does not exist.
 2. **The mechanisms that need hardware**: watchdog, second clock, supply
    monitor, memory tests, register read-back, protection of the first
    stage and of what it keeps.

@@ -73,6 +73,11 @@ fn main() {
          const GATE: Option<(usize, u32)> = {gate};\n"
     );
     fs::write(out.join("machine.rs"), gate).expect("a file can be written");
+    // What only the device needs is compiled for it alone.
+    println!("cargo:rustc-check-cfg=cfg(nucleo)");
+    if board.name == "nucleo-u575" {
+        println!("cargo:rustc-cfg=nucleo");
+    }
     println!("cargo:rustc-link-arg=-Tlink.x");
     println!("cargo:rustc-link-arg=--nmagic");
     println!("cargo:rustc-env=CLOCK_HZ={}", machine.clock_hz);

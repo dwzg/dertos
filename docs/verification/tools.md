@@ -28,6 +28,7 @@ The list of what is in our toolbox, down to the model number, so that anyone can
 | cargo-deny | 0.22.3 | this file |
 | cargo-llvm-cov | 0.9.4 | this file |
 | cargo-mutants | 27.1.0 | this file |
+| probe-rs | 0.32.0 | this file; needed only with the board on the desk |
 
 The Aeneas tool and the Aeneas Lean library must be the same commit. When
 updating, change both and regenerate with `cargo xtask extract`.
@@ -56,6 +57,9 @@ cargo kani setup
 cargo install --locked cargo-deny --version 0.22.3
 cargo install --locked cargo-llvm-cov --version 0.9.4
 cargo install --locked cargo-mutants --version 27.1.0
+
+# Only with the board on the desk (`cargo xtask board`, ADR 0032)
+cargo install --locked probe-rs-tools --version 0.32.0
 
 # Aeneas and Charon, built from source
 mkdir -p ~/.local/share/dertos-tools && cd ~/.local/share/dertos-tools

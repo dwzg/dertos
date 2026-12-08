@@ -834,6 +834,16 @@ model over an enumerated set of cases."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-PORT-002"
+title = "The kernel behaves on the device as on the emulated boards"
+text = """
+Every scenario in `boards/qemu` that uses no device of the machine prints on \
+the NUCLEO-U575ZI-Q what it prints on the emulated boards, with the same \
+times and the same number of kernel entries, when the first stage starts it \
+from the flash of the device."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-FLT-001"
 title = "A faulted task runs again only if its supervisor restarts it"
 text = """

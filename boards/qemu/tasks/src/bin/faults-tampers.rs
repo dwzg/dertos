@@ -11,6 +11,7 @@ dertos_user::task!(main);
 // TESTS: REQ-FLT-001
 // TESTS: REQ-FLT-002
 // TESTS: REQ-PORT-001
+// TESTS: REQ-PORT-002
 /// Tries to switch off the kernel's timer, which only the kernel may touch.
 fn main() -> ! {
     // SAFETY: none is needed, because the processor refuses the operation

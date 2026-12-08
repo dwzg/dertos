@@ -17,6 +17,7 @@ const STACK: usize = 1024;
 
 // TESTS: REQ-MPU-005
 // TESTS: REQ-PORT-001
+// TESTS: REQ-PORT-002
 /// Reads the first word above its own stack, which belongs to the task
 /// before it. A region that is a little too large would let it.
 fn main() -> ! {

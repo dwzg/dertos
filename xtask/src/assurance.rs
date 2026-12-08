@@ -194,22 +194,22 @@ pub fn reproducible() -> Result {
     Ok(())
 }
 
+/// The version of `tool` that `TOOLS_FILE` documents: in the version cell
+/// of its row, what is in backticks, or else the first word.
+pub fn pinned(tool: &str) -> Result<String> {
+    let documented = fs::read_to_string(root().join(TOOLS_FILE))?;
+    let row = documented
+        .lines()
+        .find(|line| line.starts_with(&format!("| {tool} |")));
+    let row = row.ok_or_else(|| format!("{TOOLS_FILE} has no row for {tool}"))?;
+    let cell = row.split('|').nth(2).unwrap_or_default().trim();
+    let version = cell.split('`').nth(1).or(cell.split_whitespace().next());
+    Ok(version.unwrap_or_default().to_owned())
+}
+
 /// The installed tools, and the versions pinned in the build files, are the
 /// ones that `TOOLS_FILE` documents.
 pub fn tools() -> Result {
-    let documented = fs::read_to_string(root().join(TOOLS_FILE))?;
-    // The version cell of the row that documents `tool`: what is in
-    // backticks, or else the first word.
-    let pinned = |tool: &str| -> Result<String> {
-        let row = documented
-            .lines()
-            .find(|line| line.starts_with(&format!("| {tool} |")));
-        let row = row.ok_or_else(|| format!("{TOOLS_FILE} has no row for {tool}"))?;
-        let cell = row.split('|').nth(2).unwrap_or_default().trim();
-        let version = cell.split('`').nth(1).or(cell.split_whitespace().next());
-        Ok(version.unwrap_or_default().to_owned())
-    };
-
     // Where a version can be found, and the text found there.
     type Found = Result<(String, String)>;
     let aeneas = tools_dir().join("aeneas");

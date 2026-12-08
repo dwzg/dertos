@@ -100,8 +100,9 @@ and `step` do their work in the images that would ship.
 - **The model is compiled by the same compiler.** A fault that changed
   both in the same way would hide. They are written differently, and
   the comparison runs on four back ends.
-- **An emulator, not a chip.** QEMU executes the instructions. A real
-  processor comes with the hardware phase.
+- **An emulator, not a chip, in the checks.** QEMU executes the
+  instructions. On a real Cortex-M33 the same comparison has passed, run by
+  hand (ADR 0032); the other two targets have no real processor yet.
 - **Kani says nothing about machine code.** Like the proofs, it works
   on the program before the back end.
 

@@ -181,8 +181,9 @@ In short; the documents say more.
   `proof-audit.md`, `compiler.md`).
 - Tested, not proven: the shell, the first stage around the core's
   decisions, the generator.
-- Emulated only: everything. No number of time, current or coverage is
-  measured on hardware.
+- Emulated only: nearly everything. Eleven scenarios also run on one real
+  chip (ADR 0032). No number of time, current or coverage is measured on
+  hardware.
 - Injected faults are counts of small samples: one bit at a time, while
   the processor waits (ADR 0023, ADR 0024).
 - The hazard analysis and the threat model say for each hazard and
