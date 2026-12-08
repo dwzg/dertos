@@ -259,16 +259,22 @@ of regions, it answers yes exactly if every region of code holds an
 intact image, where intact is stated as in ADR 0022 and the checksum is
 the specification of the proven core; it changes no memory but 32 bytes
 of its own frame and no register that a function keeps. Three axioms,
-no solver, 25 seconds to check.
+no solver, half a minute to check.
 
 What it took: the machine learned to write memory (seven more forms of
-instruction); 19 blocks of straight code with a statement each; three
-inductions for the loops over bits, bytes and regions; and one fact
-carried between the blocks, which registers and which bytes of the
-frame a block may have changed. About 1000 lines of Lean, written by
-hand for these 248 bytes. The tactic finds the lemma for each
-instruction by the program counter, so the proof of a block is one
-word; what a block is and what holds after it is not found by a tool.
+instruction); three inductions for the loops over bits, bytes and
+regions; and one fact carried from region to region, which registers
+and which bytes of the frame the code for a region may change. The
+first version cut the code into 19 blocks without a loop inside and
+stated each of them: about 1000 lines of Lean. The second, of the same
+day, states none. The tactic finds the lemma for each instruction by
+the program counter and walks until it reaches an address that it was
+told; it splits at a branch that it cannot decide; and a loop is stated
+with the state that it leaves, written out, so that the walk goes on
+from there. The code for one region is then one walk with four ends.
+About 640 lines are left. Written by hand for these 248 bytes are what
+the loops leave, what holds from region to region, and what the code's
+last comparison has to do with an intact image.
 
 What it says about the stages to come:
 
@@ -287,18 +293,17 @@ What it says about the stages to come:
   For the core there is the Aeneas model, and the chain of this ADR;
   for the shell every such proof needs a specification of its own
   first.
-- **The outline is the cost.** The blocks, their statements and the
-  invariants are tied to these bytes. The next build of the kernel
-  moves registers and offsets and they have to be written again. The
-  mechanical part (cut at branch targets, run each block, state which
-  registers and which bytes it changed) is what a tool has to
-  produce; the invariants of the loops are what it has to be told or
-  has to take from the proofs of the source.
+- **The loops are the cost.** A stretch without a loop needs nothing
+  written. What is left by hand is tied to these bytes all the same:
+  the statement of a loop names its addresses and registers, and the
+  next build of the kernel moves them. A tool has to find the loops
+  (the branches back), and has to be told, or take from the proofs of
+  the source, what holds each time round.
 
 Open in this stage: the same for a function of the proven core against
 its Aeneas model (`pick_next`); the frame's place from the layout; the
-record's layout from the debug information; blocks and their
-statements by a tool.
+record's layout from the debug information; the statements of the
+loops from a tool or from the proofs of the source.
 
 ## What this does not give
 

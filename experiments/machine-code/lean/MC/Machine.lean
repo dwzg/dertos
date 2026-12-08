@@ -25,9 +25,9 @@ namespace State
 /-- A register; `x0` reads as zero. -/
 def get (s : State) (r : Reg) : Word := if r = 0 then 0 else s.reg r
 
-/-- Writes a register; a write to `x0` is lost. -/
+/-- Writes a register; a write to `x0` leaves the state as it is. -/
 def set (s : State) (r : Reg) (v : Word) : State :=
-  { s with reg := fun q => if q = r then v else s.reg q }
+  if r = 0 then s else { s with reg := fun q => if q = r then v else s.reg q }
 
 def jump (s : State) (pc : Word) : State := { s with pc := pc }
 

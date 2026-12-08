@@ -12,12 +12,13 @@ namespace MC
 
 namespace State
 
+@[simp] theorem set_zero (s : State) (v : Word) : s.set 0#5 v = s := rfl
 @[simp] theorem set_pc (s : State) (r : Reg) (v : Word) : (s.set r v).pc = s.pc := by
-  cases s; rfl
+  unfold set; split <;> rfl
 @[simp] theorem set_mem (s : State) (r : Reg) (v : Word) : (s.set r v).mem = s.mem := by
-  cases s; rfl
+  unfold set; split <;> rfl
 @[simp] theorem set_word (s : State) (r : Reg) (v a : Word) : (s.set r v).word a = s.word a := by
-  cases s; rfl
+  unfold set; split <;> rfl
 @[simp] theorem jump_pc (s : State) (p : Word) : (s.jump p).pc = p := by
   cases s; rfl
 @[simp] theorem jump_mem (s : State) (p : Word) : (s.jump p).mem = s.mem := by
@@ -31,8 +32,7 @@ namespace State
 
 @[simp] theorem set_get (s : State) (r q : Reg) (v : Word) :
     (s.set r v).get q = if q = r then (if q = 0 then 0 else v) else s.get q := by
-  simp only [get, set]
-  split <;> split <;> simp_all
+  by_cases hr : r = 0 <;> by_cases hq : q = 0 <;> by_cases h : q = r <;> simp_all [get, set]
 
 /-! A state in order: the jump outermost, then one `set` for each register,
 the registers in ascending order. -/
@@ -42,18 +42,32 @@ theorem jump_jump (s : State) (p q : Word) : (s.jump p).jump q = s.jump q := by
 
 theorem set_jump (s : State) (p : Word) (r : Reg) (v : Word) :
     (s.jump p).set r v = (s.set r v).jump p := by
-  cases s; rfl
+  unfold set; split <;> rfl
 
 theorem set_set (s : State) (r : Reg) (v w : Word) : (s.set r v).set r w = s.set r w := by
-  simp only [set]
-  congr 1
-  funext q
-  split <;> rfl
+  by_cases h : r = 0
+  · simp only [set, h, ite_true]
+  · simp only [set, h, ite_false]
+    congr 1
+    funext q
+    by_cases hq : q = r <;> simp [hq]
+
+/-- A register written with what it holds. -/
+theorem set_same (s : State) (r : Reg) (v : Word) (hv : s.get r = v) : s.set r v = s := by
+  subst hv
+  cases s
+  simp only [set, get]
+  split
+  · rfl
+  · congr 1
+    funext q
+    by_cases hq : q = r <;> simp [hq]
 
 theorem set_swap (s : State) (r q : Reg) (v w : Word) (h : r < q) :
     (s.set q v).set r w = (s.set r w).set q v := by
   have hne : r ≠ q := by bv_omega
   simp only [set]
+  by_cases hr0 : r = 0 <;> by_cases hq0 : q = 0 <;> simp only [hr0, hq0, ite_true, ite_false]
   congr 1
   funext x
   by_cases hr : x = r <;> by_cases hq : x = q <;> simp_all
@@ -79,12 +93,12 @@ theorem store_jump (s : State) (p a : Word) (b : BitVec 8) :
   cases s; rfl
 theorem store_set (s : State) (r : Reg) (v a : Word) (b : BitVec 8) :
     (s.set r v).store a b = (s.store a b).set r v := by
-  cases s; rfl
+  unfold set; split <;> rfl
 theorem put_jump (s : State) (p a v : Word) : (s.jump p).put a v = (s.put a v).jump p := by
   cases s; rfl
 theorem put_set (s : State) (r : Reg) (w a v : Word) :
     (s.set r w).put a v = (s.put a v).set r w := by
-  cases s; rfl
+  simp only [put, store_set]
 
 theorem store_mem_same (s : State) (a : Word) (b : BitVec 8) : (s.store a b).mem a = b := by
   simp [store_mem]
@@ -151,6 +165,25 @@ theorem word_eq (s : State) (a : Word) {a0 a1 a2 a3 : Word} (h0 : a0 = a) (h1 : 
     (h2 : a2 = a + 2) (h3 : a3 = a + 3) : s.mem a3 ++ s.mem a2 ++ s.mem a1 ++ s.mem a0 = s.word a := by
   subst_vars
   rfl
+
+/-- Four bytes that code has read one after the other, counting up from
+`a`, are the word at `a`. -/
+theorem word_at (s : State) (a : Word) :
+    s.mem (3#32 + a) ++ s.mem (2#32 + a) ++ s.mem (1#32 + a) ++ s.mem a = s.word a :=
+  word_eq s a rfl (BitVec.add_comm _ _) (BitVec.add_comm _ _) (BitVec.add_comm _ _)
+
+/-- A word read where four bytes were stored one after the other. -/
+theorem stores_word (s : State) (p d0 d1 d2 d3 : Word) (b0 b1 b2 b3 : BitVec 8)
+    (h1 : d1 = d0 + 1#32) (h2 : d2 = d0 + 2#32) (h3 : d3 = d0 + 3#32) :
+    ((((s.store (p + d0) b0).store (p + d1) b1).store (p + d2) b2).store (p + d3) b3).word
+      (p + d0) = b3 ++ b2 ++ b1 ++ b0 := by
+  subst h1 h2 h3
+  simp only [word]
+  rw [show p + d0 + 3 = p + (d0 + 3#32) by bv_omega, store_mem_same,
+    show p + d0 + 2 = p + (d0 + 2#32) by bv_omega, store_mem_ne _ _ (by bv_omega), store_mem_same,
+    show p + d0 + 1 = p + (d0 + 1#32) by bv_omega, store_mem_ne _ _ (by bv_omega),
+    store_mem_ne _ _ (by bv_omega), store_mem_same, store_mem_ne _ _ (by bv_omega),
+    store_mem_ne _ _ (by bv_omega), store_mem_ne _ _ (by bv_omega), store_mem_same]
 
 /-- A byte that was loaded and is stored again. -/
 theorem low_byte (b : BitVec 8) : (b.zeroExtend 32).extractLsb 7 0 = b := by
@@ -228,6 +261,43 @@ theorem passed {α : Type} {c : Prop} [Decidable c] (a b : α) (h : ¬c) : (if c
 theorem run_step {n : Nat} {s t : State} (h : step s = some t) : run (n + 1) s = run n t := by
   rw [run_succ, h]; rfl
 
+/-- From `s` the machine comes to a state of which `P` holds. Statements
+about code with loops are made with this: how many steps it takes is not
+part of them, and they are joined without counting. -/
+def Leads (s : State) (P : State → Prop) : Prop := ∃ n u, run n s = some u ∧ P u
+
+theorem Leads.here {s : State} {P : State → Prop} (h : P s) : Leads s P := ⟨0, s, rfl, h⟩
+
+/-- What a `Leads` says, written out. -/
+theorem Leads.run {s : State} {P : State → Prop} (l : Leads s P) : ∃ n u, run n s = some u ∧ P u := l
+
+theorem Leads.step {s t : State} {P : State → Prop} (h : step s = some t) (l : Leads t P) :
+    Leads s P := by
+  obtain ⟨n, u, hrun, hu⟩ := l
+  exact ⟨n + 1, u, by rw [run_step h, hrun], hu⟩
+
+theorem Leads.then {s : State} {P Q : State → Prop} (l : Leads s Q) (h : ∀ u, Q u → Leads u P) :
+    Leads s P := by
+  obtain ⟨m, t, hm, ht⟩ := l
+  obtain ⟨n, u, hn, hu⟩ := h t ht
+  exact ⟨m + n, u, by rw [run_add, hm, Option.bind_some, hn], hu⟩
+
+open Lean Meta Simp in
+/-- Writes to registers, in ascending order of the registers. As a lemma
+(`State.set_swap`) this is a rule that only reorders, and the simplifier
+applies such a rule only where it finds the result the smaller term; that
+depends on the values written, so it left some states unordered. -/
+simproc_decl orderSets (State.set (State.set _ _ _) _ _) := fun e => do
+  let_expr State.set inner r w := e | return .continue
+  let_expr State.set s q v := inner | return .continue
+  let (some ⟨5, first⟩, some ⟨5, second⟩) := (← getBitVecValue? r, ← getBitVecValue? q)
+    | return .continue
+  unless first < second do return .continue
+  let less ← mkDecideProof (← mkAppM ``LT.lt #[r, q])
+  return .visit {
+    expr := mkApp3 (mkConst ``State.set) (mkApp3 (mkConst ``State.set) s r w) q v
+    proof? := mkApp6 (mkConst ``State.set_swap) s r q v w less }
+
 open Lean Elab Tactic Meta in
 /-- Gives a name to the value that the last instruction wrote, unless it is
 a constant or has a name already. The state then stays a list of names,
@@ -269,31 +339,19 @@ macro "loaded" : tactic =>
       | (with_reducible refine Loaded.store ?_ ?_; rotate_left;
          focus (intro i hi; have := Clear.out ‹Clear _ _ _› i hi; bv_omega))))
 
-/-- One instruction: the step lemma `h` of the image, then what the
-instruction does, with the state brought into order.
+/-- A state brought into order, and what is read from it looked up.
 
-Two things keep Lean's kernel from computing where it should only compare.
-The step is taken by rewriting with `run_step`: left to hold by definition,
-it made the kernel unfold `run` at the count of steps that remain, and the
-time doubled with every instruction. And the lemmas about states, which
-hold by definition, are applied in a pass of their own, apart from the
-arithmetic on constants.
-
-The constants are computed with a fixed set of rules, so that the value an
-instruction writes stays the expression that the code computes, and that
-value gets a name.
+The lemmas about states, which hold by definition, are applied in a pass
+of their own, apart from the arithmetic on constants, and the constants
+are computed with a fixed set of rules: so the value an instruction writes
+stays the expression that the code computes.
 
 Stores go below the registers. A load is looked up in the stores before
 it, where the two places are at constant distances from one address or
 the context says that the place read is clear of the frame. A branch that
 the context decides is decided. -/
-macro "minstr " h:ident : tactic =>
-  `(tactic| (rw [run_step ($h:ident _
-               (by first | with_reducible exact ‹Loaded _ _ _›
-                         | (simp only [State.set_mem, State.jump_mem]; loaded))
-               (by simp only [State.set_pc, State.jump_pc, *]))];
-             simp only [exec];
-             (try (simp only [State.set_get, State.jump_get, State.get_zero, State.set_pc,
+macro "tidy" : tactic =>
+  `(tactic| ((try (simp only [State.set_get, State.jump_get, State.get_zero, State.set_pc,
                State.jump_pc, State.set_mem, State.jump_mem, State.set_word, State.jump_word,
                State.store_get, State.put_get, State.store_pc, State.put_pc]));
              (try (simp only [*, reduceIte, BitVec.ofNat_eq_ofNat, BitVec.reduceEq,
@@ -301,48 +359,100 @@ macro "minstr " h:ident : tactic =>
                BitVec.reduceShiftLeft, BitVec.reduceUShiftRight, BitVec.reduceSShiftRight,
                BitVec.reduceAnd, BitVec.reduceOr, BitVec.reduceXOr, BitVec.reduceNot, BitVec.zero_add,
                BitVec.add_zero, BitVec.add_assoc, BitVec.reduceSetWidth]));
-             (try (simp (disch := first | decide_closed | assumption | bv_omega) only [State.put_word_same,
-               State.store_mem_same, State.put_word_off, State.store_word_off, State.store_mem_off,
+             (try (simp (disch := first | decide_closed | assumption | bv_omega | fail) only [State.put_word_same,
+               State.stores_word, State.store_mem_same, State.put_word_off, State.store_word_off, State.store_mem_off,
                State.put_mem_off, State.store_mem_clear, State.put_mem_clear]));
              (try (simp only [*, reduceIte, BitVec.ofNat_eq_ofNat, BitVec.reduceEq, BitVec.reduceAdd,
                BitVec.zero_add, BitVec.add_zero, BitVec.add_assoc, BitVec.add_right_inj, ne_eq,
                not_false_eq_true, not_true_eq_false, BitVec.reduceLT]));
              (try (simp (disch := first | bv_omega | fail) only [taken, passed]));
-             (try (simp (disch := decide) only [State.jump_jump, State.set_jump, State.set_set,
-               State.set_swap, State.store_jump, State.store_set, State.put_jump, State.put_set]));
-             name_computed))
+             (try (simp only [State.jump_jump, State.set_jump, State.set_set, State.set_zero, orderSets,
+               State.store_jump, State.store_set, State.put_jump, State.put_set]))))
+
+/-- That the code is loaded in the state that runs, and where that state is. -/
+macro "is_loaded" : tactic =>
+  `(tactic| first | with_reducible exact ‹Loaded _ _ _›
+                  | (simp only [State.set_mem, State.jump_mem]; loaded))
+macro "is_at" : tactic => `(tactic| simp only [State.set_pc, State.jump_pc, *])
+
+/-- One instruction: the step lemma `h` of the image, then what the
+instruction does, with the state brought into order and the value that
+was written named.
+
+The step is taken by rewriting with `run_step`, or with `Leads.step`: left
+to hold by definition, it made Lean's kernel unfold `run` at the count of
+steps that remain, and the time doubled with every instruction. -/
+macro "minstr " h:ident : tactic =>
+  `(tactic| ((first | rw [run_step ($h:ident _ (by is_loaded) (by is_at))]
+                    | refine Leads.step ($h:ident _ (by is_loaded) (by is_at)) ?_);
+             simp only [exec]; tidy; name_computed))
 
 open Lean Elab Tactic Meta in
-/-- One instruction, found by where the machine is: the program counter of
-the state that runs is a constant, in the state itself or by a hypothesis,
-and the lemma for the instruction at `entry + k` is `step_k`, of the image
-that the proof has opened. -/
-elab "mstep" : tactic => withMainContext do
-  let type ← instantiateMVars (← (← getMainGoal).getType)
-  let some running := type.find? (·.isAppOfArity ``run 2) | throwError "nothing runs"
-  let state := running.appArg!
+/-- The state that runs in the goal, whether the goal is a `Leads`, and
+where the program counter is, if that is a constant: in the state itself
+or by a hypothesis. -/
+def running : TacticM (Expr × Bool × Option (BitVec 32)) := withMainContext do
+  let type := (← instantiateMVars (← (← getMainGoal).getType)).cleanupAnnotations
+  let leads := type.isAppOfArity ``Leads 2
+  let some state := if leads then some type.appFn!.appArg! else
+      (type.find? (·.isAppOfArity ``run 2)).map (·.appArg!)
+    | throwError "nothing runs"
   let known ← (← getLCtx).findDeclM? fun hyp => do
     match (← instantiateMVars hyp.type).eq? with
     | some (_, .app (.const ``State.pc _) s, at_) => pure (if s == state then some at_ else none)
     | _ => pure none
   let some pc := if state.isAppOfArity ``State.jump 2 then some state.appArg! else known
-    | throwError "the program counter is not known"
+    | return (state, leads, none)
+  match ← getBitVecValue? pc with
+  | some ⟨32, pc⟩ => return (state, leads, some pc)
+  | _ => return (state, leads, none)
+
+open Lean Elab Tactic Meta in
+/-- One instruction, found by where the machine is: the lemma for the
+instruction at `entry + k` is `step_k`, of the image that the proof has
+opened. What a `Leads` says of the state that is reached gets a name
+first, so that no rule rewrites it on the way. -/
+elab "mstep" : tactic => do
+  let (_, leads, some pc) ← running | throwError "the program counter is not a constant"
   let entry ← realizeGlobalConstNoOverloadWithInfo (mkIdent `entry)
-  let (some ⟨32, pc⟩, some ⟨32, entry⟩) ←
-      pure (← getBitVecValue? pc, ← getBitVecValue? (← getConstInfo entry).value!)
-    | throwError "the program counter is not a constant"
+  let some ⟨32, entry⟩ ← getBitVecValue? (← getConstInfo entry).value!
+    | throwError "the entry is not a constant"
+  if leads then withMainContext do
+    let goal ← getMainGoal
+    let post := (← instantiateMVars (← goal.getType)).cleanupAnnotations.appArg!
+    unless post.isFVar do
+      let (_, goal) ← goal.generalize
+        #[{ expr := post, xName? := ← mkFreshUserName `post, hName? := ← mkFreshUserName `hpost }]
+      replaceMainGoal [goal]
   let step := mkIdent (Name.mkSimple s!"step_{(pc - entry).toNat}")
   evalTactic (← `(tactic| minstr $step:ident))
 
+open Lean Elab Tactic Meta in
+/-- Steps until the machine is at `stop`, the program counter is no
+constant (a branch that the facts at hand do not decide, a return), or
+the run has ended. -/
+def walkTo (stop : Option (BitVec 32)) : TacticM Unit := do
+  repeat
+    let (_, _, pc) ← running
+    if pc.isSome && pc == stop then break
+    try evalTactic (← `(tactic| mstep)) catch _ => break
+
 /-- Every instruction up to the end of the run, or up to a branch that the
 facts at hand do not decide. -/
-macro "walk" : tactic => `(tactic| repeat mstep)
+elab "walk" : tactic => walkTo none
+
+open Lean Elab Tactic Meta in
+/-- As `walk`, but no further than the address `a`. -/
+elab "walk_to " a:term : tactic => do
+  let some ⟨32, stop⟩ ← getBitVecValue? (← Term.elabTerm a (some (mkConst ``Word)))
+    | throwError "the address is not a constant"
+  walkTo (some stop)
 
 /-- The end of a run: the state that was reached, and what the statement
 says of it, with its registers looked up. -/
 macro "arrive" : tactic =>
   `(tactic| (subst_vars;
-             refine ⟨_, run_zero _, ?_⟩;
+             first | refine ⟨_, run_zero _, ?_⟩ | refine Leads.here ?_;
              (try (simp only [State.set_get, State.jump_get, State.get_zero, State.set_pc,
                State.jump_pc, State.set_mem, State.jump_mem, State.store_get, State.put_get,
                State.set_word, State.jump_word]));

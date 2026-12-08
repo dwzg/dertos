@@ -8,9 +8,15 @@ holds an intact image (ADR 0022), as the compiler left it in the kernel of
 the system `check` for RISC-V: 93 instructions, with `checksum::with` of
 the proven core inlined. The theorem is `images_intact`, at the end.
 
-In order: what the code computes; the blocks of the code, 19 without a
-loop inside and the loops over bits and bytes by induction; what is
-carried from block to block; one region; all regions; the function.
+In order: what the code computes; the loops over the bits of a byte, the
+bytes of an image and the image, each by induction; what holds from one
+region to the next; the code for one region, as one walk through it; all
+regions; the function.
+
+Nothing is said about a stretch of code without a loop: `walk` runs it
+(`MC/Rv32.lean`). A loop is stated with the state that it leaves, written
+out, so that the walk goes on from there. What is written by hand is what
+holds each time round a loop, and the statement at the end.
 -/
 
 open MC MC.Image.Kernel DeRTOS.Spec
@@ -51,432 +57,112 @@ theorem fold_inverted (bytes : List (BitVec 8)) (sum : Word) :
 def bytesAt (m : Word → BitVec 8) (a : Word) (n : Nat) : List (BitVec 8) :=
   (List.range n).map fun j => m (a + BitVec.ofNat 32 j)
 
-/-! ## The blocks of the code, each from a state `t` that is described by
-what the block needs -/
+/-! ## The loops over the bits and over the bytes -/
 
-/-- No regions: the answer is yes, and nothing else is touched. -/
-theorem no_regions (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004172#32)
-    (h11 : t.get 11#5 = 0#32) :
-    ∃ t', run 3 t = some t' ∧ t'.pc = t.get 1#5 &&& ~~~1#32 ∧ t'.get 10#5 = 1#32 ∧
-      (∀ q, q ≠ 10#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  walk
-  arrive
-  intro q h10
-  by_cases h0 : q = 0#5 <;> simp [*]
-
-/-- Some regions: a frame of 32 bytes, two registers saved in it, and the
-constants that the loops use. -/
-theorem enter (t : State) (hload : Loaded t.mem entry code)
-    (hcode : Clear (t.get 2#5 + 4294967264#32) entry code.size) (hpc : t.pc = 0x80004172#32)
-    (h11 : ¬t.get 11#5 = 0#32) :
-    ∃ t', run 15 t = some t' ∧ t'.pc = 0x8000419a#32 ∧
-      t'.get 2#5 = t.get 2#5 + 4294967264#32 ∧ t'.get 9#5 = t.get 2#5 + 4294967284#32 ∧
-      t'.get 6#5 = 2#32 ∧ t'.get 16#5 = 8#32 ∧ t'.get 17#5 = 1#32 ∧ t'.get 5#5 = 3#32 ∧
-      t'.get 15#5 = 2197175160#32 ∧
-      t'.get 7#5 = t.get 10#5 + (t.get 11#5 <<< 2 + t.get 11#5 <<< 4) ∧
-      t'.word (t.get 2#5 + 4294967292#32) = t.get 8#5 ∧
-      t'.word (t.get 2#5 + 4294967288#32) = t.get 9#5 ∧
-      (∀ q, q ≠ 2#5 → q ≠ 5#5 → q ≠ 6#5 → q ≠ 7#5 → q ≠ 9#5 → q ≠ 12#5 → q ≠ 13#5 → q ≠ 15#5 →
-        q ≠ 16#5 → q ≠ 17#5 → t'.get q = t.get q) ∧
-      ∀ x, 32 ≤ (x - (t.get 2#5 + 4294967264#32)).toNat → t'.mem x = t.mem x := by
-  walk
-  arrive
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · simp (disch := decide_closed) only [State.put_word_off, State.put_word_same]
-  · simp only [State.put_word_same]
-  · intro q h2 h5 h6 h7 h9 h12 h13 h15 h16 h17
-    simp [*]
-  · intro x hx
-    rw [State.put_mem_ne _ _ (by bv_omega), State.put_mem_ne _ _ (by bv_omega)]
-
-/-- A region that is not code. -/
-theorem skip (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x8000419a#32)
-    (h6 : t.get 6#5 = 2#32) (haccess : ¬BitVec.zeroExtend 32 (t.mem (t.get 10#5 + 17#32)) = 2#32) :
-    ∃ t', run 2 t = some t' ∧ t'.pc = 0x80004252#32 ∧
-      (∀ q, q ≠ 12#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  walk
-  arrive
-  intro q h12
-  simp [*]
-
-/-- A region of code that has no room for a trailer. -/
-theorem small (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x8000419a#32)
-    (h6 : t.get 6#5 = 2#32) (h16 : t.get 16#5 = 8#32)
-    (haccess : BitVec.zeroExtend 32 (t.mem (t.get 10#5 + 17#32)) = 2#32)
-    (hsize : t.word (t.get 10#5 + 12#32) < 8#32) :
-    ∃ t', run 4 t = some t' ∧ t'.pc = 0x80004260#32 ∧
-      (∀ q, q ≠ 12#5 → q ≠ 28#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  walk
-  arrive
-  intro q h12 h28
-  simp [*]
-
-/-- A region of code with room for a trailer: its size. -/
-theorem sized (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x8000419a#32)
-    (h6 : t.get 6#5 = 2#32) (h16 : t.get 16#5 = 8#32)
-    (haccess : BitVec.zeroExtend 32 (t.mem (t.get 10#5 + 17#32)) = 2#32)
-    (hsize : ¬t.word (t.get 10#5 + 12#32) < 8#32) :
-    ∃ t', run 4 t = some t' ∧ t'.pc = 0x800041aa#32 ∧
-      t'.get 28#5 = t.word (t.get 10#5 + 12#32) ∧
-      (∀ q, q ≠ 12#5 → q ≠ 28#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  walk
-  arrive
-  intro q h12 h28
-  simp [*]
-
-set_option maxHeartbeats 4000000 in
-/-- The first word of the trailer, the length of the image, read a byte at
-a time into the stack. -/
-theorem word1 (t : State) (base size : Word) (hload : Loaded t.mem entry code)
-    (hcode : Clear (t.get 2#5) entry code.size) (hpc : t.pc = 0x800041aa#32)
-    (h6 : t.get 6#5 = 2#32) (h17 : t.get 17#5 = 1#32) (h5 : t.get 5#5 = 3#32)
-    (h9 : t.get 9#5 = t.get 2#5 + 20#32)
-    (hbase : t.word (t.get 10#5 + 8#32) = base) (hsize : t.get 28#5 = size)
-    (hclear : Clear (t.get 2#5) (base + (size + 4294967288#32)) 4) :
-    ∃ t', run 41 t = some t' ∧ t'.pc = 0x800041da#32 ∧
-      t'.get 31#5 = base ∧ t'.get 29#5 = size + 4294967288#32 ∧
-      t'.word (t.get 2#5 + 20#32) = t.word (base + (size + 4294967288#32)) ∧
-      (∀ q, q ≠ 8#5 → q ≠ 11#5 → q ≠ 12#5 → q ≠ 13#5 → q ≠ 14#5 → q ≠ 29#5 → q ≠ 31#5 →
-        t'.get q = t.get q) ∧
-      ∀ x, 20 ≤ (x - (t.get 2#5 + 4#32)).toNat → t'.mem x = t.mem x := by
-  have c0 := hclear.out 0 (by decide)
-  have c1 := hclear.out 1 (by decide)
-  have c2 := hclear.out 2 (by decide)
-  have c3 := hclear.out 3 (by decide)
-  walk
-  arrive
-  refine ⟨?_, ?_, ?_⟩
-  · rw [State.word]
-    simp only [BitVec.add_assoc, BitVec.reduceAdd]
-    simp (disch := decide_closed) only [State.store_mem_same, State.store_mem_off, State.low_byte]
-    exact State.word_eq t _ (by bv_omega) (by bv_omega) (by bv_omega) (by bv_omega)
-  · intro q h8 h11 h12 h13 h14 h29 h31
-    simp [*]
-  · intro x hx
-    rw [State.store_mem_ne _ _ (by bv_omega), State.store_mem_ne _ _ (by bv_omega),
-      State.store_mem_ne _ _ (by bv_omega), State.store_mem_ne _ _ (by bv_omega),
-      State.put_mem_ne _ _ (by bv_omega), State.put_mem_ne _ _ (by bv_omega),
-      State.put_mem_ne _ _ (by bv_omega), State.put_mem_ne _ _ (by bv_omega)]
-
-set_option maxHeartbeats 4000000 in
-/-- The second word of the trailer, the checksum, the same way. The first
-is taken from the stack before. -/
-theorem word2 (t : State) (base size : Word) (hload : Loaded t.mem entry code)
-    (hcode : Clear (t.get 2#5) entry code.size) (hpc : t.pc = 0x800041da#32)
-    (h6 : t.get 6#5 = 2#32) (h17 : t.get 17#5 = 1#32) (h5 : t.get 5#5 = 3#32)
-    (h9 : t.get 9#5 = t.get 2#5 + 20#32)
-    (hbase : t.get 31#5 = base) (hsize : t.get 28#5 = size)
-    (hclear : Clear (t.get 2#5) (base + (size + 4294967292#32)) 4) :
-    ∃ t', run 41 t = some t' ∧ t'.pc = 0x80004206#32 ∧
-      t'.get 30#5 = t.word (t.get 2#5 + 20#32) ∧
-      t'.word (t.get 2#5 + 20#32) = t.word (base + (size + 4294967292#32)) ∧
-      (∀ q, q ≠ 8#5 → q ≠ 11#5 → q ≠ 12#5 → q ≠ 13#5 → q ≠ 14#5 → q ≠ 30#5 → t'.get q = t.get q) ∧
-      ∀ x, 20 ≤ (x - (t.get 2#5 + 4#32)).toNat → t'.mem x = t.mem x := by
-  have c0 := hclear.out 0 (by decide)
-  have c1 := hclear.out 1 (by decide)
-  have c2 := hclear.out 2 (by decide)
-  have c3 := hclear.out 3 (by decide)
-  walk
-  arrive
-  refine ⟨?_, ?_, ?_⟩
-  · rw [State.word]
-    simp only [BitVec.add_assoc, BitVec.reduceAdd]
-    simp (disch := decide_closed) only [State.store_mem_same, State.store_mem_off, State.low_byte]
-    exact State.word_eq t _ (by bv_omega) (by bv_omega) (by bv_omega) (by bv_omega)
-  · intro q h8 h11 h12 h13 h14 h30
-    simp [*]
-  · intro x hx
-    rw [State.store_mem_ne _ _ (by bv_omega), State.store_mem_ne _ _ (by bv_omega),
-      State.store_mem_ne _ _ (by bv_omega), State.store_mem_ne _ _ (by bv_omega),
-      State.put_mem_ne _ _ (by bv_omega), State.put_mem_ne _ _ (by bv_omega),
-      State.put_mem_ne _ _ (by bv_omega), State.put_mem_ne _ _ (by bv_omega)]
-
-/-- How many bytes are summed: the length, but no more than the room. The
-checksum that the trailer names is taken from the stack. -/
-theorem least (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004206#32) :
-    ∃ n t', run n t = some t' ∧ t'.pc = 0x80004210#32 ∧
-      t'.get 13#5 = (if t.get 30#5 < t.get 29#5 then t.get 30#5 else t.get 29#5) ∧
-      t'.get 28#5 = t.word (t.get 2#5 + 20#32) ∧
-      (∀ q, q ≠ 13#5 → q ≠ 28#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  by_cases hlt : t.get 30#5 < t.get 29#5
-  · refine ⟨3, ?_⟩
-    walk
-    arrive
-    intro q h13 h28
-    simp [*]
-  · refine ⟨4, ?_⟩
-    walk
-    arrive
-    intro q h13 h28
-    simp [*]
-
-/-- No byte to sum. -/
-theorem empty (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004210#32)
-    (h13 : t.get 13#5 = 0#32) :
-    ∃ t', run 2 t = some t' ∧ t'.pc = 0x80004240#32 ∧ t'.get 12#5 = 0#32 ∧
-      (∀ q, q ≠ 12#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  walk
-  arrive
-  intro q h12
-  simp [*]
-
-/-- Some bytes to sum: the first is at offset zero, and the division starts
-from all ones. -/
-theorem start (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004210#32)
-    (h13 : ¬t.get 13#5 = 0#32) :
-    ∃ t', run 3 t = some t' ∧ t'.pc = 0x80004216#32 ∧ t'.get 14#5 = 0#32 ∧
-      t'.get 12#5 = 4294967295#32 ∧
-      (∀ q, q ≠ 12#5 → q ≠ 14#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  walk
-  arrive
-  intro q h12 h14
-  simp [*]
-
-/-- A byte of the image is taken into the division. -/
-theorem taken_in (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004216#32) :
-    ∃ t', run 4 t = some t' ∧ t'.pc = 0x80004222#32 ∧
-      t'.get 12#5 = t.get 12#5 ^^^ BitVec.zeroExtend 32 (t.mem (t.get 14#5 + t.get 31#5)) ∧
-      t'.get 8#5 = 8#32 ∧
-      (∀ q, q ≠ 8#5 → q ≠ 11#5 → q ≠ 12#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  walk
-  arrive
-  intro q h8 h11 h12
-  simp [*]
-
-/-- The seven instructions of the innermost loop: one division step, and
-the count one lower. -/
-theorem bit (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004222#32)
-    (h15 : t.get 15#5 = 2197175160#32) :
-    ∃ t', run 7 t = some t' ∧
-      t'.pc = (if t.get 8#5 + 4294967295#32 = 0#32 then 0x80004232#32 else 0x80004222#32) ∧
-      t'.get 12#5 = shift (t.get 12#5) ∧ t'.get 8#5 = t.get 8#5 + 4294967295#32 ∧
-      (∀ q, q ≠ 8#5 → q ≠ 11#5 → q ≠ 12#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  walk
-  arrive
-  by_cases h : t.get 8#5 + 4294967295#32 = 0#32 <;> simp [h, shift_branchless] <;>
-    (intro q h8 h11 h12; simp [*])
-
-/-- The next byte, or none. -/
-theorem next_byte (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004232#32) :
-    ∃ t', run 2 t = some t' ∧
-      t'.pc = (if t.get 14#5 + 1#32 = t.get 13#5 then 0x80004238#32 else 0x80004216#32) ∧
-      t'.get 14#5 = t.get 14#5 + 1#32 ∧
-      (∀ q, q ≠ 14#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  walk
-  arrive
-  by_cases h : t.get 14#5 + 1#32 = t.get 13#5 <;> simp [h] <;> (intro q h14; simp [*])
-
-/-- After the last byte the rest of the division is inverted. -/
-theorem inverted (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004238#32) :
-    ∃ t', run 2 t = some t' ∧ t'.pc = 0x80004240#32 ∧
-      t'.get 12#5 = t.get 12#5 ^^^ 4294967295#32 ∧
-      (∀ q, q ≠ 12#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  walk
-  arrive
-  intro q h12
-  by_cases h0 : q = 0#5 <;> simp [*]
-
-/-- The innermost loop: as many division steps as the count in `s0` says. -/
-theorem bits (n : Nat) (hn : n < 8) (t : State) (hload : Loaded t.mem entry code)
-    (hpc : t.pc = 0x80004222#32) (h15 : t.get 15#5 = 2197175160#32)
-    (h8 : t.get 8#5 = BitVec.ofNat 32 (n + 1)) :
-    ∃ t', run (7 * (n + 1)) t = some t' ∧ t'.pc = 0x80004232#32 ∧
-      t'.get 12#5 = shift^[n + 1] (t.get 12#5) ∧
-      (∀ q, q ≠ 8#5 → q ≠ 11#5 → q ≠ 12#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  induction n generalizing t with
+/-- The innermost loop: `n + 1` division steps are left. -/
+theorem bits (n : Nat) : ∀ t : State, Loaded t.mem entry code → t.pc = 0x80004222#32 →
+    t.get 15#5 = 2197175160#32 → t.get 8#5 = BitVec.ofNat 32 (n + 1) → n < 8 →
+    Leads t fun u => ∃ j, u =
+      (((t.set 8#5 0#32).set 11#5 j).set 12#5 (shift^[n + 1] (t.get 12#5))).jump 0x80004232#32 := by
+  induction n with
   | zero =>
-    obtain ⟨t', hrun, hpc', h12, -, hrest, hmem⟩ := bit t hload hpc h15
-    refine ⟨t', hrun, ?_, ?_, hrest, hmem⟩
-    · simpa [h8] using hpc'
-    · simpa using h12
+    intro t hload hpc h15 h8 _
+    simp only [Nat.zero_add] at h8
+    walk_to 0x80004232#32
+    arrive
+    exact ⟨_, by rw [shift_branchless]; rfl⟩
   | succ n ih =>
-    obtain ⟨t1, hrun, hpc1, h12, h8', hrest, hmem⟩ := bit t hload hpc h15
-    have hcount : t.get 8#5 + 4294967295#32 = BitVec.ofNat 32 (n + 1) := by
-      rw [h8]; bv_omega
-    have hmore : BitVec.ofNat 32 (n + 1) ≠ 0#32 := by bv_omega
-    rw [hcount] at hpc1 h8'
-    simp only [hmore, ite_false] at hpc1
-    obtain ⟨t', hrun', hpc', h12', hrest', hmem'⟩ :=
-      ih (by omega) t1 (hmem ▸ hload) hpc1
-        (by rw [hrest _ (by decide) (by decide) (by decide), h15]) h8'
-    refine ⟨t', ?_, hpc', ?_, ?_, hmem'.trans hmem⟩
-    · rw [show 7 * (n + 1 + 1) = 7 + 7 * (n + 1) by omega, run_add, hrun, Option.bind_some]
-      exact hrun'
-    · rw [h12', h12, ← Function.iterate_succ_apply]
-    · intro q h8 h11 h12
-      rw [hrest' q h8 h11 h12, hrest q h8 h11 h12]
+    intro t hload hpc h15 h8 hn
+    mstep
+    walk_to 0x80004222#32
+    refine Leads.then (ih _ (by is_loaded) (by tidy) (by tidy) (by tidy; bv_omega) (by omega)) ?_
+    rintro u ⟨j, rfl⟩
+    arrive
+    tidy
+    exact ⟨_, by rw [shift_branchless, ← Function.iterate_succ_apply]⟩
 
 /-- One byte of the image: taken in, divided eight times, and on to the
-next. -/
+next, or out of the loop after the last. -/
 theorem byte (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004216#32)
     (h15 : t.get 15#5 = 2197175160#32) :
-    ∃ t', run 62 t = some t' ∧
-      t'.pc = (if t.get 14#5 + 1#32 = t.get 13#5 then 0x80004238#32 else 0x80004216#32) ∧
-      t'.get 12#5 = feed (t.get 12#5) (t.mem (t.get 14#5 + t.get 31#5)) ∧
-      t'.get 14#5 = t.get 14#5 + 1#32 ∧
-      (∀ q, q ≠ 8#5 → q ≠ 11#5 → q ≠ 12#5 → q ≠ 14#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  obtain ⟨t1, hrun1, hpc1, h12, h8, hrest1, hmem1⟩ := taken_in t hload hpc
-  obtain ⟨t2, hrun2, hpc2, h12', hrest2, hmem2⟩ :=
-    bits 7 (by omega) t1 (hmem1 ▸ hload) hpc1
-      (by rw [hrest1 _ (by decide) (by decide) (by decide), h15]) h8
-  obtain ⟨t3, hrun3, hpc3, h14, hrest3, hmem3⟩ := next_byte t2 (hmem2 ▸ hmem1 ▸ hload) hpc2
-  have e14 : t2.get 14#5 = t.get 14#5 := by
-    rw [hrest2 _ (by decide) (by decide) (by decide), hrest1 _ (by decide) (by decide) (by decide)]
-  have e13 : t2.get 13#5 = t.get 13#5 := by
-    rw [hrest2 _ (by decide) (by decide) (by decide), hrest1 _ (by decide) (by decide) (by decide)]
-  refine ⟨t3, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [show 62 = 4 + (7 * (7 + 1) + 2) by rfl, run_add, hrun1, Option.bind_some, run_add, hrun2,
-      Option.bind_some]
-    exact hrun3
-  · rw [hpc3, e14, e13]
-  · rw [hrest3 _ (by decide), h12', h12]
-    rfl
-  · rw [h14, e14]
-  · intro q h8 h11 h12 h14
-    rw [hrest3 q h14, hrest2 q h8 h11 h12, hrest1 q h8 h11 h12]
-  · rw [hmem3, hmem2, hmem1]
+    Leads t fun u => ∃ j, u = ((((t.set 8#5 0#32).set 11#5 j).set 12#5
+        (feed (t.get 12#5) (t.mem (t.get 14#5 + t.get 31#5)))).set 14#5 (t.get 14#5 + 1#32)).jump
+      (if t.get 14#5 + 1#32 = t.get 13#5 then 0x80004238#32 else 0x80004216#32) := by
+  walk_to 0x80004222#32
+  refine Leads.then (bits 7 _ (by is_loaded) (by tidy) (by tidy) (by tidy) (by omega)) ?_
+  rintro u ⟨j, rfl⟩
+  tidy
+  walk
+  arrive
+  exact ⟨j, (apply_ite _ _ _ _).symm⟩
 
-/-- The loop over the bytes of the image. -/
+/-- The loop over the bytes of the image: byte `i` is next, and `k` more
+come after it. -/
 theorem bytes (k : Nat) : ∀ (t : State) (i : Nat), Loaded t.mem entry code →
     t.pc = 0x80004216#32 → t.get 15#5 = 2197175160#32 → t.get 14#5 = BitVec.ofNat 32 i →
     t.get 13#5 = BitVec.ofNat 32 (i + k + 1) → i + k + 1 < 2 ^ 32 →
-    ∃ t', run (62 * (k + 1)) t = some t' ∧ t'.pc = 0x80004238#32 ∧
-      t'.get 12#5 = ((List.range' i (k + 1)).map fun j =>
-        t.mem (BitVec.ofNat 32 j + t.get 31#5)).foldl feed (t.get 12#5) ∧
-      (∀ q, q ≠ 8#5 → q ≠ 11#5 → q ≠ 12#5 → q ≠ 14#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
+    Leads t fun u => ∃ j8 j11, u = ((((t.set 8#5 j8).set 11#5 j11).set 12#5
+        (((List.range' i (k + 1)).map fun j => t.mem (BitVec.ofNat 32 j + t.get 31#5)).foldl feed
+          (t.get 12#5))).set 14#5 (t.get 13#5)).jump 0x80004238#32 := by
   induction k with
   | zero =>
     intro t i hload hpc h15 h14 h13 hb
-    obtain ⟨t1, hrun, hpc1, h12, h14', hrest, hmem⟩ := byte t hload hpc h15
-    refine ⟨t1, hrun, ?_, ?_, hrest, hmem⟩
-    · have : BitVec.ofNat 32 i + 1#32 = BitVec.ofNat 32 (i + 0 + 1) := by bv_omega
-      rw [hpc1, h14, h13]
-      simp [this]
-    · rw [h12, h14]
-      simp only [Nat.zero_add, List.range'_one, List.map_cons, List.map_nil, List.foldl_cons,
-        List.foldl_nil]
+    have hlast : t.get 14#5 + 1#32 = t.get 13#5 := by rw [h14, h13]; bv_omega
+    refine Leads.then (byte t hload hpc h15) ?_
+    rintro u ⟨j, rfl⟩
+    refine Leads.here ⟨0#32, j, ?_⟩
+    rw [taken _ _ hlast, hlast, h14]
+    simp only [Nat.zero_add, List.range'_one, List.map_cons, List.map_nil, List.foldl_cons,
+      List.foldl_nil]
   | succ k ih =>
     intro t i hload hpc h15 h14 h13 hb
-    obtain ⟨t1, hrun, hpc1, h12, h14', hrest, hmem⟩ := byte t hload hpc h15
-    have hne : ¬BitVec.ofNat 32 i + 1#32 = BitVec.ofNat 32 (i + (k + 1) + 1) := by bv_omega
-    rw [h14, h13] at hpc1
-    simp only [hne, ite_false] at hpc1
-    obtain ⟨t2, hrun2, hpc2, h12', hrest2, hmem2⟩ :=
-      ih t1 (i + 1) (hmem ▸ hload) hpc1
-        (by rw [hrest _ (by decide) (by decide) (by decide) (by decide), h15])
-        (by rw [h14', h14]; bv_omega)
-        (by rw [hrest _ (by decide) (by decide) (by decide) (by decide), h13]; congr 1; omega)
-        (by omega)
-    refine ⟨t2, ?_, hpc2, ?_, ?_, ?_⟩
-    · rw [show 62 * (k + 1 + 1) = 62 + 62 * (k + 1) by omega, run_add, hrun, Option.bind_some]
-      exact hrun2
-    · rw [h12', h12, hmem, hrest _ (by decide) (by decide) (by decide) (by decide), h14,
-        (List.range'_succ : List.range' i (k + 1 + 1) = i :: List.range' (i + 1) (k + 1))]
-      simp only [List.map_cons, List.foldl_cons]
-    · intro q h8 h11 h12 h14
-      rw [hrest2 q h8 h11 h12 h14, hrest q h8 h11 h12 h14]
-    · rw [hmem2, hmem]
+    have hmore : ¬t.get 14#5 + 1#32 = t.get 13#5 := by rw [h14, h13]; bv_omega
+    refine Leads.then (byte t hload hpc h15) ?_
+    rintro u ⟨j, rfl⟩
+    rw [passed _ _ hmore]
+    refine Leads.then (ih _ (i + 1) (by is_loaded) (by tidy) (by tidy) (by tidy; bv_omega)
+      (by tidy; congr 1; omega) (by omega)) ?_
+    rintro u ⟨j8, j11, rfl⟩
+    refine Leads.here ⟨j8, j11, ?_⟩
+    tidy
+    rw [(List.range'_succ : List.range' i (k + 1 + 1) = i :: List.range' (i + 1) (k + 1))]
+    simp only [List.map_cons, List.foldl_cons]
 
-/-- From the count of bytes to the checksum of that many bytes of the
-image. -/
-theorem image (t : State) (count : Nat) (hload : Loaded t.mem entry code)
-    (hpc : t.pc = 0x80004210#32) (h15 : t.get 15#5 = 2197175160#32)
-    (h13 : t.get 13#5 = BitVec.ofNat 32 count) (hcount : count < 2 ^ 32) :
-    ∃ n t', run n t = some t' ∧ t'.pc = 0x80004240#32 ∧
-      t'.get 12#5 = checksum (bytesAt t.mem (t.get 31#5) count) ∧
-      (∀ q, q ≠ 8#5 → q ≠ 11#5 → q ≠ 12#5 → q ≠ 14#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  cases count with
-  | zero =>
-    obtain ⟨t1, hrun, hpc1, h12, hrest, hmem⟩ := empty t hload hpc h13
-    refine ⟨2, t1, hrun, hpc1, ?_, fun q _ _ h12 _ => hrest q h12, hmem⟩
-    rw [h12]
+/-- From the count of bytes in `a3` to the checksum of that many bytes of
+the image at `t6`. -/
+theorem image (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004210#32)
+    (h15 : t.get 15#5 = 2197175160#32) :
+    Leads t fun u => ∃ j8 j11 j14, u = ((((t.set 8#5 j8).set 11#5 j11).set 12#5
+        (checksum (bytesAt t.mem (t.get 31#5) (t.get 13#5).toNat))).set 14#5 j14).jump
+      0x80004240#32 := by
+  by_cases h13 : t.get 13#5 = 0#32
+  · walk_to 0x80004240#32
+    arrive
+    refine ⟨t.get 8#5, t.get 11#5, t.get 14#5, ?_⟩
+    rw [State.set_same t 8#5 _ rfl, State.set_same t 11#5 _ rfl, State.set_same _ 14#5 _ (by tidy),
+      h13]
     rfl
-  | succ k =>
-    have hsome : ¬t.get 13#5 = 0#32 := by rw [h13]; bv_omega
-    obtain ⟨t1, hrun1, hpc1, h14, h12, hrest1, hmem1⟩ := start t hload hpc hsome
-    obtain ⟨t2, hrun2, hpc2, h12', hrest2, hmem2⟩ :=
-      bytes k t1 0 (hmem1 ▸ hload) hpc1 (by rw [hrest1 _ (by decide) (by decide), h15]) h14
-        (by rw [hrest1 _ (by decide) (by decide), h13]; congr 1; omega) (by omega)
-    obtain ⟨t3, hrun3, hpc3, h12'', hrest3, hmem3⟩ :=
-      inverted t2 (hmem2 ▸ hmem1 ▸ hload) hpc2
-    refine ⟨3 + (62 * (k + 1) + 2), t3, ?_, hpc3, ?_, ?_, ?_⟩
-    · rw [run_add, hrun1, Option.bind_some, run_add, hrun2, Option.bind_some]
-      exact hrun3
-    · rw [h12'', h12', h12, hmem1, hrest1 _ (by decide) (by decide)]
-      have h := fold_inverted (bytesAt t.mem (t.get 31#5) (k + 1)) 0#32
-      rw [BitVec.zero_xor] at h
-      rw [checksum, ← h, bytesAt, List.range_eq_range']
-      simp only [BitVec.add_comm]
-    · intro q h8 h11 h12 h14
-      rw [hrest3 q h12, hrest2 q h8 h11 h12 h14, hrest1 q h12 h14]
-    · rw [hmem3, hmem2, hmem1]
+  · have hk : (t.get 13#5).toNat - 1 + 1 = (t.get 13#5).toNat := by bv_omega
+    walk_to 0x80004216#32
+    refine Leads.then (bytes ((t.get 13#5).toNat - 1) _ 0 (by is_loaded) (by tidy) (by tidy)
+      (by tidy) (by tidy; bv_omega) (by omega)) ?_
+    rintro u ⟨j8, j11, rfl⟩
+    tidy
+    walk_to 0x80004240#32
+    arrive
+    refine ⟨j8, j11, t.get 13#5, ?_⟩
+    have h := fold_inverted (bytesAt t.mem (t.get 31#5) (t.get 13#5).toNat) 0#32
+    rw [BitVec.zero_xor] at h
+    rw [checksum, ← h, bytesAt, List.range_eq_range']
+    simp only [BitVec.add_comm]
 
-/-- The image is intact if its checksum is the one that the trailer names
-and its length is at least one and at most the room. -/
-theorem verdict (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004240#32) :
-    ∃ t', run 6 t = some t' ∧
-      t'.pc = (if t.get 12#5 = t.get 28#5 ∧ t.get 30#5 + 4294967295#32 < t.get 29#5
-        then 0x80004252#32 else 0x80004260#32) ∧
-      (∀ q, q ≠ 11#5 → q ≠ 12#5 → q ≠ 30#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  walk
-  arrive
-  by_cases h1 : t.get 12#5 = t.get 28#5 <;>
-    by_cases h2 : t.get 30#5 + 4294967295#32 < t.get 29#5 <;>
-    simp [h1, h2] <;> (intro q h11 h12 h30; simp [*])
-
-/-- On to the next region, if there is one. -/
-theorem advance (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004252#32) :
-    ∃ t', run 2 t = some t' ∧
-      t'.pc = (if t.get 10#5 + 20#32 = t.get 7#5 then 0x80004258#32 else 0x8000419a#32) ∧
-      t'.get 10#5 = t.get 10#5 + 20#32 ∧
-      (∀ q, q ≠ 10#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  walk
-  arrive
-  by_cases h : t.get 10#5 + 20#32 = t.get 7#5 <;> simp [h] <;> (intro q h10; simp [*])
-
-/-- Every region was intact. -/
-theorem yes (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004258#32) :
-    ∃ t', run 2 t = some t' ∧ t'.pc = 0x80004262#32 ∧ t'.get 10#5 = 1#32 ∧
-      (∀ q, q ≠ 10#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  walk
-  arrive
-  intro q h10
-  by_cases h0 : q = 0#5 <;> simp [*]
-
-/-- A region was not. -/
-theorem no (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004260#32) :
-    ∃ t', run 1 t = some t' ∧ t'.pc = 0x80004262#32 ∧ t'.get 10#5 = 0#32 ∧
-      (∀ q, q ≠ 10#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  walk
-  arrive
-  intro q h10
-  simp [*]
-
-/-- The two saved registers and the stack pointer are as before, and the
-caller goes on. -/
-theorem leave (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004262#32) :
-    ∃ t', run 4 t = some t' ∧ t'.pc = t.get 1#5 &&& ~~~1#32 ∧
-      t'.get 8#5 = t.word (t.get 2#5 + 28#32) ∧ t'.get 9#5 = t.word (t.get 2#5 + 24#32) ∧
-      t'.get 2#5 = t.get 2#5 + 32#32 ∧
-      (∀ q, q ≠ 2#5 → q ≠ 8#5 → q ≠ 9#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  walk
-  arrive
-  intro q h2 h8 h9
-  by_cases h0 : q = 0#5 <;> simp [*]
-
-/-! ## What holds between the blocks -/
+/-! ## What holds from one region to the next -/
 
 /-- The registers that the code for one region uses for itself. -/
 abbrev scratch (q : Reg) : Prop :=
   q = 8#5 ∨ q = 11#5 ∨ q = 12#5 ∨ q = 13#5 ∨ q = 14#5 ∨ q = 28#5 ∨ q = 29#5 ∨ q = 30#5 ∨ q = 31#5
 
-/-- What a block says about the registers it leaves alone, for every
-register that is not scratch. -/
-macro "unscratched " h:ident : tactic =>
-  `(tactic| (intro q hq; simp only [scratch, not_or] at hq;
-             apply $h <;> simp only [ne_eq, hq, not_false_eq_true]))
-
-/-- What the loop over the regions relies on at every block: the code is
+/-- What the loop over the regions relies on at every region: the code is
 loaded and clear of the frame, and six registers hold what the entry put
 there. -/
 structure Ready (t : State) : Prop where
@@ -508,31 +194,6 @@ structure Kept (t u : State) : Prop where
   regs : ∀ q, ¬scratch q → u.get q = t.get q
   mem : ∀ x, 20 ≤ (x - (t.get 2#5 + 4#32)).toNat → u.mem x = t.mem x
 
-theorem Kept.then {t u v : State} (h : Kept t u) (hregs : ∀ q, ¬scratch q → v.get q = u.get q)
-    (hmem : ∀ x, 20 ≤ (x - (u.get 2#5 + 4#32)).toNat → v.mem x = u.mem x) : Kept t v :=
-  ⟨fun q hq => (hregs q hq).trans (h.regs q hq),
-   fun x hx => (hmem x (by rw [h.regs 2#5 (by decide)]; exact hx)).trans (h.mem x hx)⟩
-
-theorem Kept.ready {t u : State} (h : Kept t u) (r : Ready t) : Ready u :=
-  r.keep (fun q hq _ => h.regs q hq) h.mem
-
-theorem Kept.byte {t u : State} (h : Kept t u) {x : Word} (hx : 32 ≤ (x - t.get 2#5).toNat) :
-    u.mem x = t.mem x :=
-  h.mem x (by bv_omega)
-
-theorem Kept.word {t u : State} (h : Kept t u) {a : Word} (ha : Clear (t.get 2#5) a 4) :
-    u.word a = t.word a := by
-  have h0 := ha.out 0 (by decide)
-  have h1 := ha.out 1 (by decide)
-  have h2 := ha.out 2 (by decide)
-  have h3 := ha.out 3 (by decide)
-  simp only [State.word]
-  rw [h.mem (a + 3) (by bv_omega), h.mem (a + 2) (by bv_omega), h.mem (a + 1) (by bv_omega),
-    h.mem a (by bv_omega)]
-
-theorem word_of_mem {t u : State} (h : u.mem = t.mem) (a : Word) : u.word a = t.word a := by
-  simp only [State.word, h]
-
 theorem bytesAt_congr {m m' : Word → BitVec 8} {a : Word} {n : Nat}
     (h : ∀ j, j < n → m (a + BitVec.ofNat 32 j) = m' (a + BitVec.ofNat 32 j)) :
     bytesAt m a n = bytesAt m' a n :=
@@ -551,7 +212,68 @@ def Intact (s : State) (base size : Word) : Prop :=
     checksum (bytesAt s.mem base (s.word (base + (size - 8#32))).toNat) =
       s.word (base + (size - 4#32))
 
-set_option maxHeartbeats 1000000 in
+/-- A byte outside the 20 bytes of the frame from its fourth on is not one
+that the code stores to. -/
+theorem frame_store (s : State) (p d x : Word) (b : BitVec 8)
+    (hx : 20 ≤ (x - (p + 4#32)).toNat) (hd : (d - 4#32).toNat < 20) :
+    (s.store (p + d) b).mem x = s.mem x :=
+  State.store_mem_ne _ _ (by bv_omega)
+
+theorem frame_put (s : State) (p d x v : Word)
+    (hx : 20 ≤ (x - (p + 4#32)).toNat) (hd : (d - 4#32).toNat + 4 ≤ 20) :
+    (s.put (p + d) v).mem x = s.mem x :=
+  State.put_mem_ne _ _ (by bv_omega)
+
+/-- From `t` to a state that the code has reached, written out, only
+scratch registers and the 20 bytes of the frame have changed. -/
+macro "kept" : tactic =>
+  `(tactic| (refine ⟨fun q hq => ?_, fun x hx => ?_⟩
+             · simp only [scratch, not_or] at hq
+               simp only [State.set_get, State.jump_get, State.store_get, State.put_get, hq,
+                 ite_false]
+             · simp (disch := first | assumption | decide_closed | fail) only [State.set_mem,
+                 State.jump_mem, frame_store, frame_put]))
+
+/-- What the code compares at the end, and what an intact image is. `m` is
+the memory as the code has left it, and `count` the number of bytes of
+which it took the checksum: the length that the trailer names, or the room
+before the trailer if that is less. -/
+theorem compared (t : State) (m : Word → BitVec 8) (base size count : Word) (hsmall : ¬size < 8#32)
+    (hm : ∀ j, j < (size + 4294967288#32).toNat →
+      m (base + BitVec.ofNat 32 j) = t.mem (base + BitVec.ofNat 32 j))
+    (hcount : count = if t.word (base + (size + 4294967288#32)) < size + 4294967288#32
+      then t.word (base + (size + 4294967288#32)) else size + 4294967288#32) :
+    ((if checksum (bytesAt m base count.toNat) ^^^ t.word (size + base + 4294967292#32) < 1#32
+        then 1#32 else 0#32) &&&
+      (if t.word (base + (size + 4294967288#32)) + 4294967295#32 < size + 4294967288#32
+        then 1#32 else 0#32) = 0#32) ↔ ¬Intact t base size := by
+  have hbytes : bytesAt m base count.toNat = bytesAt t.mem base count.toNat := by
+    apply bytesAt_congr
+    intro j hj
+    apply hm
+    rw [hcount] at hj
+    split at hj <;> bv_omega
+  unfold Intact
+  rw [hbytes, show size - 8#32 = size + 4294967288#32 by bv_omega,
+    show base + (size - 4#32) = size + base + 4294967292#32 by bv_omega]
+  generalize t.word (base + (size + 4294967288#32)) = length at *
+  generalize t.word (size + base + 4294967292#32) = sum at *
+  generalize size + 4294967288#32 = room at *
+  subst hcount
+  by_cases hl : length + 4294967295#32 < room
+  · have hmin : (if length < room then length else room) = length := by split <;> bv_omega
+    have hpos : 0#32 < length := by bv_omega
+    have hle : length ≤ room := by bv_omega
+    rw [hmin]
+    by_cases hc : checksum (bytesAt t.mem base length.toNat) = sum
+    · simp [hl, hc, hsmall, hpos, hle]
+    · simp [hl, hc, hsmall]
+  · have : ¬(0#32 < length ∧ length ≤ room) := by bv_omega
+    simp only [hl, ite_false, BitVec.and_zero, true_iff]
+    exact fun h => this ⟨h.2.1, h.2.2.1⟩
+
+set_option maxRecDepth 4000 in
+set_option maxHeartbeats 8000000 in
 /-- The code for one region, from the state `t` at its first instruction to
 the place where the next region is taken or to the place where the answer
 becomes no. The region is described by 20 bytes at the address in `a0`:
@@ -560,124 +282,54 @@ if it holds code. -/
 theorem region (t : State) (r : Ready t) (hpc : t.pc = 0x8000419a#32)
     (hregion : t.mem (t.get 10#5 + 17#32) = 2#8 →
       Clear (t.get 2#5) (t.word (t.get 10#5 + 8#32)) (t.word (t.get 10#5 + 12#32)).toNat) :
-    ∃ n u, run n t = some u ∧ Kept t u ∧ u.get 10#5 = t.get 10#5 ∧
+    Leads t fun u => Kept t u ∧
       (u.pc = 0x80004252#32 ∧ (t.mem (t.get 10#5 + 17#32) = 2#8 →
           Intact t (t.word (t.get 10#5 + 8#32)) (t.word (t.get 10#5 + 12#32))) ∨
        u.pc = 0x80004260#32 ∧ t.mem (t.get 10#5 + 17#32) = 2#8 ∧
           ¬Intact t (t.word (t.get 10#5 + 8#32)) (t.word (t.get 10#5 + 12#32))) := by
+  obtain ⟨hload, hcode, h6, h16, h17, h5, h15, h9⟩ := r
   by_cases hacc : t.mem (t.get 10#5 + 17#32) = 2#8
   swap
-  · obtain ⟨u, hrun, hpcu, hrest, hmem⟩ :=
-      skip t r.loaded hpc r.t1 (by intro h; apply hacc; bv_omega)
-    exact ⟨2, u, hrun, ⟨by unscratched hrest, fun x _ => by rw [hmem]⟩, hrest _ (by decide),
-      Or.inl ⟨hpcu, fun h => absurd h hacc⟩⟩
+  · have hacc' : ¬BitVec.zeroExtend 32 (t.mem (t.get 10#5 + 17#32)) = 2#32 := by
+      intro h; apply hacc; bv_omega
+    walk_to 0x80004252#32
+    arrive
+    exact ⟨by kept, Or.inl fun h => absurd h hacc⟩
   have hacc' : BitVec.zeroExtend 32 (t.mem (t.get 10#5 + 17#32)) = 2#32 := by rw [hacc]; rfl
   by_cases hsmall : t.word (t.get 10#5 + 12#32) < 8#32
-  · obtain ⟨u, hrun, hpcu, hrest, hmem⟩ := small t r.loaded hpc r.t1 r.a6 hacc' hsmall
-    exact ⟨4, u, hrun, ⟨by unscratched hrest, fun x _ => by rw [hmem]⟩,
-      hrest _ (by decide) (by decide), Or.inr ⟨hpcu, hacc, fun h => h.1 hsmall⟩⟩
+  · walk_to 0x80004260#32
+    arrive
+    exact ⟨by kept, Or.inr ⟨hacc, fun h => h.1 hsmall⟩⟩
   have himage := hregion hacc
-  generalize hbase : t.word (t.get 10#5 + 8#32) = base at *
-  generalize hsize : t.word (t.get 10#5 + 12#32) = size at *
-  -- the size
-  obtain ⟨t1, hrun1, hpc1, h28, hrest1, hmem1⟩ := sized t r.loaded hpc r.t1 r.a6 hacc' (by rw [hsize]; exact hsmall)
-  rw [hsize] at h28
-  have K1 : Kept t t1 := ⟨by unscratched hrest1, fun x _ => by rw [hmem1]⟩
-  have r1 := K1.ready r
-  have sp1 : t1.get 2#5 = t.get 2#5 := K1.regs _ (by decide)
-  -- the length
-  have c8 : Clear (t.get 2#5) (base + (size + 4294967288#32)) 4 :=
-    himage.part _ 4 (by bv_omega)
-  obtain ⟨t2, hrun2, hpc2, h31, h29, hlength, hrest2, hmem2⟩ :=
-    word1 t1 base size r1.loaded r1.clear hpc1 r1.t1 r1.a7 r1.t0 r1.s1
-      (by rw [hrest1 _ (by decide) (by decide), word_of_mem hmem1]; exact hbase) h28
-      (by rw [sp1]; exact c8)
-  have K2 : Kept t t2 := K1.then (by unscratched hrest2) hmem2
-  have r2 := K2.ready r
-  have sp2 : t2.get 2#5 = t.get 2#5 := K2.regs _ (by decide)
-  rw [sp1, word_of_mem hmem1] at hlength
-  -- the checksum that the trailer names
-  have c4 : Clear (t.get 2#5) (base + (size + 4294967292#32)) 4 :=
-    himage.part _ 4 (by bv_omega)
-  obtain ⟨t3, hrun3, hpc3, h30, hsum, hrest3, hmem3⟩ :=
-    word2 t2 base size r2.loaded r2.clear hpc2 r2.t1 r2.a7 r2.t0 r2.s1 h31
-      (by rw [hrest2 _ (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-        (by decide), h28])
-      (by rw [sp2]; exact c4)
-  have K3 : Kept t t3 := K2.then (by unscratched hrest3) hmem3
-  have r3 := K3.ready r
-  have sp3 : t3.get 2#5 = t.get 2#5 := K3.regs _ (by decide)
-  rw [sp2, hlength] at h30
-  rw [sp2, K2.word c4] at hsum
-  -- how many bytes
-  obtain ⟨n4, t4, hrun4, hpc4, h13, h28', hrest4, hmem4⟩ := least t3 r3.loaded hpc3
-  have K4 : Kept t t4 := K3.then (by unscratched hrest4) (fun x _ => by rw [hmem4])
-  have r4 := K4.ready r
-  rw [sp3, hsum] at h28'
-  rw [h30, hrest3 29#5 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide),
-    h29] at h13
-  -- their checksum
-  obtain ⟨n5, t5, hrun5, hpc5, h12, hrest5, hmem5⟩ :=
-    image t4 (t4.get 13#5).toNat r4.loaded hpc4 r4.a5 (by simp) (t4.get 13#5).isLt
-  have K5 : Kept t t5 := K4.then (by unscratched hrest5) (fun x _ => by rw [hmem5])
-  have r5 := K5.ready r
-  -- the verdict
-  obtain ⟨t6, hrun6, hpc6, hrest6, hmem6⟩ := verdict t5 r5.loaded hpc5
-  have K6 : Kept t t6 := K5.then (by unscratched hrest6) (fun x _ => by rw [hmem6])
-  have e28 : t5.get 28#5 = t.word (base + (size + 4294967292#32)) := by
-    rw [hrest5 _ (by decide) (by decide) (by decide) (by decide), h28']
-  have e30 : t5.get 30#5 = t.word (base + (size + 4294967288#32)) := by
-    rw [hrest5 _ (by decide) (by decide) (by decide) (by decide), hrest4 _ (by decide) (by decide),
-      h30]
-  have e29 : t5.get 29#5 = size + 4294967288#32 := by
-    rw [hrest5 _ (by decide) (by decide) (by decide) (by decide), hrest4 _ (by decide) (by decide),
-      hrest3 _ (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), h29]
-  have e31 : t4.get 31#5 = base := by
-    rw [hrest4 _ (by decide) (by decide),
-      hrest3 _ (by decide) (by decide) (by decide) (by decide) (by decide) (by decide), h31]
-  generalize hlen : t.word (base + (size + 4294967288#32)) = length at *
-  generalize hsm : t.word (base + (size + 4294967292#32)) = sum at *
-  generalize hroom : size + 4294967288#32 = room at *
-  have e8 : size - 8#32 = room := by rw [← hroom]; bv_omega
-  have e4 : size - 4#32 = size + 4294967292#32 := by bv_omega
-  have hbytes : bytesAt t4.mem base (t4.get 13#5).toNat = bytesAt t.mem base (t4.get 13#5).toNat := by
-    apply bytesAt_congr
-    intro j hj
-    apply K4.byte
-    have hjr : j < room.toNat := by
-      rw [h13] at hj
-      split at hj <;> bv_omega
-    have := himage.out j (by bv_omega)
-    exact this
-  rw [e31, hbytes, h13] at h12
-  rw [h12, e28, e30, e29] at hpc6
-  have hgoal : (checksum (bytesAt t.mem base (if length < room then length else room).toNat) = sum ∧
-      length + 4294967295#32 < room) ↔ Intact t base size := by
-    unfold Intact
-    rw [e8, e4, hlen, hsm]
-    constructor
-    · rintro ⟨hc, hl⟩
-      have hle : length ≤ room := by bv_omega
-      have hmin : (if length < room then length else room) = length := by
-        split <;> bv_omega
-      rw [hmin] at hc
-      exact ⟨hsmall, by bv_omega, hle, hc⟩
-    · rintro ⟨_, hpos, hle, hc⟩
-      have hmin : (if length < room then length else room) = length := by
-        split <;> bv_omega
-      rw [hmin]
-      exact ⟨hc, by bv_omega⟩
-  refine ⟨4 + (41 + (41 + (n4 + (n5 + 6)))), t6, ?_, K6, ?_, ?_⟩
-  · rw [run_add, hrun1, Option.bind_some, run_add, hrun2, Option.bind_some, run_add, hrun3,
-      Option.bind_some, run_add, hrun4, Option.bind_some, run_add, hrun5, Option.bind_some]
-    exact hrun6
-  · exact K6.regs _ (by decide)
-  · by_cases hok : checksum (bytesAt t.mem base (if length < room then length else room).toNat) = sum ∧
-        length + 4294967295#32 < room
-    · rw [taken _ _ hok] at hpc6
-      exact Or.inl ⟨hpc6, fun _ => hgoal.mp hok⟩
-    · rw [passed _ _ hok] at hpc6
-      exact Or.inr ⟨hpc6, hacc, fun h => hok (hgoal.mpr h)⟩
+  have c8 := himage.part (t.word (t.get 10#5 + 12#32) + 4294967288#32) 4 (by bv_omega)
+  have c4 := himage.part (t.word (t.get 10#5 + 12#32) + 4294967292#32) 4 (by bv_omega)
+  have c80 := c8.out 0 (by decide)
+  have c81 := c8.out 1 (by decide)
+  have c82 := c8.out 2 (by decide)
+  have c83 := c8.out 3 (by decide)
+  have c40 := c4.out 0 (by decide)
+  have c41 := c4.out 1 (by decide)
+  have c42 := c4.out 2 (by decide)
+  have c43 := c4.out 3 (by decide)
+  walk_to 0x80004210#32
+  split <;> walk_to 0x80004210#32 <;>
+    refine Leads.then (image _ (by is_loaded) (by tidy) (by tidy)) ?_ <;>
+    rintro u ⟨j8, j11, j14, rfl⟩ <;> tidy <;> walk <;> split <;> arrive <;>
+    simp only [State.low_byte, State.word_at] at * <;>
+    generalize hbase : t.word (t.get 10#5 + 8#32) = base at * <;>
+    generalize hsize : t.word (t.get 10#5 + 12#32) = size at * <;>
+    rename_i hlt hv <;>
+    (first
+      | with_reducible refine ⟨?_, Or.inr ⟨hacc, (compared t _ base size _ hsmall ?_ ?_).mp hv⟩⟩
+      | with_reducible refine ⟨?_, Or.inl fun _ => Classical.not_not.mp fun h =>
+          absurd ((compared t _ base size _ hsmall ?_ ?_).mpr h) hv⟩)
+  iterate 4
+    · kept
+    · intro j hj
+      have := himage.out j (by bv_omega)
+      simp (disch := first | assumption | decide_closed | fail) only [State.store_mem_clear,
+        State.put_mem_clear]
+    · first | rw [taken _ _ hlt] | rw [passed _ _ hlt]
 
 /-! ## All regions -/
 
@@ -719,7 +371,6 @@ theorem frame_base (x : Word) : x - 32#32 = x + 4294967264#32 := by bv_omega
 theorem frame_top (x : Word) : x + 4294967264#32 + 32#32 = x := by bv_omega
 theorem frame_28 (x : Word) : x + 4294967264#32 + 28#32 = x + 4294967292#32 := by bv_omega
 theorem frame_24 (x : Word) : x + 4294967264#32 + 24#32 = x + 4294967288#32 := by bv_omega
-theorem frame_20 (x : Word) : x + 4294967284#32 = x + 4294967264#32 + 20#32 := by bv_omega
 
 theorem count_some (c : Nat) (h : 20 * (c + 1) < 2 ^ 32) : ¬BitVec.ofNat 32 (c + 1) = 0#32 := by
   bv_omega
@@ -761,7 +412,7 @@ theorem Framed.keep {s t u : State} (f : Framed s t)
     have hsp := f.sp
     rw [hmem x (by bv_omega), f.outside x hx]
 
-/-- A block that writes `a0` and nothing else. -/
+/-- A step that writes `a0` and nothing else. -/
 theorem Framed.answer {s t u : State} (f : Framed s t) (hrest : ∀ q, q ≠ 10#5 → u.get q = t.get q)
     (hmem : u.mem = t.mem) : Framed s u :=
   f.keep (fun q _ h10 => hrest q h10) (fun x _ => by rw [hmem])
@@ -816,7 +467,7 @@ theorem one (s t : State) (count i : Nat) (hbound : 20 * count < 2 ^ 32)
         (s.word (record (s.get 10#5) i + 12#32)).toNat)
     (f : Framed s t) (hpc : t.pc = 0x8000419a#32) (h10 : t.get 10#5 = record (s.get 10#5) i)
     (hi : i < count) :
-    ∃ n u, run n t = some u ∧ Framed s u ∧ u.get 10#5 = t.get 10#5 ∧
+    Leads t fun u => Framed s u ∧ u.get 10#5 = t.get 10#5 ∧
       (u.pc = 0x80004252#32 ∧ Good s (record (s.get 10#5) i) ∨
        u.pc = 0x80004260#32 ∧ ¬Good s (record (s.get 10#5) i)) := by
   have hrec : Clear (s.get 2#5 + 4294967264#32) (record (s.get 10#5) i) 20 :=
@@ -826,21 +477,17 @@ theorem one (s t : State) (count i : Nat) (hbound : 20 * count < 2 ^ 32)
   have eacc : t.mem (r + 17#32) = s.mem (r + 17#32) := f.outside _ (hrec.out 17 (by decide))
   have ebase : t.word (r + 8#32) = s.word (r + 8#32) := f.word (hrec.part 8#32 4 (by decide))
   have esize : t.word (r + 12#32) = s.word (r + 12#32) := f.word (hrec.part 12#32 4 (by decide))
-  obtain ⟨n, u, hrun, k, hu10, hcase⟩ :=
-    region t f.ready hpc (by
-      rw [h10, eacc, ebase, esize, f.sp]
-      exact himage)
+  refine Leads.then (region t f.ready hpc (by rw [h10, eacc, ebase, esize, f.sp]; exact himage)) ?_
+  rintro u ⟨k, hcase⟩
   rw [h10, eacc, ebase, esize] at hcase
-  refine ⟨n, u, hrun, f.keep (fun q hq _ => k.regs q hq) k.mem, hu10, ?_⟩
+  refine Leads.here ⟨f.keep (fun q hq _ => k.regs q hq) k.mem, k.regs 10#5 (by decide), ?_⟩
   rcases hcase with ⟨hpcu, hgood⟩ | ⟨hpcu, hcode, hbad⟩
   · exact Or.inl ⟨hpcu, fun hc => (Intact.outside f.outside (himage hc)).mp (hgood hc)⟩
   · exact Or.inr ⟨hpcu, fun g => hbad ((Intact.outside f.outside (himage hcode)).mpr (g hcode))⟩
 
-/-- The answer is no. -/
-theorem refused {s t : State} (f : Framed s t) (hpc : t.pc = 0x80004260#32) :
-    ∃ u, run 1 t = some u ∧ u.pc = 0x80004262#32 ∧ Framed s u ∧ u.get 10#5 = 0#32 := by
-  obtain ⟨u, hrun, hpcu, h10, hrest, hmem⟩ := no t f.ready.loaded hpc
-  exact ⟨u, hrun, hpcu, f.answer hrest hmem, h10⟩
+/-- A state that differs from a framed one in `a0` and in where it is. -/
+theorem Framed.at {s t : State} (f : Framed s t) (v p : Word) : Framed s ((t.set 10#5 v).jump p) :=
+  f.answer (fun q hq => by simp [State.set_get, hq]) rfl
 
 /-- The loop over the regions, from region `i` on, with `k` more after it. -/
 theorem regions (s : State) (count : Nat) (hbound : 20 * count < 2 ^ 32)
@@ -851,67 +498,65 @@ theorem regions (s : State) (count : Nat) (hbound : 20 * count < 2 ^ 32)
         (s.word (record (s.get 10#5) i + 12#32)).toNat)
     (k : Nat) : ∀ (t : State) (i : Nat), Framed s t → t.pc = 0x8000419a#32 →
       t.get 10#5 = record (s.get 10#5) i → i + k + 1 = count →
-      ∃ n u, run n t = some u ∧ u.pc = 0x80004262#32 ∧ Framed s u ∧
+      Leads t fun u => u.pc = 0x80004262#32 ∧ Framed s u ∧
         (u.get 10#5 = 1#32 ∧ (∀ j, i ≤ j → j < count → Good s (record (s.get 10#5) j)) ∨
          u.get 10#5 = 0#32 ∧ ¬∀ j, i ≤ j → j < count → Good s (record (s.get 10#5) j)) := by
   induction k with
   | zero =>
     intro t i f hpc h10 hi
-    obtain ⟨n1, t1, hrun1, f1, h10', hcase⟩ :=
-      one s t count i hbound htable himages f hpc h10 (by omega)
+    refine Leads.then (one s t count i hbound htable himages f hpc h10 (by omega)) ?_
+    rintro t1 ⟨f1, h10', hcase⟩
+    have hload := f1.ready.loaded
     rcases hcase with ⟨hpc1, hgood⟩ | ⟨hpc1, hbad⟩
-    · obtain ⟨t2, hrun2, hpc2, h10'', hrest2, hmem2⟩ := advance t1 f1.ready.loaded hpc1
-      have hlast : t1.get 10#5 + 20#32 = t1.get 7#5 := by
+    · have hlast : t1.get 10#5 + 20#32 = t1.get 7#5 := by
         rw [h10', h10, record_succ, f1.last, hcount, record_last]
         congr 1
-      rw [taken _ _ hlast] at hpc2
-      have f2 := f1.answer hrest2 hmem2
-      obtain ⟨t3, hrun3, hpc3, h1, hrest3, hmem3⟩ := yes t2 f2.ready.loaded hpc2
-      refine ⟨n1 + (2 + 2), t3, ?_, hpc3, f2.answer hrest3 hmem3, Or.inl ⟨h1, ?_⟩⟩
-      · rw [run_add, hrun1, Option.bind_some, run_add, hrun2, Option.bind_some]
-        exact hrun3
-      · intro j hij hj
+      walk_to 0x80004262#32
+      arrive
+      exact ⟨f1.at _ _, Or.inl fun j hij hj => by
         have : j = i := by omega
         rw [this]
-        exact hgood
-    · obtain ⟨t2, hrun2, hpc2, f2, h0⟩ := refused f1 hpc1
-      refine ⟨n1 + 1, t2, ?_, hpc2, f2, Or.inr ⟨h0, fun h => hbad (h i (Nat.le_refl i) (by omega))⟩⟩
-      rw [run_add, hrun1, Option.bind_some]
-      exact hrun2
+        exact hgood⟩
+    · walk_to 0x80004262#32
+      arrive
+      exact ⟨f1.at _ _, Or.inr fun h => hbad (h i (Nat.le_refl i) (by omega))⟩
   | succ k ih =>
     intro t i f hpc h10 hi
-    obtain ⟨n1, t1, hrun1, f1, h10', hcase⟩ :=
-      one s t count i hbound htable himages f hpc h10 (by omega)
+    refine Leads.then (one s t count i hbound htable himages f hpc h10 (by omega)) ?_
+    rintro t1 ⟨f1, h10', hcase⟩
+    have hload := f1.ready.loaded
     rcases hcase with ⟨hpc1, hgood⟩ | ⟨hpc1, hbad⟩
-    · obtain ⟨t2, hrun2, hpc2, h10'', hrest2, hmem2⟩ := advance t1 f1.ready.loaded hpc1
-      have hnext : t1.get 10#5 + 20#32 = record (s.get 10#5) (i + 1) := by
+    · have hnext : t1.get 10#5 + 20#32 = record (s.get 10#5) (i + 1) := by
         rw [h10', h10, record_succ]
       have hmore : ¬t1.get 10#5 + 20#32 = t1.get 7#5 := by
         rw [hnext, f1.last, hcount, record_last]
         exact record_ne _ (by omega) hbound
-      rw [passed _ _ hmore] at hpc2
-      have f2 := f1.answer hrest2 hmem2
-      obtain ⟨n3, t3, hrun3, hpc3, f3, hcase3⟩ :=
-        ih t2 (i + 1) f2 hpc2 (by rw [h10'', hnext]) (by omega)
-      refine ⟨n1 + (2 + n3), t3, ?_, hpc3, f3, ?_⟩
-      · rw [run_add, hrun1, Option.bind_some, run_add, hrun2, Option.bind_some]
-        exact hrun3
-      · rcases hcase3 with ⟨h1, hall⟩ | ⟨h0, hnot⟩
-        · refine Or.inl ⟨h1, fun j hij hj => ?_⟩
-          by_cases hji : j = i
-          · rw [hji]
-            exact hgood
-          · exact hall j (by omega) hj
-        · exact Or.inr ⟨h0, fun h => hnot fun j hij hj => h j (by omega) hj⟩
-    · obtain ⟨t2, hrun2, hpc2, f2, h0⟩ := refused f1 hpc1
-      refine ⟨n1 + 1, t2, ?_, hpc2, f2, Or.inr ⟨h0, fun h => hbad (h i (Nat.le_refl i) (by omega))⟩⟩
-      rw [run_add, hrun1, Option.bind_some]
-      exact hrun2
+      mstep
+      walk_to 0x8000419a#32
+      refine Leads.then (ih _ (i + 1) (f1.at _ _) (by tidy) (by tidy; exact record_succ _ _)
+        (by omega)) ?_
+      rintro u ⟨hpc3, f3, hcase3⟩
+      arrive
+      refine ⟨hpc3, f3, ?_⟩
+      rcases hcase3 with ⟨h1, hall⟩ | ⟨h0, hnot⟩
+      · refine Or.inl ⟨h1, fun j hij hj => ?_⟩
+        by_cases hji : j = i
+        · rw [hji]
+          exact hgood
+        · exact hall j (by omega) hj
+      · exact Or.inr ⟨h0, fun h => hnot fun j hij hj => h j (by omega) hj⟩
+    · walk_to 0x80004262#32
+      arrive
+      exact ⟨f1.at _ _, Or.inr fun h => hbad (h i (Nat.le_refl i) (by omega))⟩
 
 /-! ## The function -/
 
 theorem kept_saved : ∀ r, kept r → r = 2#5 ∨ r = 8#5 ∨ r = 9#5 ∨
     (r ≠ 2#5 ∧ r ≠ 8#5 ∧ r ≠ 9#5 ∧ r ≠ 10#5 ∧ (r = 1#5 ∨ r = 3#5 ∨ r = 4#5 ∨ 18#5 ≤ r ∧ r ≤ 27#5)) := by
+  unfold kept
+  decide
+
+theorem kept_not_answer : ∀ r, kept r → r ≠ 10#5 := by
   unfold kept
   decide
 
@@ -944,52 +589,47 @@ theorem images_intact (s : State) (count : Nat)
       (∀ x, 32 ≤ (x - (s.get 2#5 - 32#32)).toNat → s'.mem x = s.mem x) ∧
       ∀ r, kept r → s'.get r = s.get r := by
   rw [frame_base] at hcode htable himages ⊢
+  replace hpc : s.pc = 0x80004172#32 := hpc
+  refine Leads.run ?_
   cases count with
   | zero =>
-    obtain ⟨s', hrun, hpc', h10, hrest, hmem⟩ := no_regions s hload hpc hcount
-    refine ⟨3, s', hrun, hpc', Or.inl ⟨h10, fun i hi => absurd hi (Nat.not_lt_zero i)⟩,
-      fun x _ => by rw [hmem], fun r hr => hrest r ?_⟩
-    rcases kept_saved r hr with h | h | h | h
-    · rw [h]; decide
-    · rw [h]; decide
-    · rw [h]; decide
-    · exact h.2.2.2.1
+    walk
+    arrive
+    exact ⟨Or.inl fun i hi => absurd hi (Nat.not_lt_zero i), fun _ _ => trivial,
+      fun r hr => passed _ _ (kept_not_answer r hr)⟩
   | succ c =>
     have hsome : ¬s.get 11#5 = 0#32 := by rw [hcount]; exact count_some c hbound
-    obtain ⟨t, hrun0, hpc0, h2, h9, h6, h16, h17, h5, h15, h7, hs8, hs9, hrest0, hmem0⟩ :=
-      enter s hload hcode hpc hsome
-    have f : Framed s t :=
-      { ready :=
-          { loaded := fun i hi => by rw [hmem0 _ (hcode.out i hi), hload i hi]
-            clear := by rw [h2]; exact hcode
-            t1 := h6, a6 := h16, a7 := h17, t0 := h5, a5 := h15
-            s1 := by rw [h9, h2, frame_20] }
-        sp := h2, last := h7, saved8 := hs8, saved9 := hs9
-        rest := fun q hq => by
-          obtain ⟨a, b, c, d, e, f, g, h, i, j⟩ := saved_untouched q hq
-          exact hrest0 q a b c d e f g h i j
-        outside := hmem0 }
-    obtain ⟨n, u, hrun, hpcu, fu, hres⟩ :=
-      regions s (c + 1) hbound hcount htable himages c t 0 f hpc0
-        (by rw [hrest0 _ (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-          (by decide) (by decide) (by decide) (by decide), record_zero]) (by omega)
-    obtain ⟨s', hrun', hpc', h8', h9', h2', hrest', hmem'⟩ := leave u fu.ready.loaded hpcu
-    refine ⟨15 + (n + 4), s', ?_, ?_, ?_, ?_, ?_⟩
-    · rw [run_add, hrun0, Option.bind_some, run_add, hrun, Option.bind_some]
-      exact hrun'
-    · rw [hpc', fu.rest _ (Or.inl rfl)]
-    · rw [hrest' _ (by decide) (by decide) (by decide)]
-      rcases hres with ⟨h1, hall⟩ | ⟨h0, hnot⟩
+    walk_to 0x8000419a#32
+    subst_vars
+    refine Leads.then (regions s (c + 1) hbound hcount htable himages c _ 0 ?_ (by tidy)
+      (by tidy; rw [record_zero]) (by omega)) ?_
+    · refine ⟨⟨by is_loaded, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, fun q hq => ?_,
+        fun x hx => ?_⟩
+      iterate 11 tidy
+      · obtain ⟨n2, n5, n6, n7, n9, n12, n13, n15, n16, n17⟩ := saved_untouched q hq
+        simp only [State.set_get, State.jump_get, State.put_get, n2, n5, n6, n7, n9, n12, n13,
+          n15, n16, n17, ite_false]
+      · simp only [State.set_mem, State.jump_mem]
+        rw [State.put_mem_ne _ _ (by bv_omega), State.put_mem_ne _ _ (by bv_omega)]
+    rintro u ⟨hpcu, fu, hres⟩
+    have hload := fu.ready.loaded
+    walk
+    arrive
+    refine ⟨by rw [fu.rest _ (Or.inl rfl)], ?_, fu.outside, fun r hr => ?_⟩
+    · rcases hres with ⟨h1, hall⟩ | ⟨h0, hnot⟩
       · exact Or.inl ⟨h1, fun i hi => hall i (Nat.zero_le i) hi⟩
       · exact Or.inr ⟨h0, fun h => hnot fun j _ hj => h j hj⟩
-    · intro x hx
-      rw [hmem', fu.outside x hx]
-    · intro r hr
-      rcases kept_saved r hr with h | h | h | ⟨n2, n8, n9, -, h⟩
-      · rw [h, h2', fu.sp, frame_top]
-      · rw [h, h8', fu.sp, frame_28, fu.saved8]
-      · rw [h, h9', fu.sp, frame_24, fu.saved9]
-      · rw [hrest' r n2 n8 n9, fu.rest r h]
+    · rcases kept_saved r hr with h | h | h | ⟨n2, n8, n9, -, h⟩
+      · subst h
+        simp only [BitVec.reduceEq, reduceIte]
+        rw [fu.sp, frame_top]
+      · subst h
+        simp only [BitVec.reduceEq, reduceIte]
+        rw [fu.sp, frame_28, fu.saved8]
+      · subst h
+        simp only [BitVec.reduceEq, reduceIte]
+        rw [fu.sp, frame_24, fu.saved9]
+      · rw [passed _ _ n9, passed _ _ n8, passed _ _ n2, fu.rest r h]
 
 end MC.Proof.Kernel
 
