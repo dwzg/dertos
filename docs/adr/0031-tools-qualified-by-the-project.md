@@ -5,7 +5,7 @@ yet. It adds to ADR 0008 and takes nothing back.
 
 ## TL;DR
 
-DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, and as research: take the compiler out of what must be trusted for the proven core, by checking the machine code itself. No certificate comes of this; an assessor still has to accept the evidence.
+DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence.
 
 ## ELI5
 
@@ -74,27 +74,71 @@ code uses. Three steps, each a piece of work with its own end.
   and why that failure does or does not concern us, and the whole runs
   again by one command at a change of the compiler.
 
-### Step 3: the compiler leaves the trusted base of the core
+### Step 3: the compiler leaves the argument altogether
 
-Research. The aim: for the proven core, nobody has to believe the
-compiler, because the machine code that ships is itself checked against
-what the proofs are about. In this order:
+Research, and the step that matters most. Steps 1 and 2 make a tool
+more believable. This one makes belief unnecessary: **check the image,
+not the tools that made it.**
 
-1. A survey that ends in a choice: which machine-readable models of
-   RISC-V and of the Arm M profile can be used from Lean, what exists
-   for checking a compiler's translation after the fact, and whether a
-   second, unrelated code generator can build our targets by then.
-2. The optimiser checked on our own code: for the core, every
-   transformation that the compiler makes on its intermediate code is
-   checked by a tool made for that, as far as such a tool reaches.
-3. Machine code against the Lean model, RISC-V first: one function of
-   the core, then the scheduler, then the rest. It has to run without a
-   person, because every build gives new machine code.
-4. The same for Arm.
+What is checked is the bytes that are written to the device. What they
+are checked against is a specification in Lean, with a model of the
+processor that says what each instruction does. Lean checks the proof.
+Then it does not matter what compiler, optimiser, linker or image tool
+produced the bytes, or whether it has faults: a wrong image has no
+proof.
 
-Each of these may fail or turn out too costly. The survey and the first
-function decide whether to go on; a negative result is written down as
-one.
+Three things follow from starting at the bytes.
+
+- **It is not about Rust.** Nothing in the check knows what language the
+  bytes came from. The same method serves C, C++ and assembly, and C++
+  is where it matters most, because nobody has a usable formal meaning
+  of C++ source to check a compiler against. The work is therefore done
+  as a method of its own, which DeRTOS is the first user of, and it is
+  shown on C and C++ code from the start.
+- **More than the compiler leaves.** For the core there is already a
+  Lean model of the source, made by Charon and Aeneas, and proofs that
+  it meets the specification. A proof that the image does what that
+  model does makes the model a stepping stone: the translation to Lean
+  is then no longer believed either, nor the linker, nor our own tools
+  that write images.
+- **Assembly is no special case.** The shell's trap entry and context
+  switch are machine code like the rest. With a processor model that
+  includes privilege, traps and memory protection, the isolation of
+  tasks can be stated of the machine itself.
+
+What stays believed: Lean's checker, the specification, the processor
+model, and that the chip behaves as its model says.
+
+In this order, each stage with a result that decides about the next:
+
+1. **A survey that ends in a choice.** Which processor models for RISC-V
+   and for the Arm M profile exist in a form Lean can use, and under
+   what licence. What has been done before: a proven compiler exists
+   for C, and one kernel written in C has had its machine code checked
+   against its source; both are for C only. What a proof may rest on:
+   only Lean's checker, as today, or also the answer of a solver, and
+   what checking that answer costs.
+2. **One small function, end to end**, from the real image for RISC-V,
+   proven equal to its Lean model. And the same specification met by
+   the machine code of a C and of a C++ version of that function from
+   two other compilers: the claim that the method does not care about
+   the language, shown where it is cheapest.
+3. **Loops and memory**: a function over a table, with the layout of
+   the data in memory taken from the compiler as a hint that the proof
+   checks.
+4. **A whole kernel entry** in a kernel image. A DeRTOS system is static:
+   its tables have a fixed size and every loop a known bound, which is
+   what makes checking a whole entry without a person plausible.
+5. **The hash and the signature check**, which are long and need the
+   proof built from parts.
+6. **The shell on RISC-V**, with the privileged part of the processor
+   model: no task reaches memory that is not its own, said of the
+   machine.
+7. **Arm.**
+
+It has to run without a person in the end, because every build gives
+new machine code. Each stage may fail or cost too much; a negative
+result is written down as one, with what stopped it.
 
 ## What this does not give
 
@@ -102,11 +146,13 @@ one.
   judges it, and has to be independent of us.
 - **Absence of compiler faults**, from steps 1 and 2. Tests find faults
   that show in the tests. Only step 3 changes the kind of the argument,
-  and only for the core.
+  and only for the code that it reaches.
 - **Anything about a real chip.** Validation in the emulator is
   validation against the emulator.
-- **The shell.** Its unsafe code and assembly stay tested, with the
-  compiler trusted as far as step 2 carries.
+- **The shell, until stage 6 of step 3.** Its unsafe code and assembly
+  stay tested, with the compiler trusted as far as step 2 carries.
+- **A processor that differs from its model.** Step 3 moves the trust
+  from the compiler to the model of the processor.
 
 ## Consequences
 
@@ -122,3 +168,6 @@ one.
 - Step 3 may add an axiom or a trusted tool that the audit of the proofs
   refuses today. That is decided when it comes up, in a record of its
   own.
+- The method of step 3 is kept apart from DeRTOS, so that it can be
+  used for other embedded software. Where it lives is decided with its
+  first stage.
