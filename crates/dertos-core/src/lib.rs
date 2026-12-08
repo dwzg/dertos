@@ -27,3 +27,4 @@ pub mod sched;
 pub mod sha256;
 pub mod task;
 pub mod timer;
+pub mod update;

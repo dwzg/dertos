@@ -3555,4 +3555,235 @@ def task.restore (stored : task.Stored) : Result (Option task.TaskState) := do
             else ok none
       else ok none
 
+/-- [dertos_core::update::Kept]
+    Source: 'crates/dertos-core/src/update.rs', lines 21:0-27:1
+    Visibility: public -/
+structure update.Kept where
+  least : Std.U32
+  trial : Std.U32
+
+/-- [dertos_core::update::{impl core::clone::Clone for dertos_core::update::Kept}::clone]:
+    Source: 'crates/dertos-core/src/update.rs', lines 19:9-19:14
+    Visibility: public -/
+def update.Kept.Insts.CoreCloneClone.clone
+  (self : update.Kept) : Result update.Kept := do
+  ok self
+
+/-- Trait implementation: [dertos_core::update::{impl core::clone::Clone for dertos_core::update::Kept}]
+    Source: 'crates/dertos-core/src/update.rs', lines 19:9-19:14 -/
+@[reducible]
+def update.Kept.Insts.CoreCloneClone : core.clone.Clone update.Kept := {
+  clone := update.Kept.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [dertos_core::update::{impl core::marker::Copy for dertos_core::update::Kept}]
+    Source: 'crates/dertos-core/src/update.rs', lines 19:16-19:20 -/
+@[reducible]
+def update.Kept.Insts.CoreMarkerCopy : core.marker.Copy update.Kept := {
+  cloneInst := update.Kept.Insts.CoreCloneClone
+}
+
+/-- [dertos_core::update::Said]
+    Source: 'crates/dertos-core/src/update.rs', lines 33:0-38:1
+    Visibility: public -/
+structure update.Said where
+  wanted : Std.U32
+  good : Std.U32
+
+/-- [dertos_core::update::{impl core::clone::Clone for dertos_core::update::Said}::clone]:
+    Source: 'crates/dertos-core/src/update.rs', lines 31:9-31:14
+    Visibility: public -/
+def update.Said.Insts.CoreCloneClone.clone
+  (self : update.Said) : Result update.Said := do
+  ok self
+
+/-- Trait implementation: [dertos_core::update::{impl core::clone::Clone for dertos_core::update::Said}]
+    Source: 'crates/dertos-core/src/update.rs', lines 31:9-31:14 -/
+@[reducible]
+def update.Said.Insts.CoreCloneClone : core.clone.Clone update.Said := {
+  clone := update.Said.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [dertos_core::update::{impl core::marker::Copy for dertos_core::update::Said}]
+    Source: 'crates/dertos-core/src/update.rs', lines 31:16-31:20 -/
+@[reducible]
+def update.Said.Insts.CoreMarkerCopy : core.marker.Copy update.Said := {
+  cloneInst := update.Said.Insts.CoreCloneClone
+}
+
+/-- [dertos_core::update::Slot]
+    Source: 'crates/dertos-core/src/update.rs', lines 43:0-48:1
+    Visibility: public -/
+@[discriminant isize]
+inductive update.Slot where
+| First : update.Slot
+| Second : update.Slot
+
+/-- [dertos_core::update::{impl core::clone::Clone for dertos_core::update::Slot}::clone]:
+    Source: 'crates/dertos-core/src/update.rs', lines 41:9-41:14
+    Visibility: public -/
+def update.Slot.Insts.CoreCloneClone.clone
+  (self : update.Slot) : Result update.Slot := do
+  ok self
+
+/-- Trait implementation: [dertos_core::update::{impl core::clone::Clone for dertos_core::update::Slot}]
+    Source: 'crates/dertos-core/src/update.rs', lines 41:9-41:14 -/
+@[reducible]
+def update.Slot.Insts.CoreCloneClone : core.clone.Clone update.Slot := {
+  clone := update.Slot.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [dertos_core::update::{impl core::marker::Copy for dertos_core::update::Slot}]
+    Source: 'crates/dertos-core/src/update.rs', lines 41:16-41:20 -/
+@[reducible]
+def update.Slot.Insts.CoreMarkerCopy : core.marker.Copy update.Slot := {
+  cloneInst := update.Slot.Insts.CoreCloneClone
+}
+
+/-- [dertos_core::update::Start]
+    Source: 'crates/dertos-core/src/update.rs', lines 54:0-59:1
+    Visibility: public -/
+structure update.Start where
+  kept : update.Kept
+  slot : Option update.Slot
+
+/-- [dertos_core::update::{impl core::clone::Clone for dertos_core::update::Start}::clone]:
+    Source: 'crates/dertos-core/src/update.rs', lines 52:9-52:14
+    Visibility: public -/
+def update.Start.Insts.CoreCloneClone.clone
+  (self : update.Start) : Result update.Start := do
+  ok self
+
+/-- Trait implementation: [dertos_core::update::{impl core::clone::Clone for dertos_core::update::Start}]
+    Source: 'crates/dertos-core/src/update.rs', lines 52:9-52:14 -/
+@[reducible]
+def update.Start.Insts.CoreCloneClone : core.clone.Clone update.Start := {
+  clone := update.Start.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [dertos_core::update::{impl core::marker::Copy for dertos_core::update::Start}]
+    Source: 'crates/dertos-core/src/update.rs', lines 52:16-52:20 -/
+@[reducible]
+def update.Start.Insts.CoreMarkerCopy : core.marker.Copy update.Start := {
+  cloneInst := update.Start.Insts.CoreCloneClone
+}
+
+/-- [dertos_core::update::holds]:
+    Source: 'crates/dertos-core/src/update.rs', lines 62:0-67:1 -/
+def update.holds
+  (system : Option Std.U32) (version : Std.U32) : Result Bool := do
+  match system with
+  | none => ok false
+  | some found => ok (found = version)
+
+/-- [dertos_core::update::may]:
+    Source: 'crates/dertos-core/src/update.rs', lines 71:0-76:1 -/
+def update.may (system : Option Std.U32) (least : Std.U32) : Result Bool := do
+  match system with
+  | none => ok false
+  | some version => ok (version >= least)
+
+/-- [dertos_core::update::allowed]:
+    Source: 'crates/dertos-core/src/update.rs', lines 79:0-81:1 -/
+def update.allowed
+  (system : Option Std.U32) (least : Std.U32) : Result (Option Std.U32) := do
+  let b ← update.may system least
+  if b
+  then ok system
+  else ok none
+
+/-- [dertos_core::update::went_well]:
+    Source: 'crates/dertos-core/src/update.rs', lines 85:0-89:1 -/
+def update.went_well
+  (kept : update.Kept) (said : update.Said) (first : Option Std.U32)
+  (second : Option Std.U32) :
+  Result Bool
+  := do
+  if kept.trial > kept.least
+  then
+    if said.good = kept.trial
+    then
+      let b ← update.holds first kept.trial
+      if b
+      then ok true
+      else update.holds second kept.trial
+    else ok false
+  else ok false
+
+/-- [dertos_core::update::asked]:
+    Source: 'crates/dertos-core/src/update.rs', lines 93:0-95:1 -/
+def update.asked
+  (system : Option Std.U32) (said : update.Said) (least : Std.U32) :
+  Result Bool
+  := do
+  if said.wanted > least
+  then update.holds system said.wanted
+  else ok false
+
+/-- [dertos_core::update::settled]:
+    Source: 'crates/dertos-core/src/update.rs', lines 99:0-104:1 -/
+def update.settled
+  (least : Std.U32) (slot : update.Slot) : Result update.Start := do
+  ok { kept := { least, trial := 0#u32 }, slot := (some slot) }
+
+/-- [dertos_core::update::newest]:
+    Source: 'crates/dertos-core/src/update.rs', lines 108:0-128:1 -/
+def update.newest
+  (first : Option Std.U32) (second : Option Std.U32) (least : Std.U32) :
+  Result update.Start
+  := do
+  match first with
+  | none =>
+    match second with
+    | none => ok { kept := { least, trial := 0#u32 }, slot := none }
+    | some other => update.settled other update.Slot.Second
+  | some one =>
+    match second with
+    | none => update.settled one update.Slot.First
+    | some other =>
+      if other > one
+      then update.settled other update.Slot.Second
+      else update.settled one update.Slot.First
+
+/-- [dertos_core::update::start]:
+    Source: 'crates/dertos-core/src/update.rs', lines 152:0-181:1
+    Visibility: public -/
+def update.start
+  (kept : update.Kept) (said : update.Said) (first : Option Std.U32)
+  (second : Option Std.U32) :
+  Result update.Start
+  := do
+  let b ← update.went_well kept said first second
+  let least ← if b
+                then ok kept.trial
+                else ok kept.least
+  let first1 ← update.allowed first least
+  let second1 ← update.allowed second least
+  let b1 ← update.asked first1 said least
+  if b1
+  then
+    ok
+      {
+        kept := { least, trial := said.wanted },
+        slot := (some update.Slot.First)
+      }
+  else
+    let b2 ← update.asked second1 said least
+    if b2
+    then
+      ok
+        {
+          kept := { least, trial := said.wanted },
+          slot := (some update.Slot.Second)
+        }
+    else
+      let b3 ← update.holds first1 least
+      if b3
+      then update.settled least update.Slot.First
+      else
+        let b4 ← update.holds second1 least
+        if b4
+        then update.settled least update.Slot.Second
+        else update.newest first1 second1 least
+
 end dertos_core

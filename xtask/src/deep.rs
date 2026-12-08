@@ -663,6 +663,9 @@ const NOT_MUTATED: &[&str] = &[
     // Likewise the loop that pads a hash, named by its place: `finish`
     // has other remainders, and a fault in those is one.
     r"sha256\.rs:249:25: replace % with \+ in finish$",
+    // No fault either: a trial of the very version that is the oldest that
+    // may start changes nothing when it went well.
+    r"replace > with >= in went_well$",
 ];
 
 pub fn check() -> Result {

@@ -8,6 +8,7 @@ import DeRTOS.Proofs.Lms
 import DeRTOS.Proofs.Sched
 import DeRTOS.Proofs.Sha256
 import DeRTOS.Proofs.Timer
+import DeRTOS.Proofs.Update
 
 /-!
 # Axiom audit

@@ -21,16 +21,22 @@ use dertos_semihosting::{Console, exit};
 // TESTS: REQ-PORT-001
 // TESTS: REQ-SHA-001
 // TESTS: REQ-LMS-001
+// TESTS: REQ-UPD-001
+// TESTS: REQ-UPD-002
+// TESTS: REQ-UPD-003
+// TESTS: REQ-UPD-004
 #[unsafe(no_mangle)]
 extern "C" fn dertos_init() {
     let kernel = dertos_model::exhaustive::check();
     let configurations = dertos_model::config::check().map(|(cases, _)| cases);
     let hashes = dertos_model::sha256::check();
     let signatures = dertos_model::lms::check();
+    let updates = dertos_model::update::check();
     let result = kernel
         .and_then(|cases| Ok(cases.saturating_add(configurations?)))
         .and_then(|cases| Ok(cases.saturating_add(hashes?)))
-        .and_then(|cases| Ok(cases.saturating_add(signatures?)));
+        .and_then(|cases| Ok(cases.saturating_add(signatures?)))
+        .and_then(|cases| Ok(cases.saturating_add(updates?)));
     match result {
         Ok(cases) => Console
             .number(cases.into())

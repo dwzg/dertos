@@ -28,6 +28,7 @@ pub mod config;
 pub mod exhaustive;
 pub mod lms;
 pub mod sha256;
+pub mod update;
 
 use dertos_core::config::{Budget, Channel, Interrupt, OnFault, Signal, SleepState};
 use dertos_core::kernel::{

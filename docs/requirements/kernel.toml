@@ -708,6 +708,64 @@ for the same list, and protects nothing; it is for emulated boards."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-UPD-001"
+title = "Only a system that is there and not older than allowed starts"
+text = """
+A device has two places for a system. At a start the first stage knows \
+of each place the version of the system in it, if the place holds a system \
+whose list is signed and whose every image is the one listed \
+(REQ-BOOT-001, REQ-BOOT-002), and that the place holds none otherwise. It \
+keeps, from one start to the next, the oldest version that may start. The \
+system that it starts is in one of the two places, and is not older than \
+the oldest version that may start after this start. The decision is a \
+function of the core, which never fails."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-UPD-002"
+title = "The oldest version that may start never falls"
+text = """
+After a start the oldest version that may start is not older than it was \
+before, whatever the system that ran has left for the first stage and \
+whatever is in the two places. If it has risen, a system of that version \
+is in one of the two places at that start."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-UPD-003"
+title = "While a system may start, one starts"
+text = """
+If one of the two places holds a system that is not older than the oldest \
+version that may start, the first stage starts a system, whatever else it \
+keeps and whatever the system that ran has left for it, and after that \
+start one of the two systems may start again. If no system of the oldest \
+version that may start is there, because the device is new or that system \
+is gone, the newer of the systems that may start is started, the one in \
+the first place if both are of one version, and its version is the oldest \
+that may start from then on."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
+id = "REQ-UPD-004"
+title = "A new system is tried when asked for, and settled on only if it says that it runs well"
+text = """
+The system that ran can leave the first stage two versions: one that it \
+wants tried, and one that it has found to run well. The first stage keeps \
+the version that it has started on trial, or zero. At a start, in this \
+order: a trial is over, and if the version on trial is newer than the \
+oldest that may start, the system that ran says that this version runs \
+well, and a system of it is in one of the two places, then nothing older \
+than it may start from now on. If a system of the version that is wanted \
+is there and is newer than the oldest version that may start, it starts \
+and is on trial. Otherwise no system is on trial, and the system of the \
+oldest version that may start starts if it is there: after a trial that \
+was not said to have gone well, that is the system before it, and what the \
+first stage keeps is as if nothing had been tried. A system is on trial \
+only if it was asked for, is newer than the oldest version that may \
+start, and is the system that starts."""
+verification = ["proof", "model-check", "test"]
+
+[[requirement]]
 id = "REQ-SHL-001"
 title = "The shell executes the decisions of the core exactly"
 text = """
