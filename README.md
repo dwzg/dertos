@@ -11,8 +11,8 @@ Phase 5 (safety mechanisms) time budgets, waiting with a time limit, the
 checksum of every image at start-up, faults injected into running systems,
 a second copy of what the kernel keeps, a bound on the kernel's stack and
 checks that are repeated while the system runs; of Phase 6 (security) a
-first stage that starts only a signed system; a real board and
-measurements come later.** DeRTOS boots on three emulated boards and schedules
+first stage that starts only a signed system and, after an update, no
+older one; a real board and measurements come later.** DeRTOS boots on three emulated boards and schedules
 unprivileged tasks by priority and time, without a periodic tick. A system
 is generated from a description of its tasks; the check that the result
 keeps tasks apart is proven and runs again at boot, and memory protection

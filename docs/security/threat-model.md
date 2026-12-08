@@ -4,7 +4,7 @@ Status: initial. Updated in the same change as any feature that affects it.
 
 ## TL;DR
 
-What an attacker on the network, inside a compromised task or in the supply chain could try, and what stops them. Tasks are isolated from each other and from the kernel by memory protection (THR-01, THR-10). Tasks talk to each other only as the configuration allows (THR-05), a device belongs to one task (THR-11), only its supervisor brings a stopped task back (THR-13), no task decides how deep the machine sleeps (THR-14), and a task with a time budget is stopped when it has used it up (THR-04). The largest open items are secure boot and update, which later phases bring.
+What an attacker on the network, inside a compromised task or in the supply chain could try, and what stops them. Tasks are isolated from each other and from the kernel by memory protection (THR-01, THR-10). Tasks talk to each other only as the configuration allows (THR-05), a device belongs to one task (THR-11), only its supervisor brings a stopped task back (THR-13), no task decides how deep the machine sleeps (THR-14), and a task with a time budget is stopped when it has used it up (THR-04). On the emulated boards only a signed system starts, and after an update no older one starts again (THR-06). The largest open items need a real board: on the emulated ones nothing protects the first stage, its key and the words that it keeps against being overwritten. Keys that only one task can use come with the first protocol (THR-07).
 
 ## ELI5
 

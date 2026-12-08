@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-The ways the RTOS itself could make a sensor fail dangerously, each with its mitigation and the requirements behind it. Scheduling, timing, kernel robustness, context switching, fault containment, what a fault leads to, the isolation of tasks by memory protection, how deep the machine sleeps while nothing runs and how long a task may keep the processor are covered by proof or test; the watchdog and everything about a real processor's sleep states wait for a real board. Faults of the hardware cannot be prevented by software, so for those the list says how each is detected and what happens then.
+The ways the RTOS itself could make a sensor fail dangerously, each with its mitigation and the requirements behind it. Scheduling, timing, kernel robustness, context switching, fault containment, what a fault leads to, the isolation of tasks by memory protection, how deep the machine sleeps while nothing runs, how long a task may keep the processor and which system starts after an update are covered by proof or test; the watchdog and everything about a real processor's sleep states wait for a real board. Faults of the hardware cannot be prevented by software, so for those the list says how each is detected and what happens then.
 
 ## ELI5
 
