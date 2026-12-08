@@ -8,7 +8,7 @@ back.
 
 ## TL;DR
 
-DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written, and for one small function the bytes that three compilers made from Rust, C and C++ are proven against one specification; the processor model under that proof is still a small hand-written one.
+DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written, and for one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification; the processor model under that proof is still a small hand-written one, and the outline of each proof was written by hand.
 
 ## ELI5
 
@@ -213,14 +213,24 @@ Decided by the project's owner on 2026-12-08, as recommended:
 Rust, C and C++. Three different machine codes came out: `rustc` and
 `clang` gave the same 38 bytes for all three sources, `g++` a loop with
 other registers, and `gcc` for C a table of 256 words in place of the
-loop. For the first two Lean proves one statement about the bytes (they
-return the checksum of the specification, and leave memory and the
-kept registers alone), with the three axioms and in seconds, and for
-the Rust image also that it returns what the Aeneas model returns.
+loop, between two reversals of the bits. For all three Lean proves one
+statement about the bytes (they return the checksum of the
+specification, and leave memory and the kept registers alone), with
+the three axioms, and for the Rust image also that it returns what the
+Aeneas model returns. Checking all of it takes about a minute.
 
-Open in this stage: the third machine code; lemmas that tie the small
-hand-written machine of the experiment to the Sail model; the function
-taken from a real kernel image, where it is inlined.
+What it says about the decisions above: no fact needed `bv_decide`, so
+the first decision costs nothing so far. And the table version needed
+sixteen lemmas about the compiler's method that the loop versions did
+not: a proof of machine code has to follow whatever the compiler
+thought of, which is the argument for proving against the model of the
+source where there is one, and for a build that keeps the compiler
+from such ideas where there is none.
+
+Open in this stage: lemmas that tie the small hand-written machine of
+the experiment to the Sail model; the function taken from a real
+kernel image, where it is inlined; and the blocks and what holds
+between them, which were written by hand for each machine code.
 
 ## What this does not give
 

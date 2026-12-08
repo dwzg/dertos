@@ -26,10 +26,10 @@ theorem head (s : State) (hload : Loaded s.mem entry code) (hpc : s.pc = 0x20010
   instr step_6
   instr step_10
   instr step_12
+  arrive
   intro q h10 h11 h12
   simp [*]
 
-set_option maxRecDepth 10000 in
 /-- The seven instructions of the loop: one division step, and the count
 one lower. -/
 theorem body (s : State) (hload : Loaded s.mem entry code) (hpc : s.pc = 0x20010010#32)
@@ -45,6 +45,7 @@ theorem body (s : State) (hload : Loaded s.mem entry code) (hpc : s.pc = 0x20010
   instr step_26
   instr step_28
   instr step_30
+  arrive
   by_cases h : s.get 10#5 + 4294967295#32 = 0#32 <;> simp [h, shift_branchless] <;>
     (intro q h10 h12 h13; simp [*])
 
@@ -55,6 +56,7 @@ theorem tail (s : State) (hload : Loaded s.mem entry code) (hpc : s.pc = 0x20010
       ∀ q, q ≠ 10#5 → s'.get q = s.get q := by
   instr step_32
   instr step_36
+  arrive
   intro q h10
   by_cases h0 : q = 0#5 <;> simp [*]
 

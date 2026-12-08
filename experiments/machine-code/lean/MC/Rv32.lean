@@ -252,22 +252,67 @@ theorem run_add (m n : Nat) (s : State) : run (m + n) s = (run m s).bind (run n)
     rw [Nat.add_right_comm, run_succ, run_succ]
     cases step s <;> simp [ih]
 
+@[simp] theorem run_zero (s : State) : run 0 s = some s := rfl
+
+/-- One step, as a rewriting rule. -/
+theorem run_step {n : Nat} {s t : State} (h : step s = some t) : run (n + 1) s = run n t := by
+  rw [run_succ, h]; rfl
+
+open Lean Elab Tactic Meta in
+/-- Gives a name to the value that the last instruction wrote, unless it is
+a constant or has a name already. The state then stays a list of names,
+however large the expressions grow, and no tactic has to walk through an
+expression again at every instruction. `subst_vars` puts the expressions
+back. -/
+elab "name_value" : tactic => withMainContext do
+  let goal ← getMainGoal
+  let type ← instantiateMVars (← goal.getType)
+  let written := type.find? fun e =>
+    e.isAppOfArity ``State.set 3 && !e.appArg!.isFVar && e.appArg!.hasFVar
+  if let some e := written then
+    let (_, goal) ← goal.generalize
+      #[{ expr := e.appArg!, xName? := ← mkFreshUserName `v, hName? := ← mkFreshUserName `hv }]
+    replaceMainGoal [goal]
+
 /-- One instruction: the step lemma `h` of the image, then what the
 instruction does, with the state brought into order.
 
-In passes. The lemmas about states hold by definition, and a pass that
-used them together with arithmetic on constants left the kernel to check
-an addition of a 32-bit constant to a term that it had not yet computed,
-which it does one by one. -/
+Two things keep Lean's kernel from computing where it should only compare.
+The step is taken by rewriting with `run_step`: left to hold by definition,
+it made the kernel unfold `run` at the count of steps that remain, and the
+time doubled with every instruction. And the lemmas about states, which
+hold by definition, are applied in a pass of their own, apart from the
+arithmetic on constants.
+
+The constants are computed with a fixed set of rules, so that the value an
+instruction writes stays the expression that the code computes, and that
+value gets a name. -/
 macro "instr " h:ident : tactic =>
-  `(tactic| (rw [run_succ, $h:ident _ (by simpa using ‹Loaded _ _ _›) (by simp [*])];
-             simp only [Option.bind_some, exec];
+  `(tactic| (rw [run_step ($h:ident _
+               (by first | exact ‹Loaded _ _ _› | simpa only [State.set_mem, State.jump_mem])
+               (by simp only [State.set_pc, State.jump_pc, *]))];
+             simp only [exec];
              try simp only [State.set_get, State.jump_get, State.get_zero, State.set_pc,
                State.jump_pc, State.set_mem, State.jump_mem, State.set_word, State.jump_word];
-             try simp [*];
+             try simp only [*, reduceIte, BitVec.ofNat_eq_ofNat, BitVec.reduceEq,
+               BitVec.reduceAdd, BitVec.reduceSignExtend, BitVec.reduceToNat, BitVec.reduceAppend,
+               BitVec.reduceShiftLeft, BitVec.reduceUShiftRight, BitVec.reduceSShiftRight,
+               BitVec.reduceAnd, BitVec.reduceOr, BitVec.reduceXOr, BitVec.reduceNot, BitVec.zero_add,
+               BitVec.add_zero];
              try simp (disch := decide) only [State.jump_jump, State.set_jump, State.set_set,
-               State.set_swap]))
-@[simp] theorem run_zero (s : State) : run 0 s = some s := rfl
+               State.set_swap];
+             name_value))
+
+
+/-- The end of a run: the state that was reached, and what the statement
+says of it, with its registers looked up. -/
+macro "arrive" : tactic =>
+  `(tactic| (subst_vars;
+             refine ⟨_, run_zero _, ?_⟩;
+             try simp only [State.set_get, State.jump_get, State.get_zero, State.set_pc,
+               State.jump_pc, State.set_mem, State.jump_mem];
+             try simp only [reduceIte, BitVec.ofNat_eq_ofNat, BitVec.reduceEq, BitVec.reduceNot,
+               eq_self, true_and, and_true]))
 
 /-- What `fetch` reads where bytes are loaded. -/
 theorem fetch_at {s : State} {base : Word} {bytes : Array (BitVec 8)} {off : Nat} {i : Instr}

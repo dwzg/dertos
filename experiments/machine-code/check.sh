@@ -16,4 +16,5 @@ one MC/Rv32
 for image in Rust ClangC ClangCpp GccCpp GccC; do one MC/Image/${image}Bytes; one MC/Image/$image; done
 one MC/Proof/Rust
 one MC/Proof/GccCpp
+one MC/Proof/GccC
 one MC/Proof/Clang
