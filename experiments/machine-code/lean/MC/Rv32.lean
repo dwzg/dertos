@@ -147,6 +147,15 @@ theorem fill_set (s : State) (r : Reg) (v a : Word) (n : Nat) (b : BitVec 8) :
 theorem fill_zero (s : State) (a : Word) (b : BitVec 8) : s.fill a 0 b = s := by
   cases s; simp [fill]
 
+/-- A word outside a filled area is as it was. -/
+theorem fill_word_ne (s : State) {a x : Word} (n : Nat) (b : BitVec 8)
+    (h : n ≤ (x - a).toNat ∧ (x - a).toNat + 4 ≤ 2 ^ 32) : (s.fill a n b).word x = s.word x := by
+  have h0 : ¬(x - a).toNat < n := by omega
+  have h1 : ¬(x + 1 - a).toNat < n := by bv_omega
+  have h2 : ¬(x + 2 - a).toNat < n := by bv_omega
+  have h3 : ¬(x + 3 - a).toNat < n := by bv_omega
+  simp only [word, fill_mem, h0, h1, h2, h3, reduceIte]
+
 /-- A byte stored, and the same byte in the places after it. -/
 theorem fill_store (s : State) (a : Word) (n : Nat) (b : BitVec 8) :
     (s.store a b).fill (a + 1#32) n b = s.fill a (n + 1) b := by
@@ -298,6 +307,13 @@ second. -/
 theorem Apart.of_part {a b z : Word} {n m k : Nat} (h : Apart a n b m)
     (hz : (z - b).toNat + k ≤ m) : Apart a n z k :=
   ⟨by have := h.after; have := h.before; bv_omega, by have := h.after; have := h.before; bv_omega⟩
+
+/-- As `of_part`, for a part that is given by where it begins in the
+area. The condition is then about that offset alone, which linear
+arithmetic finds easier than an address taken away from an address. -/
+theorem Apart.of_off {a b d : Word} {n m k : Nat} (h : Apart a n b m)
+    (hd : d.toNat + k ≤ m) : Apart a n (b + d) k :=
+  h.of_part (by bv_omega)
 
 /-- To lie apart is mutual, if the other area is not empty. -/
 theorem Apart.symm {a b : Word} {n m : Nat} (h : Apart a n b m) (hm : 0 < m) : Apart b m a n :=
@@ -486,6 +502,19 @@ elab "apart" : tactic => withMainContext do
       let h ← Term.exprToSyntax d.toExpr
       evalTactic (← `(tactic| (have := Apart.after $h; have := Apart.before $h)))
 
+open Lean Elab Tactic in
+/-- As `apart`, but only of the areas whose first address the goal names.
+With many areas at hand, all their facts at once are more than linear
+arithmetic comes back from. -/
+elab "apart_here" : tactic => withMainContext do
+  let goal ← instantiateMVars (← getMainTarget)
+  for d in ← getLCtx do
+    if d.isImplementationDetail then continue
+    let t ← instantiateMVars d.type
+    if t.isAppOfArity ``Apart 4 && (goal.find? (· == t.getArg! 0)).isSome then
+      let h ← Term.exprToSyntax d.toExpr
+      evalTactic (← `(tactic| (have := Apart.after $h; have := Apart.before $h)))
+
 /-- The code is still where it was loaded, after stores into the frame or
 into an area that the code lies apart from. -/
 macro "loaded" : tactic =>
@@ -498,11 +527,11 @@ macro "loaded" : tactic =>
       | (with_reducible refine Loaded.store ?_ ?_; rotate_left;
          focus (intro i hi; have := Clear.out ‹Clear _ _ _› i hi; bv_omega))
       | (with_reducible refine Loaded.fill ?_ ?_; rotate_left;
-         focus (refine ⟨?_, ?_⟩ <;> (apart; bv_omega)))
+         focus (refine ⟨?_, ?_⟩ <;> (apart_here; bv_omega)))
       | (with_reducible refine Loaded.put ?_ ?_; rotate_left;
-         focus (intro i hi; apart; bv_omega))
+         focus (intro i hi; apart_here; bv_omega))
       | (with_reducible refine Loaded.store ?_ ?_; rotate_left;
-         focus (intro i hi; apart; bv_omega))))
+         focus (intro i hi; apart_here; bv_omega))))
 
 /-- A state brought into order, and what is read from it looked up.
 

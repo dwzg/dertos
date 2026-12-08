@@ -5,7 +5,7 @@ nothing in a shipped image depends on it.
 
 ## TL;DR
 
-One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and fifteen of its twenty-seven forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand.
+One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. A fifth is a function of the kernel outside the proven core, `started`, which prepares the registers of a task, contains unsafe code of the board, and calls `memset`: Lean proves that its 62 instructions return what its source says, and the proof takes the call with the theorem about `memset` and goes on after the return. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and fifteen of its twenty-seven forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand.
 
 ## ELI5
 
@@ -225,6 +225,52 @@ rounding. The machine got two forms of instruction, `mul` and `bgeu`.
 
 Three axioms, six seconds, about 250 lines.
 
+### A call that returns, in a function outside the core
+
+`dertos_kernel::started` gives the registers with which a task starts
+(REQ-TSK-001). It is not part of the proven core, so no model by Aeneas
+exists for it. In the image the compiler has put two more functions
+into it: the board's `start`, which contains unsafe code (it makes a
+slice of the task's stack from an address), and the architecture's
+`Context::new`. The result is 62 instructions at `0x8000426a`, with a
+search through the table of regions and a call to `memset`.
+
+What it has to do is written in Lean after the source
+(`lean/MC/Proof/KernelStarted.lean`, `start`): the task is one of the
+table, the region of its stack is one of the regions, that region does
+not begin at zero, four divides its first address, it does not go
+beyond the last address, sixteen divides its end, and the task has a
+region of code; then the task starts with its stack pointer at that end
+and its program counter at the first address of its code.
+
+The theorem `started_bytes`: from the first instruction the machine
+comes to the return address, and at the address that `a0` held there
+is what `start` says: a zero for nothing, or a one, a return address of
+zero, the stack pointer, 29 registers of zero and the program counter.
+Every register that a function keeps is as it was, and so is memory but
+for the result and the 16 bytes of the function's frame.
+
+- **The call.** The walk reaches the first address of `memset` with
+  the return address in `ra`. There the proof does not walk on: the
+  theorem `memset_bytes` gives the state at the return address, with
+  116 bytes filled and five registers changed. From that state the
+  walk goes on through the rest of `started`: three stores, the exit,
+  and the loads of the saved registers, which are read through the
+  stores and through the filled area. The side conditions of the
+  theorem (the code is loaded, the area ends below the top of the
+  address space and lies apart from the code) are five short lines.
+- **The search.** The loop over the regions runs as often as a
+  register says. One lemma says what once round does, with four ways
+  through it; an induction over the number of regions gives the loop:
+  it ends at the first region that is the task's code, or after the
+  last.
+- **Eight ways through the code.** Seven return nothing, one for each
+  thing that can be wrong. Each is a walk to the end and one closing
+  tactic.
+
+Three axioms, 46 seconds, about 470 lines, of which a third say what
+the function has to do or are lemmas about arithmetic.
+
 ## How
 
 - `lean/MC/Machine.lean`: a machine with a program counter, 32 registers
@@ -297,8 +343,8 @@ Three axioms, six seconds, about 250 lines.
   filled area gives a larger one, that two areas side by side are one,
   and that code apart from the area is still loaded; the tactics move a
   `fill` below the writes to registers, as they do with stores.
-- `tools/compare.py` compares the decoder with a disassembler: all 307
-  instructions of the seven different machine codes agree.
+- `tools/compare.py` compares the decoder with a disassembler: all 369
+  instructions of the eight different machine codes agree.
 
 ## What it does not show
 
@@ -355,11 +401,19 @@ Three axioms, six seconds, about 250 lines.
   table and says nothing else. And an effect has other forms than the
   three that these functions return, which `EffectAt` does not
   describe.
-- **A jump, not yet a call.** `fault` ends in `set`; nothing comes after
-  it. A call that returns needs the same use of a theorem, and then the
-  rest of the caller with what the callee has kept. That is not done.
-  The theorem about `memset` is made for it (it gives the state at the
-  return address), but no caller of `memset` is proven yet.
+- **One call, of the simplest kind.** `started` calls `memset` and goes
+  on. `memset` has no frame and calls nothing, so the proof did not have
+  to say what a callee does to the stack below the caller's frame. The
+  theorem about a callee with a frame has to say that, and the kernel's
+  entry calls such functions.
+- **What `started` has to do is written by hand.** For the functions of
+  the core the statement is the model that Aeneas made, which nobody
+  wrote. Here it is thirty lines of Lean that a person has to read
+  against twenty lines of Rust in three crates. The theorem also
+  assumes where things lie: the frame apart from the result and from
+  both tables, the code apart from the frame and the result. In a
+  system that follows from the layout, which is not part of the
+  statement. And the code is compiled for a table of two tasks.
 - **`memset` is proven for an area below the top of the address
   space.** The theorem assumes that the address after the last byte is
   still an address. Rust and C promise that of every object, so a
@@ -389,6 +443,17 @@ Three axioms, six seconds, about 250 lines.
 
 - The calling convention is part of the statement: both compilers rely
   on `a1` holding the byte with its upper bits zero.
+- Linear arithmetic in Lean is the weakest part of the tooling here.
+  The decision procedure is not complete, and it gets worse with facts
+  that it does not need. In the proof of `started` it failed to show
+  that `48 * t + 40` is at most 96 for a 32-bit `t` of 0 or 1; it did
+  not come back from "twenty times a number that is not zero is not zero";
+  and a goal about one area that it proved alone was beyond it with the
+  facts of six other areas at hand. The cures: say a place by its
+  offset in an area and not by its address, give the tactic for "still
+  loaded" only the facts about the code's own area, split a small case
+  by hand, and remove facts after their use. A tool that writes such
+  proofs has to do the same.
 - An assumption of a theorem can be shown to be needed. `memset`
   compares the first address with the address after the last. If the
   area ends exactly at the top of the address space, that address has
@@ -507,7 +572,7 @@ Three axioms, six seconds, about 250 lines.
 
 ```sh
 (cd ../../proofs && lake build)   # the specification and the model
-./check.sh                        # checks every proof here, two and a half minutes
+./check.sh                        # checks every proof here, three and a half minutes
 ./build.sh                        # compiles and links again, writes the Lean data again
 python3 tools/layouts.py          # tries wrong layouts against the proofs, twenty minutes
 python3 tools/outline.py ../../target/riscv32imac-unknown-none-elf/release/check images_intact

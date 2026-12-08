@@ -9,7 +9,7 @@ back.
 
 ## TL;DR
 
-DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written. For one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification, and so is a function as it stands in a kernel image, with its loops and its stack frame. Two functions of the proven core are proven in that image against the models that Aeneas made of their sources, with the table of tasks in memory; one of them ends in a jump to the other, and its proof uses the theorem about the other's bytes. `memset`, which the compiler brings into every image, is proven too, with its three loops that store. The processor model under those proofs is still a small hand-written one. Code without a loop is walked through by a tactic; what holds each time round a loop, and how the data lies in memory, is written by hand.
+DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written. For one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification, and so is a function as it stands in a kernel image, with its loops and its stack frame. Two functions of the proven core are proven in that image against the models that Aeneas made of their sources, with the table of tasks in memory; one of them ends in a jump to the other, and its proof uses the theorem about the other's bytes. `memset`, which the compiler brings into every image, is proven too, with its three loops that store, and so is a function of the kernel outside the core that calls it, with the call taken by the theorem about `memset`. The processor model under those proofs is still a small hand-written one. Code without a loop is walked through by a tactic; what holds each time round a loop, and how the data lies in memory, is written by hand.
 
 ## ELI5
 
@@ -367,10 +367,25 @@ than sixteen bytes that ends exactly at the top of the address space
 is not written. No object of Rust or C ends there, so this is a
 condition on the caller and not a fault.
 
+A fifth function is outside the proven core: `dertos_kernel::started`,
+which prepares the registers of a task (REQ-TSK-001), 62 instructions
+(`lean/MC/Proof/KernelStarted.lean`). The compiler has put the board's
+`start` into it, which contains unsafe code, and it calls `memset`. Two
+things are new. It is the first call that returns: where the machine
+reaches `memset`, the proof takes the theorem about the bytes of
+`memset` and walks on from the state that this theorem gives. And it
+is the first function without a model: what it has to do is written in
+Lean after its source, so here the statement is read by a person
+against the source, where for the core it is the model that Aeneas
+made. That is what the shell will need (stage 6); unsafe code is no
+obstacle to this kind of proof, because the proof is about the bytes.
+The loop of this function runs as often as a register says, and is
+proven by induction over the table that it searches.
+
 Open in this stage: a function of the core with a loop whose count is
 not a constant, against its model (`pick_next` is inlined into the
-kernel's entry, which is the subject of stage 4); a call that returns,
-where `fault` only jumps; the whole layout of a task; the frame's place
+kernel's entry, which is the subject of stage 4); a call of a function
+that has a frame of its own; the whole layout of a task; the frame's place
 from the layout of the system; the statements of the loops from a tool
 or from the proofs of the source (a first tool reads from the image
 where the loops of a function are and what they write; the kernel's

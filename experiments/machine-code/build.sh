@@ -38,4 +38,7 @@ if [ -f "$KERNEL" ]; then
   python3 tools/compare.py kernel-fault KernelFault "$KERNEL"
   python3 tools/image.py kernel-memset KernelMemset "$KERNEL" memset
   python3 tools/compare.py kernel-memset KernelMemset "$KERNEL"
+  # A function of the kernel outside the core, which calls it.
+  python3 tools/image.py kernel-started KernelStarted "$KERNEL" dertos_kernel7started
+  python3 tools/compare.py kernel-started KernelStarted "$KERNEL"
 fi
