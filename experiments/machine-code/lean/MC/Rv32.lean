@@ -317,6 +317,67 @@ theorem copy_copy (s : State) (a b : Word) (n m : Nat) (h : n + m ≤ (a - b).to
       simp only [hs, hout, reduceIte]
     · rfl
 
+/-! Memory rewritten place by place: what a loop leaves that stores
+something computed. -/
+
+@[simp] theorem patch_get (s : State) (a : Word) (n : Nat) (f : Word → BitVec 8) (q : Reg) :
+    (s.patch a n f).get q = s.get q := by
+  cases s; rfl
+@[simp] theorem patch_pc (s : State) (a : Word) (n : Nat) (f : Word → BitVec 8) :
+    (s.patch a n f).pc = s.pc := rfl
+theorem patch_mem (s : State) (a x : Word) (n : Nat) (f : Word → BitVec 8) :
+    (s.patch a n f).mem x = if (x - a).toNat < n then f x else s.mem x := rfl
+theorem patch_jump (s : State) (p a : Word) (n : Nat) (f : Word → BitVec 8) :
+    (s.jump p).patch a n f = (s.patch a n f).jump p := rfl
+theorem patch_set (s : State) (r : Reg) (v a : Word) (n : Nat) (f : Word → BitVec 8) :
+    (s.set r v).patch a n f = (s.patch a n f).set r v := by
+  unfold set; split <;> rfl
+
+theorem patch_zero (s : State) (a : Word) (f : Word → BitVec 8) : s.patch a 0 f = s := by
+  cases s; simp [patch]
+
+/-- A word outside a rewritten area is as it was. -/
+theorem patch_word_ne (s : State) {a x : Word} (n : Nat) (f : Word → BitVec 8)
+    (h : n ≤ (x - a).toNat ∧ (x - a).toNat + 4 ≤ 2 ^ 32) : (s.patch a n f).word x = s.word x := by
+  have h0 : ¬(x - a).toNat < n := by omega
+  have h1 : ¬(x + 1 - a).toNat < n := by bv_omega
+  have h2 : ¬(x + 2 - a).toNat < n := by bv_omega
+  have h3 : ¬(x + 3 - a).toNat < n := by bv_omega
+  simp only [word, patch_mem, h0, h1, h2, h3, reduceIte]
+
+/-- A byte stored, and the places after it rewritten. -/
+theorem patch_store (s : State) (a : Word) (n : Nat) (f : Word → BitVec 8) (h : n < 2 ^ 32) :
+    (s.store a (f a)).patch (a + 1#32) n f = s.patch a (n + 1) f := by
+  obtain ⟨pc, reg, mem⟩ := s
+  simp only [patch, store, State.mk.injEq, true_and]
+  funext x
+  by_cases hx : x = a
+  · subst hx
+    have c1 : ¬(x - (x + 1#32)).toNat < n := by bv_omega
+    have c2 : (x - x).toNat < n + 1 := by bv_omega
+    simp only [c1, c2, reduceIte]
+  · have e : (x - a).toNat = (x - (a + 1#32)).toNat + 1 := by bv_omega
+    have c : ((x - a).toNat < n + 1) = ((x - (a + 1#32)).toNat < n) := propext (by omega)
+    simp only [c, hx, reduceIte]
+
+/-- A word stored, and the places after it rewritten. -/
+theorem patch_put (s : State) (a : Word) (n : Nat) (f : Word → BitVec 8) (h : n + 4 ≤ 2 ^ 32) :
+    (s.put a (f (a + 3) ++ f (a + 2) ++ f (a + 1) ++ f a)).patch (a + 4#32) n f =
+      s.patch a (n + 4) f := by
+  have e0 : (f (a + 3) ++ f (a + 2) ++ f (a + 1) ++ f a).extractLsb 7 0 = f a := by
+    ext i hi; simp; grind
+  have e1 : (f (a + 3) ++ f (a + 2) ++ f (a + 1) ++ f a).extractLsb 15 8 = f (a + 1) := by
+    ext i hi; simp; grind
+  have e2 : (f (a + 3) ++ f (a + 2) ++ f (a + 1) ++ f a).extractLsb 23 16 = f (a + 2) := by
+    ext i hi; simp; grind
+  have e3 : (f (a + 3) ++ f (a + 2) ++ f (a + 1) ++ f a).extractLsb 31 24 = f (a + 3) := by
+    ext i hi; simp; grind
+  unfold put
+  rw [e0, e1, e2, e3, show a + 4#32 = a + 3 + 1#32 by bv_omega, patch_store _ _ _ _ (by omega),
+    show a + 3 = a + 2 + 1#32 by bv_omega, patch_store _ _ _ _ (by omega),
+    show a + 2 = a + 1 + 1#32 by bv_omega, patch_store _ _ _ _ (by omega),
+    show a + 1 = a + 1#32 from rfl, patch_store _ _ _ _ (by omega)]
+
 /-- A constant added to a register is written with the register first, as
 an address at a constant distance. -/
 theorem const_add_get (s : State) (n : Nat) (r : Reg) :
@@ -394,6 +455,9 @@ theorem stores_word (s : State) (p d0 d1 d2 d3 : Word) (b0 b1 b2 b3 : BitVec 8)
     show p + d0 + 1 = p + (d0 + 1#32) by bv_omega, store_mem_ne _ _ (by bv_omega),
     store_mem_ne _ _ (by bv_omega), store_mem_same, store_mem_ne _ _ (by bv_omega),
     store_mem_ne _ _ (by bv_omega), store_mem_ne _ _ (by bv_omega), store_mem_same]
+
+/-- All bits of a word turned over, as code does it. -/
+theorem flipped (x : Word) : x ^^^ 4294967295#32 = ~~~x := BitVec.xor_allOnes
 
 /-- A byte that was loaded and is stored again. -/
 theorem low_byte (b : BitVec 8) : (b.zeroExtend 32).extractLsb 7 0 = b := by
@@ -498,6 +562,15 @@ theorem Loaded.copy {s : State} {base a b : Word} {bytes : Array (BitVec 8)} {n 
   have hout : ¬(base + BitVec.ofNat 32 i - a).toNat < n := by
     have := ha.after; have := ha.before; bv_omega
   simp only [State.copy_mem, hout, reduceIte]
+  exact h i hi
+
+/-- Code that lies apart from an area that was rewritten is still loaded. -/
+theorem Loaded.patch {s : State} {base a : Word} {bytes : Array (BitVec 8)} {n : Nat}
+    {f : Word → BitVec 8} (h : Loaded s.mem base bytes) (ha : Apart base bytes.size a n) :
+    Loaded (s.patch a n f).mem base bytes := fun i hi => by
+  have hout : ¬(base + BitVec.ofNat 32 i - a).toNat < n := by
+    have := ha.after; have := ha.before; bv_omega
+  simp only [State.patch_mem, hout, reduceIte]
   exact h i hi
 
 /-- Code that lies apart from an area that was filled is still loaded. -/
@@ -682,6 +755,7 @@ macro "loaded" : tactic =>
          focus (intro i hi; have := Clear.out ‹Clear _ _ _› i hi; bv_omega))
       | (with_reducible refine Loaded.fill ?_ ?_; rotate_left; focus apart_base)
       | (with_reducible refine Loaded.copy ?_ ?_; rotate_left; focus apart_base)
+      | (with_reducible refine Loaded.patch ?_ ?_; rotate_left; focus apart_base)
       | (with_reducible refine Loaded.put_apart ?_ ?_; rotate_left; focus apart_base)
       | (with_reducible refine Loaded.store_apart ?_ ?_; rotate_left; focus apart_base)))
 
@@ -700,7 +774,7 @@ macro "tidy" : tactic =>
   `(tactic| ((try (simp only [State.set_get, State.jump_get, State.get_zero, State.set_pc,
                State.jump_pc, State.set_mem, State.jump_mem, State.set_word, State.jump_word,
                State.store_get, State.put_get, State.store_pc, State.put_pc, State.fill_get,
-               State.fill_pc, State.copy_get, State.copy_pc]));
+               State.fill_pc, State.copy_get, State.copy_pc, State.patch_get, State.patch_pc]));
              (try (simp only [*, reduceIte, BitVec.ofNat_eq_ofNat, BitVec.reduceEq,
                BitVec.reduceAdd, BitVec.reduceSignExtend, BitVec.reduceToNat, BitVec.reduceAppend,
                BitVec.reduceShiftLeft, BitVec.reduceUShiftRight, BitVec.reduceSShiftRight,
@@ -717,7 +791,7 @@ macro "tidy" : tactic =>
              (try (simp (disch := first | bv_omega | fail) only [taken, passed]));
              (try (simp only [State.jump_jump, State.set_jump, State.set_set, State.set_zero, orderSets,
                State.store_jump, State.store_set, State.put_jump, State.put_set, State.fill_jump,
-               State.fill_set, State.copy_jump, State.copy_set]))))
+               State.fill_set, State.copy_jump, State.copy_set, State.patch_jump, State.patch_set]))))
 
 /-- That the code is loaded in the state that runs, and where that state is. -/
 macro "is_loaded" : tactic =>

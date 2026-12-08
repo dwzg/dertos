@@ -46,4 +46,7 @@ if [ -f "$KERNEL" ]; then
   python3 tools/compare.py kernel-memcmp KernelMemcmp "$KERNEL"
   python3 tools/image.py kernel-memcpy KernelMemcpy "$KERNEL" memcpy
   python3 tools/compare.py kernel-memcpy KernelMemcpy "$KERNEL"
+  # A function of the kernel with a frame of its own, which calls both.
+  python3 tools/image.py kernel-get KernelGet "$KERNEL" 7ContextE3get
+  python3 tools/compare.py kernel-get KernelGet "$KERNEL"
 fi

@@ -257,9 +257,6 @@ theorem twenty (c : Nat) :
     BitVec.ofNat 32 c <<< 4 + BitVec.ofNat 32 c <<< 2 = BitVec.ofNat 32 (20 * c) := by
   bv_omega
 
-/-- All bits of a word turned over, as the code does it. -/
-theorem flipped (x : Word) : x ^^^ 4294967295#32 = ~~~x := BitVec.xor_allOnes
-
 /-- A word of the frame, read after the stores to the frame and to what
 is returned. -/
 macro "framed" : tactic =>
@@ -354,7 +351,7 @@ theorem started_bytes (s : State) (count : Nat) (hload : Loaded s.mem entry code
       s.get 12#5 + (20#32 * stackIndex s + 12#32) by bv_omega,
     through_frame s _ _ _ _ (hfr.of_off hr8), through_frame s _ _ _ _ (hfr.of_off hr12),
     show s.word (s.get 12#5 + (20#32 * stackIndex s + 8#32)) = stackBase s from rfl,
-    show s.word (s.get 12#5 + (20#32 * stackIndex s + 12#32)) = stackSize s from rfl, flipped]
+    show s.word (s.get 12#5 + (20#32 * stackIndex s + 12#32)) = stackSize s from rfl, State.flipped]
   clear hr8 hr12 hoff
   by_cases h3 : (stackBase s).toNat + (stackSize s).toNat < 2 ^ 32
   swap

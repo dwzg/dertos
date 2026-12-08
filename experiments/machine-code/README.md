@@ -5,7 +5,7 @@ nothing in a shipped image depends on it.
 
 ## TL;DR
 
-One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. A fifth is a function of the kernel outside the proven core, `started`, which prepares the registers of a task, contains unsafe code of the board, and calls `memset`: Lean proves that its 62 instructions return what its source says, and the proof takes the call with the theorem about `memset` and goes on after the return. Two more functions of the compiler's library are proven as well: `memcmp`, and `memcpy`, which the kernel calls in 41 places, for two areas that lie alike in a word or are shorter than sixteen bytes. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and seventeen of its thirty-one forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand.
+One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. A fifth is a function of the kernel outside the proven core, `started`, which prepares the registers of a task, contains unsafe code of the board, and calls `memset`: Lean proves that its 62 instructions return what its source says, and the proof takes the call with the theorem about `memset` and goes on after the return. Two more functions of the compiler's library are proven as well: `memcmp`, and `memcpy`, which the kernel calls in 41 places, for two areas that lie alike in a word or are shorter than sixteen bytes. A sixth subject is the function with which the kernel reads what it keeps twice, `Twice::get`: 50 instructions with a frame of 272 bytes, a loop and three calls of those two. Lean proves that it returns the value exactly if every byte of the second copy is the byte of the first, inverted, and that it changes nothing but its frame and its result. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and seventeen of its thirty-one forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand.
 
 ## ELI5
 
@@ -349,6 +349,71 @@ of these numbers. It does not say that the statement is what was meant:
 a statement that agrees with the bytes and with a misreading of the
 source would pass. Reading it against the source stays a person's work.
 
+### A function with a frame, which calls three others
+
+The kernel keeps what it must not lose twice, the second time with every
+bit inverted, and reads it only through `Twice::get`, which compares the
+two (REQ-KRN-004). In the source that is one line. In the image, for the
+registers of a task, it is 50 instructions at `0x8000439c` with a frame
+of 272 bytes: a loop inverts 31 words of the first copy into the frame,
+`memcpy` moves them to another place in the frame, the last word is
+compared on its own, `memcmp` compares the rest with the second copy, and
+`memcpy` writes the value to where the result goes. The move inside the
+frame does nothing for the result; 124 of the 272 bytes are there for it.
+
+What it has to do is three lines (`lean/MC/Proof/KernelGet.lean`,
+`Fits`): the two copies fit if each of the 128 bytes of the second is
+the byte of the first, inverted. The theorem `get_bytes`: from the first
+instruction the machine comes to the return address, and at the address
+that `a0` held there is a one and the 128 bytes of the value, if the
+copies fit, and a zero if they do not. Every register that a function
+keeps is as it was, and so is memory but for the result and the 272
+bytes below the stack pointer.
+
+- **Two halves, joined by what is known.** The first half ends when the
+  first call has returned; the second begins there. The first does not
+  give the second a state written out, as the loops do, but a state of
+  which some things are known: where the machine is, the registers,
+  four words of the frame, the bytes of the inverted copy, and that the
+  rest of memory is as it was. That is how every proof here begins, at its entry. Each half is
+  then a proof of its own, and the theorem about the whole is some
+  forty lines that carry the facts from the one to the other.
+- **A frame as a statement.** "Memory is as it was but for 272 bytes
+  below the stack pointer" is what a caller needs of a function with a
+  frame: its own frame lies above and is not touched. On the ways that
+  `get` takes through `memcpy` that function stores nothing in its own
+  frame, so nothing is written below the 272 bytes either.
+- **What the loop leaves.** The loop stores words that it computes, so
+  neither `fill` nor `copy` says what it leaves. A third notion does,
+  of which those two are cases: `patch`, the state in which an area
+  holds what a function says of each place.
+- **Three calls.** Each is one application of the theorem about the
+  callee. For `memcmp` that theorem gives a value, and a lemma about it
+  turns "the value is zero" into "the bytes are equal".
+
+Assumed: the frame, the result and the value lie apart from each other;
+the frame and the result lie apart from the code; the frame is in the
+address space and the result ends below its top; and the result and the
+value lie alike in a word, which `memcpy` is proven for.
+
+Three axioms, 15 seconds, about 480 lines. Twelve wrong statements were
+tried as for `started`:
+
+| Wrong in the statement | Rejected |
+|---|---|
+| the second copy lies 128 bytes after the first -> 124 | yes |
+| a copy has 128 bytes -> 124 | yes |
+| a copy has 128 bytes -> 132 | yes |
+| the second copy is the first with every bit inverted -> the first | yes |
+| a value is marked 1 -> 2 | yes |
+| no value is marked 0 -> 1 | yes |
+| the value is returned from byte 4 on -> from byte 8 on | yes |
+| 128 bytes are returned -> 132 | yes |
+| what is returned is the first copy -> the second | yes |
+| memory is as it was but for 132 bytes of the result -> 128 | yes |
+| memory is as it was but for a frame of 272 bytes -> 256 | yes |
+| the machine returns to the address in ra -> in t0 | yes |
+
 ## How
 
 - `lean/MC/Machine.lean`: a machine with a program counter, 32 registers
@@ -417,14 +482,15 @@ source would pass. Reading it against the source stays a person's work.
   time, so the walk goes round twice. One lemma says what the body does
   to one task, in any state, and is used twice.
 - A loop that stores is stated with `State.fill`, the state with an
-  area of memory set to one byte, or with `State.copy`, the state with
-  an area holding what another held. Lemmas say that a store next to
+  area of memory set to one byte, with `State.copy`, the state with an
+  area holding what another held, or with `State.patch`, the state with
+  an area holding what a function says of each place. Lemmas say that a store next to
   such an area gives a larger one, that two areas side by side are one,
   and that code apart from the area is still loaded; the tactics move a
   `fill` or a `copy` below the writes to registers, as they do with
   stores.
-- `tools/compare.py` compares the decoder with a disassembler: all 504
-  instructions of the ten different machine codes agree.
+- `tools/compare.py` compares the decoder with a disassembler: all 554
+  instructions of the eleven different machine codes agree.
 
 ## What it does not show
 
@@ -481,19 +547,21 @@ source would pass. Reading it against the source stays a person's work.
   table and says nothing else. And an effect has other forms than the
   three that these functions return, which `EffectAt` does not
   describe.
-- **One call, of the simplest kind.** `started` calls `memset` and goes
-  on. `memset` has no frame and calls nothing, so the proof did not have
-  to say what a callee does to the stack below the caller's frame. The
-  theorem about a callee with a frame has to say that, and the kernel's
-  entry calls such functions.
-- **What `started` has to do is written by hand.** For the functions of
-  the core the statement is the model that Aeneas made, which nobody
-  wrote. Here it is thirty lines of Lean that a person has to read
-  against twenty lines of Rust in three crates. The theorem also
-  assumes where things lie: the frame apart from the result and from
-  both tables, the code apart from the frame and the result. In a
-  system that follows from the layout, which is not part of the
-  statement. And the code is compiled for a table of two tasks.
+- **No call of a function with a frame.** `started` and `get` call
+  `memset`, `memcpy` and `memcmp`, which store nothing on the stack on
+  the ways that are proven. `get` has a frame, and its theorem says what
+  a caller needs: nothing changes but 272 bytes below the stack pointer
+  and the result. No proof has used a theorem of that kind at a call
+  yet; the kernel's entry is where that happens.
+- **What `started` and `get` have to do is written by hand.** For the
+  functions of the core the statement is the model that Aeneas made,
+  which nobody wrote. For `started` it is thirty lines of Lean that a
+  person has to read against twenty lines of Rust in three crates; for
+  `get` three lines against one. The theorems also assume where things
+  lie: the frame apart from the result and from what is read, the code
+  apart from the frame and the result. In a system that follows from
+  the layout, which is not part of the statement. And `started` is
+  compiled for a table of two tasks.
 - **`memset` and `memcpy` are proven for an area below the top of the
   address space.** The theorems assume that the address after the last
   byte is still an address. Rust and C promise that of every object, so
@@ -667,12 +735,12 @@ source would pass. Reading it against the source stays a person's work.
 ./check.sh                        # checks every proof here, four minutes
 ./build.sh                        # compiles and links again, writes the Lean data again
 python3 tools/layouts.py          # tries wrong layouts against the proofs, twenty minutes
-python3 tools/statements.py       # tries wrong statements of `started`, twelve minutes
+python3 tools/statements.py       # tries wrong statements of `started` and `get`, sixteen minutes
 python3 tools/outline.py ../../target/riscv32imac-unknown-none-elf/release/check images_intact
                                   # the loops of a function of an image
 ```
 
-`build.sh` also reads `images_intact`, `set` and `fault` from the kernel
+`build.sh` also reads the functions of the kernel
 of the system `check`, if `cargo xtask qemu riscv32-virt` has built it.
 
 `check.sh` needs only Lean, as `proofs/` has it. `build.sh` also needs `riscv64-elf-gcc` and

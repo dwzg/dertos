@@ -49,6 +49,10 @@ on. -/
 def copy (s : State) (a b : Word) (n : Nat) : State :=
   { s with mem := fun x => if (x - a).toNat < n then s.mem (b + (x - a)) else s.mem x }
 
+/-- Writes to the `n` places from `a` on what `f` says of each. -/
+def patch (s : State) (a : Word) (n : Nat) (f : Word → BitVec 8) : State :=
+  { s with mem := fun x => if (x - a).toNat < n then f x else s.mem x }
+
 /-- Four bytes of memory, the least significant first. -/
 def word (s : State) (a : Word) : Word :=
   s.mem (a + 3) ++ s.mem (a + 2) ++ s.mem (a + 1) ++ s.mem a

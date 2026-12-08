@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
-"""Tries wrong statements of `started` against its bytes.
+"""Tries wrong statements of `started` and of `get` against their bytes.
 
-What `started` has to do is written by hand (lean/MC/Proof/KernelStarted.lean).
-Each case changes one thing in that statement, in every place of the file
-where it is written, and checks the file again. A proof that still passes
-does not depend on what was changed.
+What these two have to do is written by hand (lean/MC/Proof/KernelStarted.lean,
+lean/MC/Proof/KernelGet.lean). Each case changes one thing in such a
+statement, in every place of the file where it is written, and checks the
+file again. A proof that still passes does not depend on what was changed.
 
-Run after ./check.sh. Takes about twelve minutes. The file is put back.
+Run after ./check.sh: `statements.py` for both, or with `started` or `get`.
+Takes about twelve minutes for `started` and four for `get`. The files are
+put back.
 """
 import pathlib
 import subprocess
+import sys
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
-PROOF = HERE / "lean/MC/Proof/KernelStarted.lean"
 
-CASES = [
+STARTED = [
     ("the stack's region is named at byte 36 -> 32", [("+ 36#32", "+ 32#32")]),
     ("an entry of the table of tasks has 48 bytes -> 40", [("48#32", "40#32")]),
     ("an entry of the table of regions has 20 bytes -> 24", [("20#32 *", "24#32 *")]),
@@ -35,25 +37,58 @@ CASES = [
      [("132 ≤ (x - s.get 10#5).toNat → u.mem x = s.mem x", "128 ≤ (x - s.get 10#5).toNat → u.mem x = s.mem x")]),
 ]
 
+GET = [
+    ("the second copy lies 128 bytes after the first -> 124",
+     [("p + 128#32 + BitVec.ofNat 32 i", "p + 124#32 + BitVec.ofNat 32 i")]),
+    ("a copy has 128 bytes -> 124", [("∀ i, i < 128 → m (p", "∀ i, i < 124 → m (p")]),
+    ("a copy has 128 bytes -> 132", [("∀ i, i < 128 → m (p", "∀ i, i < 132 → m (p")]),
+    ("the second copy is the first with every bit inverted -> the first",
+     [("= ~~~m (p + BitVec.ofNat 32 i)", "= m (p + BitVec.ofNat 32 i)")]),
+    ("a value is marked 1 -> 2", [("u.word (s.get 10#5) = 1#32", "u.word (s.get 10#5) = 2#32")]),
+    ("no value is marked 0 -> 1", [("u.word (s.get 10#5) = 0#32", "u.word (s.get 10#5) = 1#32")]),
+    ("the value is returned from byte 4 on -> from byte 8 on",
+     [("u.mem (s.get 10#5 + 4#32 + BitVec.ofNat 32 i)", "u.mem (s.get 10#5 + 8#32 + BitVec.ofNat 32 i)")]),
+    ("128 bytes are returned -> 132",
+     [("∀ i, i < 128 →\n    u.mem (s.get 10#5", "∀ i, i < 132 →\n    u.mem (s.get 10#5")]),
+    ("what is returned is the first copy -> the second",
+     [("= s.mem (s.get 11#5 + BitVec.ofNat 32 i)", "= s.mem (s.get 11#5 + 128#32 + BitVec.ofNat 32 i)")]),
+    ("memory is as it was but for 132 bytes of the result -> 128",
+     [("132 ≤ (x - s.get 10#5).toNat →", "128 ≤ (x - s.get 10#5).toNat →")]),
+    ("memory is as it was but for a frame of 272 bytes -> 256",
+     [("∀ x, 272 ≤ (x - (s.get 2#5 - 272#32)).toNat → 132", "∀ x, 256 ≤ (x - (s.get 2#5 - 256#32)).toNat → 132")]),
+    ("the machine returns to the address in ra -> in t0",
+     [("u.pc = s.get 1#5 &&& ~~~1#32", "u.pc = s.get 5#5 &&& ~~~1#32")]),
+]
+
+PROOFS = {"started": ("KernelStarted", STARTED), "get": ("KernelGet", GET)}
+
+
 def main():
-    good = PROOF.read_text()
+    for which in sys.argv[1:] or PROOFS:
+        file, cases = PROOFS[which]
+        print(f"\n`{which}`\n")
+        attempt(HERE / f"lean/MC/Proof/{file}.lean", f"MC/Proof/{file}", cases)
+
+
+def attempt(proof, target, cases):
+    good = proof.read_text()
     print("| Wrong in the statement | Places | Rejected |")
     print("|---|---|---|")
     try:
-        for name, edits in CASES:
+        for name, edits in cases:
             text, places = good, 0
             for old, new in edits:
                 assert old in text, (name, old)
                 places += text.count(old)
                 text = text.replace(old, new)
-            PROOF.write_text(text)
-            run = subprocess.run([HERE / "check.sh", "MC/Proof/KernelStarted"],
+            proof.write_text(text)
+            run = subprocess.run([HERE / "check.sh", target],
                                  capture_output=True, text=True, timeout=900)
             out = run.stdout + run.stderr
             rejected = run.returncode != 0 or "error" in out or "sorry" in out
             print(f"| {name} | {places} | {'yes' if rejected else 'no'} |", flush=True)
     finally:
-        PROOF.write_text(good)
+        proof.write_text(good)
 
 
 if __name__ == "__main__":
