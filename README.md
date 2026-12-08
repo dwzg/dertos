@@ -114,6 +114,7 @@ Targets: Arm Cortex-M33 (lead), Arm Cortex-M4 and RISC-V RV32IMAC.
 | `docs/requirements/` | Numbered requirements |
 | `docs/safety/`, `docs/security/` | Safety manual (what a product must do itself), hazard analysis, threat model |
 | `docs/verification/` | Verification plan, trusted base, proof audit, the compiler, tools and their qualification |
+| `experiments/machine-code/` | Research for ADR 0031: machine code proven against a specification. Not part of the checks |
 
 ## Working with it
 

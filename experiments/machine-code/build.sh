@@ -1,0 +1,26 @@
+#!/bin/sh
+# Compiles the function five times, links each result at a fixed address and
+# writes the bytes as Lean data, with a checked lemma for every instruction.
+# Needs: the Rust toolchain of the repository, riscv64-elf-gcc, clang with
+# the RISC-V back end (CLANG, default Homebrew's), and Lean as for proofs/.
+set -e
+cd "$(dirname "$0")"
+CLANG=${CLANG:-/opt/homebrew/opt/llvm/bin}
+ARCH="-march=rv32imac -mabi=ilp32 -Os -ffreestanding"
+CXX="-fno-exceptions -fno-rtti -std=c++20"
+mkdir -p img
+(cd rust && cargo build --release)
+riscv64-elf-gcc $ARCH -c c/checksum.c -o img/gcc-c.o
+riscv64-elf-g++ $ARCH $CXX -c cpp/checksum.cpp -o img/gcc-cpp.o
+"$CLANG/clang" --target=riscv32-unknown-elf $ARCH -c c/checksum.c -o img/clang-c.o
+"$CLANG/clang++" --target=riscv32-unknown-elf $ARCH $CXX -c cpp/checksum.cpp -o img/clang-cpp.o
+link() { riscv64-elf-ld -m elf32lriscv --gc-sections -T link.ld -o "img/$1.elf" "$2"; }
+link rust rust/target/riscv32imac-unknown-none-elf/release/libleaf.a
+for name in gcc-c gcc-cpp clang-c clang-cpp; do link $name img/$name.o; done
+./check.sh MC/Rv32
+python3 tools/image.py rust Rust
+python3 tools/image.py clang-c ClangC
+python3 tools/image.py clang-cpp ClangCpp
+python3 tools/image.py gcc-cpp GccCpp
+python3 tools/image.py gcc-c GccC
+for pair in "rust Rust" "gcc-cpp GccCpp" "gcc-c GccC"; do python3 tools/compare.py $pair; done

@@ -1,0 +1,4 @@
+[build]
+target = "riscv32imac-unknown-none-elf"
+[target.'cfg(target_os = "none")']
+rustflags = ["-C", "jump-tables=no"]

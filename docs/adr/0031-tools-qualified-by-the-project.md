@@ -1,12 +1,14 @@
 # ADR 0031: The tools are qualified by the project itself
 
 Date: 2026-12-08. Status: accepted as the plan. Step 1 is written
-(`docs/verification/tool-qualification.md`); steps 2 and 3 are not built
-yet. It adds to ADR 0008 and takes nothing back.
+(`docs/verification/tool-qualification.md`). Step 2 is not begun. Of
+step 3 the survey is done and the first experiment is in work
+(`experiments/machine-code/`). It adds to ADR 0008 and takes nothing
+back.
 
 ## TL;DR
 
-DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence.
+DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written, and for one small function the bytes that three compilers made from Rust, C and C++ are proven against one specification; the processor model under that proof is still a small hand-written one.
 
 ## ELI5
 
@@ -145,6 +147,80 @@ In this order, each stage with a result that decides about the next:
 It has to run without a person in the end, because every build gives
 new machine code. Each stage may fail or cost too much; a negative
 result is written down as one, with what stopped it.
+
+#### Stage 1, the survey (2026-12-08)
+
+What follows was read in the projects' own repositories and papers on
+that day, and is marked where this project tried it itself.
+
+- **RISC-V has a model that Lean can use.** The official model (Sail,
+  BSD-2-Clause) covers RV32IMAC, machine and user mode, traps and
+  physical memory protection, and its compiler writes Lean. Every use
+  that was found is for 64 bits. Tried here: the released compiler
+  (0.20.3) cannot translate the model's release 0.17; the compiler built
+  from its source (commit `e9e7eb3`) writes the 32-bit model in seven
+  minutes: 180 files, 183 000 lines. Lean (4.34.1) then rejects two of
+  the files at three places, each time because a line was broken where
+  Lean's layout rules do not allow it. With those places repaired by
+  hand the whole model builds, in about six minutes on eight cores, no
+  process above 3 GiB.
+- **The model brings axioms of its own**: 75, all in one hand-written
+  file, for what it leaves to the platform (the terminal, reservations,
+  random bits, floating point). They state no fact, they name functions
+  without a definition. Tried here: every theorem that mentions the
+  model's `execute` depends on such axioms, because that is one
+  definition for all instructions.
+- **Its Lean support library has no licence** (`rems-project/lean-sail`).
+  Asked upstream on 2026-12-08 (its issue 28). Until that is answered
+  nothing in this repository depends on it (ADR 0006).
+- **The Arm M profile has no open model** that a machine can read, in
+  any proof assistant; the published ones are for the A profile.
+- **What was done before.** Proven compilers do not compile this kernel
+  (CompCert: C, and not open source for every use; CakeML and Bedrock2:
+  languages of their own). The checkers for LLVM's back ends cover
+  neither of our targets. The pattern that fits is the one of seL4's binary
+  verification, in one proof assistant: prove the image against the
+  functions that the proofs are already about. In 2026 several projects
+  proved RISC-V machine code against the Sail model inside Lean, with a
+  lemma for every instruction form and no solver.
+- **What a proof may rest on.** Since Lean 4.29, `bv_decide` adds one
+  axiom for each call, which says that Lean's own checker accepted the
+  solver's certificate when it was run as compiled code. No way was
+  found to have the kernel check it instead. Seen here: the axiom is named
+  `…._native.bv_decide.ax_…`.
+- **No second compiler for Rust** builds our targets today.
+
+Decided by the project's owner on 2026-12-08, as recommended:
+
+1. `bv_decide` is used while a proof is developed, and no proof that
+   is kept depends on it; the rule of three axioms stays. Whether a
+   narrow exception is worth it is decided when the experiments show
+   how many facts need it.
+2. For Arm the project writes its own model of the instructions that
+   the images use, checked by tests, and says in the assurance case
+   that this is less than the RISC-V model. Arm is to be asked for a
+   machine-readable specification of the M profile.
+3. Whole kernel entries are proven, with the build as it is; marking
+   functions so that the compiler keeps them apart comes only if the
+   experiments show that it is needed.
+4. The model's own axioms become a listed, reviewed exception when the
+   model is used, or the model is cut down so that they do not occur.
+
+#### Stage 2, the first function (2026-12-08, in work)
+
+`experiments/machine-code/`, with what it shows and what it does not.
+`checksum::with` was compiled by `rustc`, by `clang` and by `gcc` from
+Rust, C and C++. Three different machine codes came out: `rustc` and
+`clang` gave the same 38 bytes for all three sources, `g++` a loop with
+other registers, and `gcc` for C a table of 256 words in place of the
+loop. For the first two Lean proves one statement about the bytes (they
+return the checksum of the specification, and leave memory and the
+kept registers alone), with the three axioms and in seconds, and for
+the Rust image also that it returns what the Aeneas model returns.
+
+Open in this stage: the third machine code; lemmas that tie the small
+hand-written machine of the experiment to the Sail model; the function
+taken from a real kernel image, where it is inlined.
 
 ## What this does not give
 
