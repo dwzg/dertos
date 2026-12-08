@@ -1,6 +1,7 @@
 # ADR 0031: The tools are qualified by the project itself
 
-Date: 2026-12-08. Status: accepted as the plan; nothing of it is built
+Date: 2026-12-08. Status: accepted as the plan. Step 1 is written
+(`docs/verification/tool-qualification.md`); steps 2 and 3 are not built
 yet. It adds to ADR 0008 and takes nothing back.
 
 ## TL;DR
@@ -58,6 +59,11 @@ code uses. Three steps, each a piece of work with its own end.
   machines build the same images.
 - Done when the documents exist, every tool has a row, and each gap is
   named with the step that closes it.
+- Written on 2026-12-08 as one document,
+  `docs/verification/tool-qualification.md`: 9 tools of the first class,
+  11 of the second, 10 gaps. The clauses are still from memory (its gap
+  G1), and the gaps that are small pieces of work of their own (G5 to
+  G10) are open.
 
 ### Step 2: validate the compiler where we use it
 

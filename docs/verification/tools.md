@@ -2,6 +2,8 @@
 
 All tools are open source and free (ADR 0006). Versions are pinned; change
 one only deliberately, in its own change, and re-run `cargo xtask ci`.
+What a fault of each tool can do, and what to repeat when one changes:
+`tool-qualification.md`.
 
 ## TL;DR
 

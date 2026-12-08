@@ -49,7 +49,9 @@ evidence.
 
 - Clause-level mapping to IEC 61508-3 once the text is available.
 - Qualification of the tools by the project itself, the compiler first
-  (ADR 0031): planned, not begun.
+  (ADR 0031): the tools are classified and the gaps named
+  (`docs/verification/tool-qualification.md`); the validation of the
+  compiler and the check of the image are not begun.
 - Roles and independence of review: today there is one developer and one AI
   assistant; an assessment would need an independent reviewer. The proof
   audit (`docs/verification/proof-audit.md`) is a second reading by
