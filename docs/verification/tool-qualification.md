@@ -131,14 +131,33 @@ and answers for that itself.
 
 ### Two unrelated machines, the same images
 
-Not shown yet (G6). `cargo xtask reproducible` shows that one machine
-builds the same images twice from nothing. The development machine
-(arm64, macOS) and the hosted runner (x86-64, Linux) both build every
-image in every run, while the hosted checks are on, but nothing compares
-what they built. If they agree
-byte for byte, a compiler that was tampered with on one of them, or a
-fault of the compiler that depends on the machine it runs on, shows as
-a difference.
+Shown in part, by hand (G6). `cargo xtask reproducible` shows that one
+machine builds the same images twice from nothing. If two unrelated
+machines agree byte for byte, a compiler that was tampered with on one of
+them, or a fault of the compiler that depends on the machine it runs on,
+shows as a difference.
+
+On 2026-12-08 the bytes that are loaded were compared for one commit
+(`c869cff`), built on the development machine (arm64, macOS) and on a
+second machine (x86-64, Linux, in the container): all 124 linked programs
+of the three emulated boards.
+
+- 114 are the same byte for byte.
+- 10 differ: five tasks, each on the Cortex-M4 and on the RISC-V board. In
+  the one that was looked at, the functions are the same, with the same
+  sizes, and two functions of `dertos-user` lie in the other order.
+- The cause is in the names. The compiler gives every crate a name with a
+  hash, and the hash depends on the machine that the compiler runs on: on
+  one machine a build in another directory gives the same names and the
+  same bytes, on the other machine other names. The linker's order of
+  functions follows the names.
+
+So a kernel image, a first stage and most tasks are the same from both
+machines, and the rest is the same code in another order. That is no
+fault, but it is not the same image: what was tested is what ships only
+if both come from one kind of machine. The container is that machine for
+a product. Nothing compares the builds in every run yet, and the files
+with their debug information differ throughout.
 
 ## Gaps
 
@@ -149,7 +168,7 @@ a difference.
 | G3 | Compiler, linker, `cargo`, `llvm-objcopy` and the translation to Lean are believed | Step 3 of ADR 0031: the bytes of the image proven against the model |
 | G4 | The generator and the image tools are tested, not proven; a fault that the validator and the start-up checks do not see would pass (a region in memory that does not exist on a real chip) | Step 3 for what is in the image; the hardware phase for the layout of a real board |
 | G5 | Compiled library files for Lean come from a cache and are used as they are; a changed file could carry a false theorem | Check the proofs again from an export with a second checker, or build the libraries from source at each change of version; to be decided |
-| G6 | Nothing compares the images of two unrelated machines | `cargo xtask reproducible` prints one digest over all images; the hosted run compares it with the one in the repository |
+| G6 | The images of two unrelated machines were compared once, by hand: 114 of 124 are the same, 10 have two functions in the other order | A digest of the loaded bytes of every image from `cargo xtask reproducible`, compared between the machines in every run; names of crates that do not depend on the machine, or one kind of machine named as the one that builds |
 | G7 | The OCaml packages that Aeneas and Charon are built with are not fixed | Keep the list that `opam` writes of a switch, and build from it |
 | G8 | Not every check of `cargo xtask` has a planted fault (`documents`, `tools`' reading of versions, `deny`'s configuration) | A planted fault each, in `deep` |
 | G9 | The container starts from an image named by a tag, installs packages of the day, and runs install scripts fetched at build time, one of them from a branch | Name the image by digest, the scripts by commit and digest |
