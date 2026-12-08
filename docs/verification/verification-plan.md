@@ -29,6 +29,18 @@ describes the environment, with every tool at its pinned version). There
 Kani checks two harnesses side by side instead of four (`KANI_JOBS=2`): the
 largest one needs 5 GiB of memory, and a hosted runner has 16.
 
+Since 2026-12-08 the hosted checks are switched off, for as long as the
+repository is not public. Until they or a second machine run the checks
+again, `cargo xtask ci` runs on the development machine before every
+change is pushed, and `cargo xtask deep` before a change of the core, the
+shell or the checks is. What is lost meanwhile is the second machine: a
+pass on another processor and operating system, in a fresh environment.
+It was lost earlier than that day: a hosted run takes about eighty
+minutes, and a newer change replaces a run that has not finished. The
+last run that finished is that of commit `4ec56ea`; the runs of the 23
+changes after it were cancelled by the next change each. Whatever runs
+the checks on a second machine again must let a run finish.
+
 ## How a proof is connected to the code
 
 1. `cargo xtask extract` runs Charon and Aeneas on `dertos-core` and writes

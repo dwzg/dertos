@@ -56,7 +56,8 @@ of the kernel's memory the check of its state covers.
    report says whether that closed the gap. (It did: since ADR 0024 a
    changed bit in the memory of the kernel must end in a halt or in no
    difference, or the check fails.)
-6. **It runs with `cargo xtask deep`**, and so in hosted CI. It takes a
+6. **It runs with `cargo xtask deep`**, and so wherever that runs (the
+   verification plan says where). It takes a
    minute and a quarter for the 450 runs.
 
 ### Why the memory of the kernel is changed only while the processor waits

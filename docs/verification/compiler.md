@@ -55,7 +55,8 @@ about its output in place of a certificate.
    give the same answers.
 5. **The same comparison on two more back ends.** The tests of the
    model run on the development machine (64-bit Arm) and in hosted CI
-   (x86-64).
+   (x86-64; switched off since 2026-12-08, so for now this rests on the
+   hosted runs up to commit `4ec56ea`, see the verification plan).
 6. **Run-time errors stay errors.** With overflow checks on, a sum that
    the proofs say cannot overflow would stop the system if it did, not
    wrap.

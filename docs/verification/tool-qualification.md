@@ -121,7 +121,9 @@ After the fetch, `cargo xtask tools` compares versions, not bytes. No
 check says that the compiler on the disk is still the one that was
 fetched (G10).
 
-The environment is the development machine and the hosted runner. That
+The environment is the development machine and the hosted runner (which
+is switched off since 2026-12-08, see the verification plan; until it or
+another second machine runs the checks, there is one environment). That
 they are protected is not something the repository can show; a product
 that is built from DeRTOS builds it in its own protected environment
 and answers for that itself.
@@ -131,7 +133,8 @@ and answers for that itself.
 Not shown yet (G6). `cargo xtask reproducible` shows that one machine
 builds the same images twice from nothing. The development machine
 (arm64, macOS) and the hosted runner (x86-64, Linux) both build every
-image in every run, but nothing compares what they built. If they agree
+image in every run, while the hosted checks are on, but nothing compares
+what they built. If they agree
 byte for byte, a compiler that was tampered with on one of them, or a
 fault of the compiler that depends on the machine it runs on, shows as
 a difference.

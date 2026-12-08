@@ -146,7 +146,7 @@ about a real device.
 | Evidence | The planted faults of `xtask/src/deep.rs`, each with the failure it must cause; `docs/verification/verification-plan.md` |
 | Check | `cargo xtask deep`, `cargo xtask seeds`, `cargo xtask trace`, `cargo xtask tools`, `cargo xtask documents`, `cargo xtask coverage` |
 | Rests on | The planted faults being the kind that matter |
-| Open | `deep` and `inject` are not part of `ci`; hosted CI runs them |
+| Open | `deep` and `inject` are not part of `ci`. Hosted CI last ran them to the end on commit `4ec56ea` and is switched off since 2026-12-08; they run on the development machine before a change of the core, the shell or the checks is pushed (verification plan) |
 
 ## What the case rests on, in one place
 
