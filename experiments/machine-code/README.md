@@ -5,7 +5,7 @@ nothing in a shipped image depends on it.
 
 ## TL;DR
 
-One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. A fifth is a function of the kernel outside the proven core, `started`, which prepares the registers of a task, contains unsafe code of the board, and calls `memset`: Lean proves that its 62 instructions return what its source says, and the proof takes the call with the theorem about `memset` and goes on after the return. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and fifteen of its twenty-seven forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand.
+One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. A fifth is a function of the kernel outside the proven core, `started`, which prepares the registers of a task, contains unsafe code of the board, and calls `memset`: Lean proves that its 62 instructions return what its source says, and the proof takes the call with the theorem about `memset` and goes on after the return. Two more functions of the compiler's library are proven as well: `memcmp`, and `memcpy`, which the kernel calls in 41 places, for two areas that lie alike in a word or are shorter than sixteen bytes. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and seventeen of its thirty-one forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand.
 
 ## ELI5
 
@@ -225,6 +225,56 @@ rounding. The machine got two forms of instruction, `mul` and `bgeu`.
 
 Three axioms, six seconds, about 250 lines.
 
+### Two more that the compiler brought: `memcmp` and `memcpy`
+
+The kernel image calls `memcpy` in 41 places, `memcmp` in three and
+`memset` in three. A proof of the kernel's entry needs a theorem for
+each, so the other two are proven as `memset` was
+(`lean/MC/Proof/KernelMemcmp.lean`, `lean/MC/Proof/KernelMemcpy.lean`).
+
+`memcmp` is 12 instructions: one loop that reads two areas a byte at a
+time and stores nothing. What it returns is written as a function of
+memory, `differ`: zero, or the first byte of the one area that differs
+minus its counterpart; a lemma says that this is zero exactly if the
+areas are equal. The theorem `memcmp_bytes` gives the state at the
+return address: that value in `a0`, four other registers changed,
+memory as it was. Two axioms, five seconds, about 140 lines.
+
+`memcpy` is 123 instructions: two at the name that callers use, which
+jump on, and 121 behind them with four loops. Like `memset` it copies
+single bytes up to an address that four divides, then whole words,
+then the bytes that are left. What a copying loop leaves is one
+definition again, `copy`: the state in which the `n` places from one
+address on hold the `n` bytes that lay from another address on. The
+theorem `memcpy_bytes`: with `n` in `a2`, the machine comes to the
+return address in the state
+
+    copy (a0) (a1) n, with t0, t1 and a1 to a7 changed
+
+Assumed: the two areas do not overlap; the one that is written lies
+apart from the code and ends below the top of the address space; and
+the areas are shorter than sixteen bytes or lie alike in a word (their
+addresses leave the same remainder when divided by four).
+
+The last assumption is a limit of this proof, not of the code. When
+the addresses do not lie alike, the code takes another way: it reads
+whole words where the source has them and puts each word that it
+stores together from two of them with shifts, and it uses a frame of
+16 bytes on the stack for the first and the last of them. 75 of the 123
+instructions are on that way only, and the theorem says nothing about
+them. In the kernel the copies are of whole structures at addresses
+that four divides; a proof of a caller has to show that for its call.
+
+As with `memset`, fewer than sixteen bytes that end exactly at the top
+of the address space are not copied (`nothing_at_the_top`).
+
+The machine got four forms of instruction to read these bytes: `lh`,
+`sh`, and the shifts by a register, `sll` and `srl`. All four occur
+only on the way that is not proven; they are decoded and compared with
+the disassembler, and the two shifts are tied to the official model.
+
+Three axioms, six seconds, about 290 lines.
+
 ### A call that returns, in a function outside the core
 
 `dertos_kernel::started` gives the registers with which a task starts
@@ -302,7 +352,7 @@ source would pass. Reading it against the source stays a person's work.
 ## How
 
 - `lean/MC/Machine.lean`: a machine with a program counter, 32 registers
-  and memory; thirteen kinds of instruction; a decoder for their 32-bit
+  and memory; fifteen kinds of instruction; a decoder for their 32-bit
   and their compressed forms; `run`. About 250 lines that import
   nothing, so that the official model's version of Lean reads them too.
 - `lean/MC/Rv32.lean`: what holds of a state after a write to a register
@@ -367,12 +417,14 @@ source would pass. Reading it against the source stays a person's work.
   time, so the walk goes round twice. One lemma says what the body does
   to one task, in any state, and is used twice.
 - A loop that stores is stated with `State.fill`, the state with an
-  area of memory set to one byte. Lemmas say that a store next to a
-  filled area gives a larger one, that two areas side by side are one,
+  area of memory set to one byte, or with `State.copy`, the state with
+  an area holding what another held. Lemmas say that a store next to
+  such an area gives a larger one, that two areas side by side are one,
   and that code apart from the area is still loaded; the tactics move a
-  `fill` below the writes to registers, as they do with stores.
-- `tools/compare.py` compares the decoder with a disassembler: all 369
-  instructions of the eight different machine codes agree.
+  `fill` or a `copy` below the writes to registers, as they do with
+  stores.
+- `tools/compare.py` compares the decoder with a disassembler: all 504
+  instructions of the ten different machine codes agree.
 
 ## What it does not show
 
@@ -382,9 +434,9 @@ source would pass. Reading it against the source stays a person's work.
   library for Lean has no licence yet. There Lean proves two things.
   The model's own functions for reading and writing a register do to
   its state what `get` and `set` do to the machine's, for all 32 by 32
-  pairs of registers. And for fifteen of the machine's twenty-five
-  forms of instruction (`add`, `sub`, `sltu`, `xor`, `or`, `and`;
-  `addi`, `sltiu`, `xori`, `ori`, `andi`; `lui`; `slli`, `srli`,
+  pairs of registers. And for seventeen of the machine's thirty-one
+  forms of instruction (`add`, `sub`, `sll`, `sltu`, `xor`, `srl`, `or`,
+  `and`; `addi`, `sltiu`, `xori`, `ori`, `andi`; `lui`; `slli`, `srli`,
   `srai`) the model's code leaves the registers as the machine's
   `exec` does and the memory alone. The lemmas about the registers, the instructions with
   a constant and `lui` rest on the three axioms. The other two also
@@ -392,8 +444,8 @@ source would pass. Reading it against the source stays a person's work.
   registers, five for the shifts) although no instruction of theirs
   uses one: the model defines a group of instructions in one function,
   and those groups also contain floating-point and atomic instructions,
-  parts of which the model leaves to the platform. Not tied yet: the
-  loads and stores, the branches and the jumps, which need the model's
+  parts of which the model leaves to the platform. Not tied yet:
+  `auipc` and `mul`; the loads and stores, the branches and the jumps, which need the model's
   program counter, its memory and its settings (which extensions are
   on, the privilege level); fetching and decoding, the compressed forms
   among them; and the model's step with traps and interrupts.
@@ -442,12 +494,17 @@ source would pass. Reading it against the source stays a person's work.
   both tables, the code apart from the frame and the result. In a
   system that follows from the layout, which is not part of the
   statement. And the code is compiled for a table of two tasks.
-- **`memset` is proven for an area below the top of the address
-  space.** The theorem assumes that the address after the last byte is
-  still an address. Rust and C promise that of every object, so a
-  correct caller gives it; a proof of a caller has to show it. And the
-  theorem says what the bytes of this build do, not how long they
+- **`memset` and `memcpy` are proven for an area below the top of the
+  address space.** The theorems assume that the address after the last
+  byte is still an address. Rust and C promise that of every object, so
+  a correct caller gives it; a proof of a caller has to show it. And the
+  theorems say what the bytes of this build do, not how long they
   take.
+- **`memcpy` is proven on two of its three ways.** For sixteen bytes or
+  more between addresses that do not lie alike in a word, nothing is
+  proven; that way is 75 of its 123 instructions, and the only one on
+  which it writes to its frame. A caller with such areas has no theorem
+  to use.
 - **It is not automatic.** Where a loop is, and what holds each time
   round it, was written by hand for each machine code, and so were the
   lemmas about the table version. For the kernel's function the proof is
@@ -482,7 +539,13 @@ source would pass. Reading it against the source stays a person's work.
   offset in an area and not by its address, give the tactic for "still
   loaded" only the facts about the code's own area, split a small case
   by hand, and remove facts after their use. A tool that writes such
-  proofs has to do the same.
+  proofs has to do the same. In the proof of `memcpy` two more showed.
+  A branch that cannot be decided is one that the arithmetic has to fail
+  on twice, and with the plain fact "the areas are at least `n` apart"
+  in view it searched for minutes before it failed; the same fact kept
+  inside a structure, which it does not open, cost nothing. And a true
+  equation between two addresses in view kept it from a goal that it
+  otherwise proves at once.
 - An assumption of a theorem can be shown to be needed. `memset`
   compares the first address with the address after the last. If the
   area ends exactly at the top of the address space, that address has
@@ -601,7 +664,7 @@ source would pass. Reading it against the source stays a person's work.
 
 ```sh
 (cd ../../proofs && lake build)   # the specification and the model
-./check.sh                        # checks every proof here, three and a half minutes
+./check.sh                        # checks every proof here, four minutes
 ./build.sh                        # compiles and links again, writes the Lean data again
 python3 tools/layouts.py          # tries wrong layouts against the proofs, twenty minutes
 python3 tools/statements.py       # tries wrong statements of `started`, twelve minutes

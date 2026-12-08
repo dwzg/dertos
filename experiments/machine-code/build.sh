@@ -41,4 +41,9 @@ if [ -f "$KERNEL" ]; then
   # A function of the kernel outside the core, which calls it.
   python3 tools/image.py kernel-started KernelStarted "$KERNEL" dertos_kernel7started
   python3 tools/compare.py kernel-started KernelStarted "$KERNEL"
+  # Two more that the compiler brought; `memcpy` is two functions, one after the other.
+  python3 tools/image.py kernel-memcmp KernelMemcmp "$KERNEL" memcmp
+  python3 tools/compare.py kernel-memcmp KernelMemcmp "$KERNEL"
+  python3 tools/image.py kernel-memcpy KernelMemcpy "$KERNEL" memcpy
+  python3 tools/compare.py kernel-memcpy KernelMemcpy "$KERNEL"
 fi

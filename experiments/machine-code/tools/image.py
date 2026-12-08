@@ -1,7 +1,9 @@
 """image.py <name> <Name> [<program> <function>]: a linked program as Lean
 data, with a checked decoding lemma and a step lemma for every instruction
 of one function: `checksum_with` of `img/<name>.elf`, or the function whose
-name contains <function> in another linked program.
+name contains <function> in another linked program. If several names
+contain it, the functions must lie one after the other, and are taken as
+one piece of code that begins with the first.
 
 The instructions are decoded by Lean itself (a first run prints them); what
 this script writes are hints, and each is a theorem that Lean checks."""
@@ -17,10 +19,10 @@ os.makedirs(f"{E}/img", exist_ok=True)
 def out(*cmd):
     return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
 
-found = [l.split() for l in out("riscv64-elf-nm", "-S", elf).splitlines() if function in l.split()[-1]]
-assert len(found) == 1 and len(found[0]) == 4, found
-sym = found[0]
-entry, size = int(sym[0], 16), int(sym[1], 16)
+found = sorted((int(f[0], 16), int(f[1], 16)) for f in map(str.split, out("riscv64-elf-nm", "-S", elf).splitlines())
+               if len(f) == 4 and function in f[-1])
+assert found and all(a + n == b for (a, n), (b, _) in zip(found, found[1:])), found
+entry, size = found[0][0], sum(n for _, n in found)
 sections = {}
 for l in out("riscv64-elf-objdump", "-h", elf).splitlines():
     f = l.split()

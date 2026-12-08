@@ -143,6 +143,8 @@ theorem left : ∀ r, (r = 1#5 ∨ r = 10#5 ∨ r = 11#5 ∨ kept r) →
   unfold kept
   decide
 
+set_option maxHeartbeats 400000 in
+-- Two rounds of the loop for each of the two tasks in one proof.
 /-- The first part of the code, up to where it asks what the fault means:
 the table is as after `stop` of the specification, and `a6` holds the
 address of the task that was stopped. -/

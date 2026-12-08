@@ -199,6 +199,124 @@ theorem fill_fill (s : State) (a : Word) (n m : Nat) (b : BitVec 8) (h : n + m �
       propext (by omega)
     simp only [e1, h2, reduceIte]
 
+/-! Memory copied: what a loop of loads and stores leaves. -/
+
+@[simp] theorem copy_get (s : State) (a b : Word) (n : Nat) (q : Reg) :
+    (s.copy a b n).get q = s.get q := by
+  cases s; rfl
+@[simp] theorem copy_pc (s : State) (a b : Word) (n : Nat) : (s.copy a b n).pc = s.pc := rfl
+theorem copy_mem (s : State) (a b x : Word) (n : Nat) :
+    (s.copy a b n).mem x = if (x - a).toNat < n then s.mem (b + (x - a)) else s.mem x := rfl
+theorem copy_jump (s : State) (p a b : Word) (n : Nat) :
+    (s.jump p).copy a b n = (s.copy a b n).jump p := rfl
+theorem copy_set (s : State) (r : Reg) (v a b : Word) (n : Nat) :
+    (s.set r v).copy a b n = (s.copy a b n).set r v := by
+  unfold set; split <;> rfl
+
+theorem copy_zero (s : State) (a b : Word) : s.copy a b 0 = s := by
+  cases s; simp [copy]
+
+/-- A word outside a copy is as it was. -/
+theorem copy_word_ne (s : State) {a x : Word} (b : Word) (n : Nat)
+    (h : n ≤ (x - a).toNat ∧ (x - a).toNat + 4 ≤ 2 ^ 32) : (s.copy a b n).word x = s.word x := by
+  have h0 : ¬(x - a).toNat < n := by omega
+  have h1 : ¬(x + 1 - a).toNat < n := by bv_omega
+  have h2 : ¬(x + 2 - a).toNat < n := by bv_omega
+  have h3 : ¬(x + 3 - a).toNat < n := by bv_omega
+  simp only [word, copy_mem, h0, h1, h2, h3, reduceIte]
+
+/-- A word inside a copy is the word at the same place of what was
+copied. -/
+theorem copy_word (s : State) {a x : Word} (b : Word) (n : Nat) (h : (x - a).toNat + 4 ≤ n) :
+    (s.copy a b n).word x = s.word (b + (x - a)) := by
+  have h0 : (x - a).toNat < n := by omega
+  have h1 : (x + 1 - a).toNat < n := by bv_omega
+  have h2 : (x + 2 - a).toNat < n := by bv_omega
+  have h3 : (x + 3 - a).toNat < n := by bv_omega
+  simp only [word, copy_mem, h0, h1, h2, h3, reduceIte]
+  rw [show b + (x + 1 - a) = b + (x - a) + 1 by bv_omega,
+    show b + (x + 2 - a) = b + (x - a) + 2 by bv_omega,
+    show b + (x + 3 - a) = b + (x - a) + 3 by bv_omega]
+
+/-- A byte copied, and the bytes after it. The place is none of those
+that are copied after it. -/
+theorem copy_store (s : State) (a b : Word) (n : Nat) (h : n + 1 ≤ (a - b).toNat) :
+    (s.store a (s.mem b)).copy (a + 1#32) (b + 1#32) n = s.copy a b (n + 1) := by
+  obtain ⟨pc, reg, mem⟩ := s
+  simp only [copy, store, State.mk.injEq, true_and]
+  funext x
+  have hab := (a - b).isLt
+  by_cases hx : x = a
+  · subst hx
+    have c1 : ¬(x - (x + 1#32)).toNat < n := by bv_omega
+    have c2 : (x - x).toNat < n + 1 := by bv_omega
+    have c3 : b + (x - x) = b := by bv_omega
+    simp only [c1, c2, c3, reduceIte]
+  · have e : (x - a).toNat = (x - (a + 1#32)).toNat + 1 := by bv_omega
+    by_cases hin : (x - (a + 1#32)).toNat < n
+    · have c2 : (x - a).toNat < n + 1 := by omega
+      have hs : b + 1#32 + (x - (a + 1#32)) = b + (x - a) := by bv_omega
+      have hne : ¬b + (x - a) = a := by bv_omega
+      simp only [hin, c2, hs, hne, reduceIte]
+    · have c2 : ¬(x - a).toNat < n + 1 := by omega
+      simp only [hin, c2, hx, reduceIte]
+
+/-- A word copied, and the bytes after it. -/
+theorem copy_put (s : State) (a b : Word) (n : Nat) (h : n + 4 ≤ (a - b).toNat) :
+    (s.put a (s.word b)).copy (a + 4#32) (b + 4#32) n = s.copy a b (n + 4) := by
+  have e0 : (s.word b).extractLsb 7 0 = s.mem b := by simp only [word]; ext i hi; simp; grind
+  have e1 : (s.word b).extractLsb 15 8 = s.mem (b + 1) := by simp only [word]; ext i hi; simp; grind
+  have e2 : (s.word b).extractLsb 23 16 = s.mem (b + 2) := by simp only [word]; ext i hi; simp; grind
+  have e3 : (s.word b).extractLsb 31 24 = s.mem (b + 3) := by simp only [word]; ext i hi; simp; grind
+  unfold put
+  rw [e0, e1, e2, e3]
+  have s1 : (s.store a (s.mem b)).mem (b + 1) = s.mem (b + 1) := store_mem_ne _ _ (by bv_omega)
+  have s2 : ((s.store a (s.mem b)).store (a + 1) (s.mem (b + 1))).mem (b + 2) = s.mem (b + 2) := by
+    rw [store_mem_ne _ _ (by bv_omega), store_mem_ne _ _ (by bv_omega)]
+  have s3 : (((s.store a (s.mem b)).store (a + 1) (s.mem (b + 1))).store (a + 2)
+      (s.mem (b + 2))).mem (b + 3) = s.mem (b + 3) := by
+    rw [store_mem_ne _ _ (by bv_omega), store_mem_ne _ _ (by bv_omega),
+      store_mem_ne _ _ (by bv_omega)]
+  rw [← s3, show a + 4#32 = a + 3 + 1#32 by bv_omega, show b + 4#32 = b + 3 + 1#32 by bv_omega,
+    copy_store _ _ _ _ (by bv_omega), ← s2,
+    show a + 3 = a + 2 + 1#32 by bv_omega, show b + 3 = b + 2 + 1#32 by bv_omega,
+    copy_store _ _ _ _ (by bv_omega), ← s1,
+    show a + 2 = a + 1 + 1#32 by bv_omega, show b + 2 = b + 1 + 1#32 by bv_omega,
+    copy_store _ _ _ _ (by bv_omega),
+    show a + 1 = a + 1#32 from rfl, show b + 1 = b + 1#32 from rfl,
+    copy_store _ _ _ _ (by bv_omega)]
+
+/-- Two areas copied one after the other are one. Nothing that the second
+copies was written by the first. -/
+theorem copy_copy (s : State) (a b : Word) (n m : Nat) (h : n + m ≤ (a - b).toNat) :
+    (s.copy a b n).copy (a + BitVec.ofNat 32 n) (b + BitVec.ofNat 32 n) m = s.copy a b (n + m) := by
+  obtain ⟨pc, reg, mem⟩ := s
+  simp only [copy, State.mk.injEq, true_and]
+  funext x
+  have hx := (x - a).isLt
+  have hnm : n + m ≤ 2 ^ 32 := by have := (a - b).isLt; omega
+  by_cases h2 : (x - a).toNat < n
+  · have e : (x - (a + BitVec.ofNat 32 n)).toNat = (x - a).toNat + 2 ^ 32 - n := by
+      clear h; bv_omega
+    have e1 : ¬(x - (a + BitVec.ofNat 32 n)).toNat < m := by omega
+    have e3 : (x - a).toNat < n + m := by omega
+    simp only [e1, h2, e3, reduceIte]
+  · have e : (x - a).toNat = (x - (a + BitVec.ofNat 32 n)).toNat + n := by clear h; bv_omega
+    have e1 : ((x - (a + BitVec.ofNat 32 n)).toNat < m) = ((x - a).toNat < n + m) :=
+      propext (by omega)
+    simp only [e1, h2, reduceIte]
+    split
+    · rename_i hin
+      have hout : ¬(b + (x - a) - a).toNat < n := by
+        rw [show b + (x - a) - a = x - a - (a - b) by clear h e e1 hin; bv_omega, BitVec.toNat_sub]
+        have := (a - b).isLt
+        clear e e1
+        omega
+      have hs : b + BitVec.ofNat 32 n + (x - (a + BitVec.ofNat 32 n)) = b + (x - a) := by
+        clear h e e1 hin hout; bv_omega
+      simp only [hs, hout, reduceIte]
+    · rfl
+
 /-- A constant added to a register is written with the register first, as
 an address at a constant distance. -/
 theorem const_add_get (s : State) (n : Nat) (r : Reg) :
@@ -315,6 +433,17 @@ theorem Apart.of_off {a b d : Word} {n m k : Nat} (h : Apart a n b m)
     (hd : d.toNat + k ≤ m) : Apart a n (b + d) k :=
   h.of_part (by bv_omega)
 
+/-- Smaller areas at the same places lie apart too. -/
+theorem Apart.less {a b : Word} {n m k l : Nat} (h : Apart a n b m) (hk : k ≤ n) (hl : l ≤ m) :
+    Apart a k b l :=
+  ⟨by have := h.after; omega, by have := h.before; omega⟩
+
+/-- Two areas that lie apart, both moved by the same distance. -/
+theorem Apart.shift {a b : Word} {n m : Nat} (h : Apart a n b m) (d : Word) :
+    Apart (a + d) n (b + d) m := by
+  have e : a + d - (b + d) = a - b := by bv_omega
+  exact ⟨by rw [e]; exact h.after, by rw [e]; exact h.before⟩
+
 /-- To lie apart is mutual, if the other area is not empty. -/
 theorem Apart.symm {a b : Word} {n m : Nat} (h : Apart a n b m) (hm : 0 < m) : Apart b m a n :=
   ⟨by have := h.after; have := h.before; bv_omega, by have := h.after; have := h.before; bv_omega⟩
@@ -362,6 +491,15 @@ theorem State.put_mem_clear (s : State) {p d x : Word} (v : Word)
     (hx : 32 ≤ (x - p).toNat) (hd : d.toNat + 4 ≤ 32) : (s.put (p + d) v).mem x = s.mem x :=
   put_mem_ne _ _ (by bv_omega)
 
+/-- Code that lies apart from an area that was copied to is still loaded. -/
+theorem Loaded.copy {s : State} {base a b : Word} {bytes : Array (BitVec 8)} {n : Nat}
+    (h : Loaded s.mem base bytes) (ha : Apart base bytes.size a n) :
+    Loaded (s.copy a b n).mem base bytes := fun i hi => by
+  have hout : ¬(base + BitVec.ofNat 32 i - a).toNat < n := by
+    have := ha.after; have := ha.before; bv_omega
+  simp only [State.copy_mem, hout, reduceIte]
+  exact h i hi
+
 /-- Code that lies apart from an area that was filled is still loaded. -/
 theorem Loaded.fill {s : State} {base a : Word} {bytes : Array (BitVec 8)} {n : Nat}
     {b : BitVec 8} (h : Loaded s.mem base bytes) (ha : Apart base bytes.size a n) :
@@ -393,6 +531,18 @@ theorem Loaded.put {s : State} {base : Word} {bytes : Array (BitVec 8)} {a v : W
     Loaded (s.put a v).mem base bytes := by
   intro i hi
   rw [State.put_mem_ne _ _ (hout i hi), h i hi]
+
+/-- Code that lies apart from a word that was written is still loaded. -/
+theorem Loaded.put_apart {s : State} {base : Word} {bytes : Array (BitVec 8)} {a v : Word}
+    (h : Loaded s.mem base bytes) (ha : Apart base bytes.size a 4) :
+    Loaded (s.put a v).mem base bytes :=
+  h.put fun i hi => by have := ha.after; have := ha.before; bv_omega
+
+/-- Code that lies apart from a byte that was written is still loaded. -/
+theorem Loaded.store_apart {s : State} {base : Word} {bytes : Array (BitVec 8)} {a : Word}
+    {b : BitVec 8} (h : Loaded s.mem base bytes) (ha : Apart base bytes.size a 1) :
+    Loaded (s.store a b).mem base bytes :=
+  h.store fun i hi => by have := ha.after; have := ha.before; bv_omega
 
 theorem Loaded.store_off {s : State} {base : Word} {bytes : Array (BitVec 8)} {p d : Word}
     {b : BitVec 8} (h : Loaded s.mem base bytes) (hclear : Clear p base bytes.size)
@@ -503,17 +653,21 @@ elab "apart" : tactic => withMainContext do
       evalTactic (← `(tactic| (have := Apart.after $h; have := Apart.before $h)))
 
 open Lean Elab Tactic in
-/-- As `apart`, but only of the areas whose first address the goal names.
-With many areas at hand, all their facts at once are more than linear
-arithmetic comes back from. -/
-elab "apart_here" : tactic => withMainContext do
-  let goal ← instantiateMVars (← getMainTarget)
+/-- For a goal that an area lies apart from another: what is known of the
+areas that the first lies apart from, and no more. With many areas at
+hand, the facts of all of them at once are more than linear arithmetic
+comes back from; so is one fact about two areas that the goal does not
+need. -/
+elab "apart_base" : tactic => withMainContext do
+  let goal := (← instantiateMVars (← getMainTarget)).cleanupAnnotations
+  unless goal.isAppOfArity ``Apart 4 do throwError "the goal is not that two areas lie apart"
   for d in ← getLCtx do
     if d.isImplementationDetail then continue
     let t ← instantiateMVars d.type
-    if t.isAppOfArity ``Apart 4 && (goal.find? (· == t.getArg! 0)).isSome then
+    if t.isAppOfArity ``Apart 4 && t.getArg! 0 == goal.getArg! 0 then
       let h ← Term.exprToSyntax d.toExpr
       evalTactic (← `(tactic| (have := Apart.after $h; have := Apart.before $h)))
+  evalTactic (← `(tactic| refine ⟨?_, ?_⟩ <;> bv_omega))
 
 /-- The code is still where it was loaded, after stores into the frame or
 into an area that the code lies apart from. -/
@@ -526,12 +680,10 @@ macro "loaded" : tactic =>
          focus (intro i hi; have := Clear.out ‹Clear _ _ _› i hi; bv_omega))
       | (with_reducible refine Loaded.store ?_ ?_; rotate_left;
          focus (intro i hi; have := Clear.out ‹Clear _ _ _› i hi; bv_omega))
-      | (with_reducible refine Loaded.fill ?_ ?_; rotate_left;
-         focus (refine ⟨?_, ?_⟩ <;> (apart_here; bv_omega)))
-      | (with_reducible refine Loaded.put ?_ ?_; rotate_left;
-         focus (intro i hi; apart_here; bv_omega))
-      | (with_reducible refine Loaded.store ?_ ?_; rotate_left;
-         focus (intro i hi; apart_here; bv_omega))))
+      | (with_reducible refine Loaded.fill ?_ ?_; rotate_left; focus apart_base)
+      | (with_reducible refine Loaded.copy ?_ ?_; rotate_left; focus apart_base)
+      | (with_reducible refine Loaded.put_apart ?_ ?_; rotate_left; focus apart_base)
+      | (with_reducible refine Loaded.store_apart ?_ ?_; rotate_left; focus apart_base)))
 
 /-- A state brought into order, and what is read from it looked up.
 
@@ -548,7 +700,7 @@ macro "tidy" : tactic =>
   `(tactic| ((try (simp only [State.set_get, State.jump_get, State.get_zero, State.set_pc,
                State.jump_pc, State.set_mem, State.jump_mem, State.set_word, State.jump_word,
                State.store_get, State.put_get, State.store_pc, State.put_pc, State.fill_get,
-               State.fill_pc]));
+               State.fill_pc, State.copy_get, State.copy_pc]));
              (try (simp only [*, reduceIte, BitVec.ofNat_eq_ofNat, BitVec.reduceEq,
                BitVec.reduceAdd, BitVec.reduceSignExtend, BitVec.reduceToNat, BitVec.reduceAppend,
                BitVec.reduceShiftLeft, BitVec.reduceUShiftRight, BitVec.reduceSShiftRight,
@@ -565,7 +717,7 @@ macro "tidy" : tactic =>
              (try (simp (disch := first | bv_omega | fail) only [taken, passed]));
              (try (simp only [State.jump_jump, State.set_jump, State.set_set, State.set_zero, orderSets,
                State.store_jump, State.store_set, State.put_jump, State.put_set, State.fill_jump,
-               State.fill_set]))))
+               State.fill_set, State.copy_jump, State.copy_set]))))
 
 /-- That the code is loaded in the state that runs, and where that state is. -/
 macro "is_loaded" : tactic =>

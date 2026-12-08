@@ -67,7 +67,7 @@ theorem receiving (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x
 theorem faulted (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x800064b0#32)
     (htag : t.word (t.get 11#5 + 24#32) = 4#32)
     (hct : Apart entry code.size (t.get 11#5) 80) (hco : Apart entry code.size (t.get 10#5) 12)
-    (hot : Apart (t.get 10#5) 12 (t.get 11#5) 80) :
+    (_ : Apart (t.get 10#5) 12 (t.get 11#5) 80) :
     Leads t fun u => u.pc = t.get 1#5 &&& ~~~1#32 ∧ u.word (t.get 10#5) = 0#32 ∧
       (∀ x, 12 ≤ (x - t.get 10#5).toNat → u.mem x = t.mem x) ∧
       ∀ r, kept r → u.get r = t.get r := by
