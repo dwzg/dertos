@@ -7,13 +7,14 @@ checks that file and the proofs of `set` and `fault` again. A proof that
 still passes does not depend on what was changed. The proof of `fault`
 builds on that of `set`, so it is checked only if that one passes.
 
-Run after ./check.sh. Takes about twenty minutes. The file is put back.
+Run after ./check.sh. One at a time it takes about twenty minutes;
+`DERTOS_JOBS=n` tries n at once. The real files are not touched (`trial.py`).
 """
-import pathlib
-import subprocess
+import sys
 
-HERE = pathlib.Path(__file__).resolve().parent.parent
-LAYOUT = HERE / "lean/MC/Proof/Layout.lean"
+from trial import HERE, NOTHING, Trial, each
+
+LAYOUT = "MC/Proof/Layout"
 
 CASES = [
     ("state: sending 6 -> 5", [("  | .Sending _ => 6#32", "  | .Sending _ => 5#32")]),
@@ -57,42 +58,37 @@ CASES = [
 ]
 
 
-def passes(module):
-    try:
-        run = subprocess.run([HERE / "check.sh", module], capture_output=True, text=True,
-                             timeout=300)
-    except subprocess.TimeoutExpired:
-        return False
-    out = run.stdout + run.stderr
-    return run.returncode == 0 and "error" not in out and "sorryAx" not in out
-
-
 def main():
-    good = LAYOUT.read_text()
+    good = (HERE / f"lean/{LAYOUT}.lean").read_text()
     for _, changes in CASES:
         for old, _ in changes:
             assert old in good, old
     print("| Wrong in the layout | Rejected by |")
     print("|---|---|")
-    try:
-        for name, changes in CASES:
-            text = good
-            for old, new in changes:
-                text = text.replace(old, new)
-            LAYOUT.write_text(text)
-            if not passes("MC/Proof/Layout"):
-                verdict = "the layout's own lemmas"
-            elif not passes("MC/Proof/KernelSet"):
-                verdict = "`set`"
-            elif not passes("MC/Proof/KernelFault"):
-                verdict = "`fault`"
-            else:
-                verdict = "nothing"
-            print(f"| {name} | {verdict} |", flush=True)
-    finally:
-        LAYOUT.write_text(good)
-        for module in ("MC/Proof/Layout", "MC/Proof/KernelSet", "MC/Proof/KernelFault"):
-            assert passes(module), module
+
+    def attempt(case):
+        name, changes = case
+        text = good
+        for old, new in changes:
+            text = text.replace(old, new)
+        trial = Trial(LAYOUT, text)
+        if not trial.passes(LAYOUT, 300):
+            verdict = "the layout's own lemmas"
+        elif not trial.passes("MC/Proof/KernelSet", 300):
+            verdict = "`set`"
+        elif not trial.passes("MC/Proof/KernelFault", 300):
+            verdict = "`fault`"
+        else:
+            verdict = "nothing"
+        return f"| {name} | {verdict} |"
+
+    rows = list(each([NOTHING] + CASES, attempt))
+    print("\n".join(rows))
+    # A wrong layout that nothing rejects is a finding, written down in the
+    # README. Only the file with nothing changed decides whether the run
+    # counts.
+    if not rows[0].endswith("| nothing |"):
+        sys.exit("the proofs are rejected with nothing changed")
 
 
 if __name__ == "__main__":

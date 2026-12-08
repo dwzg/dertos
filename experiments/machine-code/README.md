@@ -794,6 +794,13 @@ python3 tools/outline.py ../../target/riscv32imac-unknown-none-elf/release/check
                                   # the loops of a function of an image
 ```
 
+The times are for one thing at a time. With `DERTOS_JOBS=n`, `check.sh`
+checks n files at once, each after the files that it imports, and the two
+tools try n wrong cases at once, each in a copy of what Lean made of the
+real files. Both tools first try a file with nothing changed, which must
+pass: Lean also rejects a file that it cannot check at all, and that is
+no evidence.
+
 `build.sh` also reads the functions of the kernel
 of the system `check`, if `cargo xtask qemu riscv32-virt` has built it.
 

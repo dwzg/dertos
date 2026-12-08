@@ -7,14 +7,13 @@ statement, in every place of the file where it is written, and checks the
 file again. A proof that still passes does not depend on what was changed.
 
 Run after ./check.sh: `statements.py` for all, or with `started`, `get` or
-`saved`. Takes about twelve minutes for `started`, three for `get` and three
-for `saved`. The files are put back.
+`saved`. One at a time it takes about twelve minutes for `started`, three for
+`get` and three for `saved`; `DERTOS_JOBS=n` tries n at once. The real files
+are not touched (`trial.py`).
 """
-import pathlib
-import subprocess
 import sys
 
-HERE = pathlib.Path(__file__).resolve().parent.parent
+from trial import HERE, NOTHING, Trial, each
 
 STARTED = [
     ("the stack's region is named at byte 36 -> 32", [("+ 36#32", "+ 32#32")]),
@@ -80,31 +79,32 @@ PROOFS = {"started": ("KernelStarted", STARTED), "get": ("KernelGet", GET),
 
 
 def main():
-    for which in sys.argv[1:] or PROOFS:
-        file, cases = PROOFS[which]
-        print(f"\n`{which}`\n")
-        attempt(HERE / f"lean/MC/Proof/{file}.lean", f"MC/Proof/{file}", cases)
+    chosen = sys.argv[1:] or PROOFS
+    cases = [(which, case) for which in chosen for case in [NOTHING] + PROOFS[which][1]]
+    last, wrong = None, []
+    for which, row, as_it_must_be in each(cases, attempt):
+        if which != last:
+            print(f"\n`{which}`\n")
+            print("| Wrong in the statement | Places | Rejected |")
+            print("|---|---|---|")
+            last = which
+        print(row, flush=True)
+        if not as_it_must_be:
+            wrong.append(row)
+    sys.exit("\n".join(wrong) or 0)
 
 
-def attempt(proof, target, cases):
-    good = proof.read_text()
-    print("| Wrong in the statement | Places | Rejected |")
-    print("|---|---|---|")
-    try:
-        for name, edits in cases:
-            text, places = good, 0
-            for old, new in edits:
-                assert old in text, (name, old)
-                places += text.count(old)
-                text = text.replace(old, new)
-            proof.write_text(text)
-            run = subprocess.run([HERE / "check.sh", target],
-                                 capture_output=True, text=True, timeout=900)
-            out = run.stdout + run.stderr
-            rejected = run.returncode != 0 or "error" in out or "sorry" in out
-            print(f"| {name} | {places} | {'yes' if rejected else 'no'} |", flush=True)
-    finally:
-        proof.write_text(good)
+def attempt(case):
+    which, (name, edits) = case
+    module = f"MC/Proof/{PROOFS[which][0]}"
+    text, places = (HERE / f"lean/{module}.lean").read_text(), 0
+    for old, new in edits:
+        assert old in text, (name, old)
+        places += text.count(old)
+        text = text.replace(old, new)
+    rejected = not Trial(module, text).passes(module, 900)
+    row = f"| {name} | {places} | {'yes' if rejected else 'no'} |"
+    return which, row, rejected == bool(edits)
 
 
 if __name__ == "__main__":
