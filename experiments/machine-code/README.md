@@ -271,6 +271,34 @@ for the result and the 16 bytes of the function's frame.
 Three axioms, 46 seconds, about 470 lines, of which a third say what
 the function has to do or are lemmas about arithmetic.
 
+A statement written by hand can be wrong, and nothing but the bytes
+checks it here. How far they do was measured as for the layout
+(`tools/statements.py`): fifteen wrong statements, each with one thing
+changed in every place of the file where it is written.
+
+| Wrong in the statement | Rejected |
+|---|---|
+| the stack's region is named at byte 36 -> 32 | yes |
+| an entry of the table of tasks has 48 bytes -> 40 | yes |
+| an entry of the table of regions has 20 bytes -> 24 | yes |
+| what the owner may do is in byte 17 -> 16 | yes |
+| code is marked 2 -> 1 | yes |
+| sixteen divides the end of the stack -> thirty-two | yes |
+| the size is rounded down to 4 -> to 8 | yes |
+| the task is one of 2 -> one of 3 | yes |
+| the program counter is the region's word 8 -> 12 | yes |
+| 29 registers of zero (116 bytes) -> 30 (120) | yes |
+| the program counter is returned at byte 128 -> 124 | yes |
+| the stack pointer is returned at byte 8 -> 4, the zero at 4 -> 8 | yes |
+| a result is marked 1 -> 2 | yes |
+| no result is marked 0 -> 1 | yes |
+| memory is as it was but for 132 bytes of the result -> 128 | yes |
+
+All fifteen are rejected. That says that the theorem depends on each
+of these numbers. It does not say that the statement is what was meant:
+a statement that agrees with the bytes and with a misreading of the
+source would pass. Reading it against the source stays a person's work.
+
 ## How
 
 - `lean/MC/Machine.lean`: a machine with a program counter, 32 registers
@@ -432,8 +460,9 @@ the function has to do or are lemmas about arithmetic.
   for each where it begins and leaves, which registers and memory it
   writes, and which loops lie in it. That is the frame of a loop's
   statement; what holds each time round still has to be told, or taken
-  from the proofs of the source. For the five loops of `images_intact`
-  it gives the registers that the statements written by hand name. The
+  from the proofs of the source. For the five loops of `images_intact`,
+  the three of `memset` and the one of `started` it gives the registers,
+  the stores and the ways out that the statements written by hand name. The
   kernel's entry, the next subject, has 2081 instructions and 31 loops
   of 4 to 89 instructions, 28 of them without a call.
 - Nothing traps and no interrupt arrives: the functions do none of
@@ -575,6 +604,7 @@ the function has to do or are lemmas about arithmetic.
 ./check.sh                        # checks every proof here, three and a half minutes
 ./build.sh                        # compiles and links again, writes the Lean data again
 python3 tools/layouts.py          # tries wrong layouts against the proofs, twenty minutes
+python3 tools/statements.py       # tries wrong statements of `started`, twelve minutes
 python3 tools/outline.py ../../target/riscv32imac-unknown-none-elf/release/check images_intact
                                   # the loops of a function of an image
 ```
