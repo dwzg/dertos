@@ -66,7 +66,7 @@ about a real device.
 | Evidence | REQ-PORT-001; 3 046 710 cases agree on each of three processors; `docs/verification/compiler.md` |
 | Check | `cargo xtask qemu` (scenario `selftest`), `cargo xtask kani`, `cargo xtask test`, `cargo xtask reproducible`, `cargo xtask tools` |
 | Rests on | The cases that run. The model being wrong in the same way is unlikely, not excluded |
-| Open | One known fault of the pinned compiler gives wrong code for the targets with other settings. The core inside a kernel image is translated separately from the core inside `selftest`. A product that needs a qualified compiler has a step of its own (SM-R3) |
+| Open | One known fault of the pinned compiler gives wrong code for the targets with other settings. The core inside a kernel image is translated separately from the core inside `selftest`. A product that needs a qualified compiler has a step of its own (SM-R3). Planned: the project qualifies its tools itself, and for the core checks the machine code (ADR 0031) |
 
 ### C4. The shell carries out what the core decides
 
@@ -168,7 +168,7 @@ In the order in which it weakens the claim:
    stage and of what it keeps.
 3. **No independent review**, of the requirements, of the statements, or
    of this case (safety plan, open items).
-4. **The compiler** is trusted on tests (C3).
+4. **The compiler** is trusted on tests (C3). ADR 0031 is the plan to change that.
 5. **The shell is tested, not proven** (C4).
 6. **What a system needs beyond a kernel**: installing an update, a place
    for secrets, shared memory in a description, a method to get the

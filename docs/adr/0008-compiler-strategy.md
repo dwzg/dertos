@@ -1,6 +1,7 @@
 # ADR 0008: Compiler strategy
 
-Date: 2026-12-06. Status: accepted.
+Date: 2026-12-06. Status: accepted. ADR 0031 adds to it: the project
+qualifies its tools for its own use, in three steps.
 
 ## TL;DR
 

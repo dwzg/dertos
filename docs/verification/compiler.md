@@ -169,3 +169,11 @@ the core uses of it.
 
 A qualified compiler is not a proven one. The comparison on the targets
 stays worth running.
+
+## What comes next
+
+ADR 0031: DeRTOS qualifies its tools for its own use. This document
+becomes part of a qualification plan and a tool manual (step 1); the
+compiler's own tests run on our targets with our settings (step 2); and
+for the proven core the machine code itself is to be checked, so that
+the compiler need not be believed (step 3, research).
