@@ -72,10 +72,13 @@ Classical.choice, Quot.sound]`. Checking everything takes under a minute.
 - **The Rust function is not taken from a kernel image.** There the
   compiler inlines it. Here a crate of four lines keeps it as a function
   of its own, compiled with the same settings.
-- **The fifth image.** Running 74 instructions with expressions that
-  double at each of ten rounds of masks is too slow with the tactic as
-  it is, and the facts about turning a word around are beyond `grind`
-  in one piece.
+- **The fifth image.** Its 74 instructions are too many for the tactic
+  as it is. The state is kept as one expression that grows with every
+  instruction: 13 instructions take nine seconds, about half of that in
+  Lean's kernel, and 24 did not finish in four minutes. The next
+  version is to keep what is known about the state as separate facts.
+  The facts about turning a word around are also beyond `grind` in one
+  piece.
 - No memory is written, nothing traps, no interrupt arrives: the
   function does none of that. The machine has no privilege levels.
 

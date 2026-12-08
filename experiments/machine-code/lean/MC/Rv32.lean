@@ -195,14 +195,22 @@ def kept (r : Reg) : Prop := r = 2 ∨ r = 3 ∨ r = 4 ∨ r = 8 ∨ r = 9 ∨ (
 
 namespace State
 
-@[simp] theorem set_pc (s : State) (r : Reg) (v : Word) : (s.set r v).pc = s.pc := rfl
-@[simp] theorem set_mem (s : State) (r : Reg) (v : Word) : (s.set r v).mem = s.mem := rfl
-@[simp] theorem set_word (s : State) (r : Reg) (v a : Word) : (s.set r v).word a = s.word a := rfl
-@[simp] theorem jump_pc (s : State) (p : Word) : (s.jump p).pc = p := rfl
-@[simp] theorem jump_mem (s : State) (p : Word) : (s.jump p).mem = s.mem := rfl
-@[simp] theorem jump_word (s : State) (p a : Word) : (s.jump p).word a = s.word a := rfl
-@[simp] theorem get_zero (s : State) : s.get 0#5 = 0#32 := rfl
-@[simp] theorem jump_get (s : State) (p : Word) (q : Reg) : (s.jump p).get q = s.get q := rfl
+@[simp] theorem set_pc (s : State) (r : Reg) (v : Word) : (s.set r v).pc = s.pc := by
+  cases s; rfl
+@[simp] theorem set_mem (s : State) (r : Reg) (v : Word) : (s.set r v).mem = s.mem := by
+  cases s; rfl
+@[simp] theorem set_word (s : State) (r : Reg) (v a : Word) : (s.set r v).word a = s.word a := by
+  cases s; rfl
+@[simp] theorem jump_pc (s : State) (p : Word) : (s.jump p).pc = p := by
+  cases s; rfl
+@[simp] theorem jump_mem (s : State) (p : Word) : (s.jump p).mem = s.mem := by
+  cases s; rfl
+@[simp] theorem jump_word (s : State) (p a : Word) : (s.jump p).word a = s.word a := by
+  cases s; rfl
+@[simp] theorem get_zero (s : State) : s.get 0#5 = 0#32 := by
+  cases s; rfl
+@[simp] theorem jump_get (s : State) (p : Word) (q : Reg) : (s.jump p).get q = s.get q := by
+  cases s; rfl
 
 @[simp] theorem set_get (s : State) (r q : Reg) (v : Word) :
     (s.set r v).get q = if q = r then (if q = 0 then 0 else v) else s.get q := by
@@ -212,10 +220,12 @@ namespace State
 /-! A state in order: the jump outermost, then one `set` for each register,
 the registers in ascending order. -/
 
-theorem jump_jump (s : State) (p q : Word) : (s.jump p).jump q = s.jump q := rfl
+theorem jump_jump (s : State) (p q : Word) : (s.jump p).jump q = s.jump q := by
+  cases s; rfl
 
 theorem set_jump (s : State) (p : Word) (r : Reg) (v : Word) :
-    (s.jump p).set r v = (s.set r v).jump p := rfl
+    (s.jump p).set r v = (s.set r v).jump p := by
+  cases s; rfl
 
 theorem set_set (s : State) (r : Reg) (v w : Word) : (s.set r v).set r w = s.set r w := by
   simp only [set]
@@ -245,10 +255,10 @@ theorem run_add (m n : Nat) (s : State) : run (m + n) s = (run m s).bind (run n)
 /-- One instruction: the step lemma `h` of the image, then what the
 instruction does, with the state brought into order.
 
-In three passes. The lemmas about states hold by definition, and a pass
-that used them together with arithmetic on constants left the kernel to
-check an addition of a 32-bit constant to a term that it had not yet
-computed, which it does one by one. -/
+In passes. The lemmas about states hold by definition, and a pass that
+used them together with arithmetic on constants left the kernel to check
+an addition of a 32-bit constant to a term that it had not yet computed,
+which it does one by one. -/
 macro "instr " h:ident : tactic =>
   `(tactic| (rw [run_succ, $h:ident _ (by simpa using ‹Loaded _ _ _›) (by simp [*])];
              simp only [Option.bind_some, exec];
