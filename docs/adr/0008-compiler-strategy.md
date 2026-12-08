@@ -4,7 +4,7 @@ Date: 2026-12-06. Status: accepted.
 
 ## TL;DR
 
-DeRTOS is built with upstream `rustc` at a pinned version and uses stable Rust only, so a product that needs a qualified compiler can build the same code with Ferrocene. The proofs are about the code before the compiler's back end runs; that gap is covered by comparing the compiled core with a reference model on every target, not by trusting the compiler.
+DeRTOS is built with upstream `rustc` at a pinned version and uses stable Rust only, so a product that needs a qualified compiler can build the same code with Ferrocene. The proofs are about the code before the compiler's back end runs; that gap is narrowed by comparing the compiled core with a reference model on every target, not by trusting the compiler. What the comparison shows and what it does not is in `docs/verification/compiler.md`.
 
 ## ELI5
 
@@ -41,14 +41,18 @@ optimisation, code generation, the linker.
 3. **The compiled core is tested against a reference model on every
    target.** The `selftest` scenario runs the enumeration of
    `dertos-model` on each of the three architectures (REQ-PORT-001). The
-   same comparison runs for all values, on small task tables, in Kani. A
-   miscompilation of the core would have to give the same wrong answer as
-   an independently written model to go unnoticed.
+   same comparison runs for all values, on small task tables, in Kani,
+   which like the proofs says nothing about machine code. A
+   miscompilation of the core that shows in one of the cases that run
+   would have to give the same wrong answer as an independently written
+   model to go unnoticed; one that shows in no such case passes.
 4. **Three architectures, one expected output.** Two different back ends
    (Arm and RISC-V) must produce the same behaviour.
 5. **Overflow checks stay on** in release builds, and images must be
    **reproducible** (`cargo xtask reproducible`): what was tested is, byte
-   for byte, what ships.
+   for byte, what ships. Since 2026-12-08 `cargo xtask tools` fails when
+   the overflow checks, the optimisation level or the other settings that
+   `docs/verification/compiler.md` names are changed.
 
 ## Consequences
 

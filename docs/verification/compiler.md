@@ -1,0 +1,171 @@
+# Why the compiler is trusted as far as it is
+
+Status: first version, 2026-12-08, for Rust 1.100.0. The review of the
+compiler's known faults is repeated at every change of the compiler.
+
+## TL;DR
+
+The proofs are about the program before the compiler makes machine code of it, and the compiler is not qualified. So the compiled core is compared with an independently written model, on each of the three kinds of processor, in more than three million cases. That finds a wrong translation of the proven code that shows in one of these cases. It does not show that the compiler is right. The compiler has 69 open reports of wrong code today. 64 concern other processors or things that the shipped code does not use. Five could concern any program, and one of those does produce wrong code with our compiler for our processors, though not with the settings that DeRTOS is built with. Those settings are now checked in every build.
+
+## ELI5
+
+We wrote a recipe and proved that the recipe is right. But a cook, the compiler, turns the recipe into the meal, and cooks make mistakes. We cannot prove that the cook is perfect. So we taste the meal: three million bites, each compared with what a second, simpler recipe says it should taste like. And we read the list of mistakes that this cook is known to make, and check that none of them is in our kitchen.
+
+## The gap
+
+A compiler for safety-related software is a tool whose fault can put a
+fault into the product without anyone noticing (IEC 61508-3, 7.4.4). The
+proofs in Lean and the model checks of Kani both start from what the
+compiler's front end makes of the Rust code. Optimisation, code
+generation and linking come after, and nothing proves them.
+
+Three front ends read the sources, of three versions of the compiler:
+
+| Reader | Compiler | What for |
+|---|---|---|
+| The build | Rust 1.100.0, with LLVM 23.1.5 | The images |
+| Charon | `nightly-2026-11-25` | The Lean code that the proofs are about |
+| Kani | `nightly-2026-08-21` | The model checks |
+
+So the proofs are about the core as a slightly newer front end reads it.
+That the three read the same Rust in the same way is assumed; the core
+uses a small and old part of the language (`docs/coding-standard.md`),
+and a difference in reading would have to pass the comparison below as
+well.
+
+ADR 0008 has the decision: an unqualified, pinned compiler, and evidence
+about its output in place of a certificate.
+
+## What stands in for a qualified compiler
+
+1. **One version, pinned**, with the versions of every other tool
+   (`tools.md`); `cargo xtask tools` fails when what is installed
+   differs.
+2. **Fixed settings**: optimisation for size, the whole program
+   optimised as one unit, overflow checks on, no jump tables. The same
+   check fails when one of them is changed, because a fault of the
+   compiler that does not show with these may show with others (below).
+3. **Stable Rust only** in what ships, so the same sources build with a
+   qualified compiler.
+4. **The compiled core against a model, on every target.** The scenario
+   `selftest` runs on each of the three emulated processors and compares
+   the compiled core with `dertos-model`, which was written separately
+   and in another style: 3 046 710 cases, the same number on all three
+   (REQ-PORT-001). Two back ends of the compiler, Arm and RISC-V, must
+   give the same answers.
+5. **The same comparison on two more back ends.** The tests of the
+   model run on the development machine (64-bit Arm) and in hosted CI
+   (x86-64).
+6. **Run-time errors stay errors.** With overflow checks on, a sum that
+   the proofs say cannot overflow would stop the system if it did, not
+   wrap.
+7. **Builds repeat**: two builds give the same images, byte for byte
+   (`cargo xtask reproducible`). What was tested is what ships.
+
+## What exercises the compiled core on the targets
+
+The core has 30 public functions. In `selftest`, on each target:
+
+| Functions | Compared with the model |
+|---|---|
+| `sched::pick_next`, `timer::next_deadline`, `timer::wake_expired`, `idle::rest`, `kernel::bill`, `budget::expiry`, `kernel::step`, `kernel::consistent` | Each on every enumerated state and event |
+| `kernel::syscall`, `task::store`, `task::restore` | Enumerated values |
+| `config::validate`, `regions_valid`, `tasks_valid`, `channels_valid`, `stack_holds` | Every small change of a valid configuration |
+| `checksum::checksum` | 65 lengths of bytes (added with this review; before, on the development machine only) |
+| `sha256::sha256` | 193 messages, every length up to three blocks |
+| `lms::verify` | 30 signatures that the model makes, valid and changed |
+| `update::start` | 22 500 cases |
+| `kernel::apply`, `kernel::decide`, `sched::most_urgent`, `budget::charge`, `budget::overdrawn`, `timer::wake_time`, `timer::span`, `checksum::with`, `sha256::with`, `sha256::finish` | Not on their own: only as part of the functions above, which call them |
+
+Besides, every scenario starts through the first stage and a kernel, so
+on every run the compiled `lms::verify` and `sha256` check a real
+signature and hash every image, and the compiled `validate`, `checksum`
+and `step` do their work in the images that would ship.
+
+## What this does not show
+
+- **Only the cases that run.** A wrong translation that shows for no
+  enumerated case passes. The enumeration is of small tables and of
+  chosen values, not of all.
+- **`selftest` is not the kernel.** The whole program is optimised as
+  one unit, so the core inside the `selftest` image and the core inside
+  a kernel image or the first stage are translated separately and can
+  differ. The kernel images are exercised by the scenarios, the seeded
+  faults and the injected bit changes, with expected outputs; that is a
+  test of behaviour, not a comparison with a model case by case.
+- **The shell has no model.** What the compiler makes of the unsafe
+  layer, and the assembly, is shown by the scenarios on three
+  processors, by `cargo xtask deep` and by `cargo xtask inject`.
+- **The model is compiled by the same compiler.** A fault that changed
+  both in the same way would hide. They are written differently, and
+  the comparison runs on four back ends.
+- **An emulator, not a chip.** QEMU executes the instructions. A real
+  processor comes with the hardware phase.
+- **Kani says nothing about machine code.** Like the proofs, it works
+  on the program before the back end.
+
+## The compiler's known faults
+
+Reviewed on 2026-12-08: the 69 open issues of `rust-lang/rust` with the
+label `I-miscompile`. Each was sorted by what it needs to occur, and
+those that nothing rules out were tried.
+
+| Group | Issues | Why it does or does not concern DeRTOS |
+|---|---|---|
+| Another processor, operating system or calling convention | 25 | The images are for Thumb-2 and RV32IMAC without an operating system, and call no code in another language |
+| An unstable feature or flag, or another back end | 11 | Shipped code is stable Rust, built with LLVM and without `-Z` flags |
+| A part of the language that the shipped code does not use | 10 | Searched for: no 128-bit integers, no floating point (the targets are soft-float, and no assembly names a floating-point register), no `dyn`, no `async`, no procedural macros, no heap, no unwinding, no variadic functions, no `#[track_caller]`, no constant in a generic function that depends on a `where` clause, no array of gigabytes on a stack, no read of a variable that was never given a value, no comparison of pointers with each other |
+| Unsafe code of a particular kind: unions, pointers made from integers and compared or turned back, statics whose addresses are compared, references and raw pointers to one value side by side | 18 | The core, the kernel, the first stage and the tasks have no unsafe code. The architecture and board crates were searched: their pointers are constant addresses of device registers, used for volatile reads and writes, and the addresses of task memory; no union, and no comparison of pointers but one check for a null pointer in the board crate. A search, not a proof |
+| Ordinary safe code | 5 | Nothing rules them out. See below |
+
+The five:
+
+| Issue | What | Tried with the pinned compiler |
+|---|---|---|
+| #153222 | LLVM takes a loop that never ends for one that returns | **Reproduces for all three targets** at optimisation levels 1, 2 and 3 when overflow checks are off: the function becomes "return 0". Not with the settings of DeRTOS (level `s`, overflow checks on), and not at `s` or `z` with either setting: there the code is the loop. Marked as fixed in LLVM upstream; not yet in this compiler |
+| #165528 | A `match` in a loop takes the wrong arm at level 2 (jump threading) | Does not reproduce on the development machine at any level. Not tried on the targets |
+| #164295 | A loop counter is off by one after a vectorised loop | Does not reproduce on the development machine at any level. The targets have no vector unit. Not tried on the targets |
+| #149429 | A wrong simplification in LLVM (`instcombine`) | The example needs an unstable feature to be written, so it could not be tried. The pass runs at level `s` too |
+| #149294 | A wrong split of a structure into its parts in LLVM (`sroa`) | As above |
+
+What follows from this:
+
+- The pinned compiler has at least one known fault that turns correct,
+  safe Rust into wrong code for our processors. That it does not show
+  with our settings is an observation about one example, not a property
+  of the settings. This is the case that the comparison on the targets
+  is for, and it is why the settings are checked.
+- In the example of #153222 the fault needs a loop that never ends, and
+  every loop of the core is proven to end. Whether the fault needs that
+  in general is not known here, so this is a comfort and not an
+  argument.
+- Two of the five could not be tried. For them there is the comparison
+  on the targets and nothing else.
+
+## Changing the compiler
+
+1. Change `rust-toolchain.toml` and `tools.md` in a change of their own.
+2. `cargo xtask ci`, `cargo xtask deep` and `cargo xtask inject`. The
+   comparison on the targets, the stack bound, the image sizes and the
+   repeatable build are all part of them.
+3. Repeat the review: list the open issues with the label
+   `I-miscompile`, sort them as above, try those of the last group with
+   the settings of `Cargo.toml` for the three targets, and replace the
+   two tables. Search the shipped crates again for what the third and
+   fourth group name.
+4. A setting of `SETTINGS` in `xtask/src/assurance.rs` changes only with
+   this review repeated for the new value.
+
+A new version of Charon or Kani brings a new front end; for them the
+check is that the proofs and the model checks still pass.
+
+## A product that needs a qualified compiler
+
+It builds the same sources with a qualified toolchain (Ferrocene follows
+stable Rust) and repeats `cargo xtask ci`. Nothing in the code stands in
+the way. The qualification covers particular versions and targets, and
+only part of the standard library; `cargo xtask core-surface` lists what
+the core uses of it.
+
+A qualified compiler is not a proven one. The comparison on the targets
+stays worth running.

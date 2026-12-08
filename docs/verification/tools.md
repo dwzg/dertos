@@ -31,7 +31,10 @@ The Aeneas tool and the Aeneas Lean library must be the same commit. When
 updating, change both and regenerate with `cargo xtask extract`.
 
 `cargo xtask tools` compares this table with the pin files and with what is
-installed, and fails on any difference.
+installed, and fails on any difference. It also fails when a setting of
+the compiler that `compiler.md` rests on is changed: optimisation for size,
+the program as one unit, overflow checks on (`[profile.release]` in
+`Cargo.toml`) and no jump tables (`.cargo/config.toml`).
 
 ## Installation (macOS with Homebrew)
 

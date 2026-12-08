@@ -261,10 +261,79 @@ pub fn tools() -> Result {
             ));
         }
     }
+    for (path, table, key, value) in SETTINGS {
+        let text = fs::read_to_string(root().join(path))?;
+        if !is_set(&text, table, key, value) {
+            problems.push(format!(
+                "{path}: `{key} = {value}` must be in [{table}] and nowhere else \
+                 (docs/verification/compiler.md)"
+            ));
+        }
+    }
     if problems.is_empty() {
-        println!("the tools are the documented versions");
+        println!("the tools are the documented versions, with the documented settings");
         Ok(())
     } else {
         Err(problems.join("\n       ").into())
+    }
+}
+
+/// The settings of the compiler that the reasons for trusting it rest on
+/// (`docs/verification/compiler.md`): a file, a table in it, a key and its
+/// value. A fault of the compiler that is known not to show with these may
+/// show with others.
+const SETTINGS: &[(&str, &str, &str, &str)] = &[
+    ("Cargo.toml", "profile.release", "opt-level", "\"s\""),
+    ("Cargo.toml", "profile.release", "lto", "true"),
+    ("Cargo.toml", "profile.release", "codegen-units", "1"),
+    ("Cargo.toml", "profile.release", "overflow-checks", "true"),
+    (
+        ".cargo/config.toml",
+        "target.'cfg(target_os = \"none\")'",
+        "rustflags",
+        "[\"-C\", \"jump-tables=no\"]",
+    ),
+];
+
+/// Whether the TOML `text` sets `key` to `value` in `table`, and sets `key`
+/// nowhere else: no other profile or target takes the setting back.
+fn is_set(text: &str, table: &str, key: &str, value: &str) -> bool {
+    let sets = |line: &&str| line.split('=').next().is_some_and(|k| k.trim() == key);
+    let in_table = text
+        .lines()
+        .skip_while(|line| line.trim() != format!("[{table}]"))
+        .skip(1)
+        .take_while(|line| !line.starts_with('['));
+    in_table
+        .filter(sets)
+        .eq([format!("{key} = {value}").as_str()])
+        && text.lines().filter(sets).count() == 1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_set;
+
+    const PROFILES: &str = "[profile.release]\nopt-level = \"s\"\noverflow-checks = true\n\n\
+                            [profile.dev]\npanic = \"abort\"\n";
+
+    #[test]
+    fn a_setting_of_its_table_is_found() {
+        assert!(is_set(PROFILES, "profile.release", "opt-level", "\"s\""));
+        assert!(is_set(
+            PROFILES,
+            "profile.release",
+            "overflow-checks",
+            "true"
+        ));
+    }
+
+    #[test]
+    fn another_value_another_table_or_a_second_setting_is_refused() {
+        assert!(!is_set(PROFILES, "profile.release", "opt-level", "3"));
+        assert!(!is_set(PROFILES, "profile.dev", "opt-level", "\"s\""));
+        assert!(!is_set(PROFILES, "profile.release", "lto", "true"));
+        let twice = format!("{PROFILES}opt-level = 3\n");
+        assert!(!is_set(&twice, "profile.release", "opt-level", "\"s\""));
     }
 }
