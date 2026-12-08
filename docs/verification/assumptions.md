@@ -28,8 +28,27 @@ this in every build. No DeRTOS-specific axiom exists.
 
 ## Preconditions of proven functions
 
-None so far: every function of the core, including the kernel step and the
-system call decoder, is proven for every input.
+Every function of the core, including the kernel step and the system call
+decoder, is proven for every input, with these exceptions.
+
+| Function | Proven for | Why that is every case that occurs |
+|---|---|---|
+| `sha256::with`, `sha256::finish` | A hash that `NONE` and `with` have made (`Hashes` in `Proofs/Sha256.lean`; `none_spec` shows that `NONE` is one, `with_spec` that `with` gives one) | The fields of a hash are private, and the core has no unsafe code: there is no other way to a hash |
+| The private `kernel::fault` and `kernel::restart` | A task, the one that faults or the one that asks, that is in the table | `step` calls them for such a task only, and `step` is proven for every input |
+
+## Hypotheses of theorems about a whole system
+
+Some theorems say what follows when a configuration is valid, a state is
+consistent, or no task can run again. `Proofs/Witness.lean` shows a system
+of which the first two are true at once, with a task that waits for
+another, so these theorems are not empty; the state in which the kernel
+starts is consistent (`Consistent.initial`).
+
+| Hypothesis | Where | Why it holds on a device |
+|---|---|---|
+| The tasks of the kernel's table have the priorities of the configuration | `Consistent.waits_upwards`, `Consistent.no_circle` | The shell copies them when it starts (`resume` in `dertos-kernel`), and what it keeps is kept twice. Tested, not proven |
+| The kernel passes each entry the table that the entry before left, the time of that entry, and the same tables of the configuration | Every statement about more than one entry: that a consistent state stays one, that a task gets no more than its budget, that nothing runs again once nothing can | The shell does (REQ-SHL-001), and keeps all of it twice (REQ-KRN-004). Tested against the reference model with random sequences, not proven |
+| The first stage passes each start what the start before decided to keep, and the true versions of the two places | "Never" and "at the next start" in REQ-UPD-002 and REQ-UPD-003 | REQ-BOOT-005, tested; the row on what the first stage keeps, below |
 
 ## Assumptions of the shell
 

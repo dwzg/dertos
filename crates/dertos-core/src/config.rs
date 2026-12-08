@@ -400,7 +400,10 @@ pub fn channels_valid(tasks: &[TaskConfig], channels: &[Channel]) -> bool {
 // IMPLEMENTS: REQ-CFG-001
 // IMPLEMENTS: REQ-CFG-002
 // IMPLEMENTS: REQ-CFG-003
+// IMPLEMENTS: REQ-CFG-006
 // IMPLEMENTS: REQ-CFG-007
+// IMPLEMENTS: REQ-CFG-009
+// IMPLEMENTS: REQ-CFG-012
 // IMPLEMENTS: REQ-KRN-001
 pub fn validate(tasks: &[TaskConfig], regions: &[Region], channels: &[Channel]) -> bool {
     regions_valid(tasks, regions) && tasks_valid(tasks, regions) && channels_valid(tasks, channels)

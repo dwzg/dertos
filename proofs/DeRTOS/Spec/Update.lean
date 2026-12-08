@@ -58,24 +58,48 @@ def OnTrial (said : Said) (first second : Option U32) (r : Start) : Prop :=
     r.kept.trial = said.wanted ∧ r.kept.least.val < said.wanted.val ∧
       ∃ s, r.slot = some s ∧ inSlot first second s = some said.wanted
 
-/-- A system that is asked for, is there and is newer than what may start
-at the least is on trial. -/
-def Tried (said : Said) (first second : Option U32) (r : Start) : Prop :=
-  r.kept.least.val < said.wanted.val → There first second said.wanted →
-    r.kept.trial = said.wanted
+/-- With the trial over, `least` is the oldest version that may start: the
+version that was on trial if the trial went well, and what it was
+otherwise. -/
+def TrialOver (kept : Kept) (said : Said) (first second : Option U32) (least : U32) : Prop :=
+  (WentWell kept said first second ∧ least = kept.trial) ∨
+    (¬ WentWell kept said first second ∧ least = kept.least)
 
-/-- After a trial that went well, nothing older than the system that was
-tried may start. -/
-def Settled (kept : Kept) (said : Said) (first second : Option U32) (r : Start) : Prop :=
-  WentWell kept said first second → kept.trial.val ≤ r.kept.least.val
+/-- A system is asked for: the system that ran wants a version tried that
+is newer than `least`, and a system of that version is there. -/
+def Asked (said : Said) (first second : Option U32) (least : U32) : Prop :=
+  least.val < said.wanted.val ∧ There first second said.wanted
 
-/-- Without a trial that went well, and without a system to try, the system
-that was settled on last starts if it is there, and what is kept is as if
-nothing had been tried. -/
-def Back (kept : Kept) (said : Said) (first second : Option U32) (r : Start) : Prop :=
-  ¬ WentWell kept said first second → There first second kept.least →
-    ¬ (kept.least.val < said.wanted.val ∧ There first second said.wanted) →
-    r.kept = { least := kept.least, trial := 0#u32 } ∧
-      ∃ s, r.slot = some s ∧ inSlot first second s = some kept.least
+/-- A system that is asked for starts and is on trial, and the oldest
+version that may start is what the trial before left, no newer. -/
+def Tried (kept : Kept) (said : Said) (first second : Option U32) (r : Start) : Prop :=
+  ∀ least, TrialOver kept said first second least → Asked said first second least →
+    r.kept = { least, trial := said.wanted } ∧
+      ∃ s, r.slot = some s ∧ inSlot first second s = some said.wanted
+
+/-- With no system asked for, the system of the oldest version that may
+start starts if it is there, no system is on trial, and that version stays
+the oldest that may start. After a trial that went well it is the system
+that was tried; after any other trial it is the system before it, and what
+is kept is as if nothing had been tried. -/
+def Stays (kept : Kept) (said : Said) (first second : Option U32) (r : Start) : Prop :=
+  ∀ least, TrialOver kept said first second least → ¬ Asked said first second least →
+    There first second least →
+      r.kept = { least, trial := 0#u32 } ∧
+        ∃ s, r.slot = some s ∧ inSlot first second s = some least
+
+/-- With no system asked for and no system of the oldest version that may
+start, no system is on trial. If none of the two systems may start, none
+starts and the oldest version that may start stays. Otherwise the newest
+system starts, the one in the first place if both are of that version, and
+its version is the oldest that may start from now on. -/
+def Newest (kept : Kept) (said : Said) (first second : Option U32) (r : Start) : Prop :=
+  ∀ least, TrialOver kept said first second least → ¬ Asked said first second least →
+    ¬ There first second least →
+      r.kept.trial = 0#u32 ∧
+        (¬ MayStart first second least.val → r.slot = none ∧ r.kept.least = least) ∧
+        (MayStart first second least.val →
+          ∃ s w, r.slot = some s ∧ inSlot first second s = some w ∧ r.kept.least = w ∧
+            (∀ v, There first second v → v.val ≤ w.val) ∧ (first = some w → s = .First))
 
 end DeRTOS.Spec.Update

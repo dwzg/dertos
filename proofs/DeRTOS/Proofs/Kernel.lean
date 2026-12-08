@@ -893,9 +893,14 @@ theorem decide_spec (tasks : Slice Task) (channels : Slice Channel) (signals : S
 -- PROVES: REQ-BUD-001
 -- PROVES: REQ-BUD-002
 -- PROVES: REQ-BUD-003
+-- PROVES: REQ-BUD-004
+-- PROVES: REQ-TIME-001
+-- PROVES: REQ-SUP-001
+-- PROVES: REQ-SUP-002
 -- PROVES: REQ-IPC-001
 -- PROVES: REQ-IPC-002
 -- PROVES: REQ-IPC-003
+-- PROVES: REQ-IPC-006
 -- PROVES: REQ-NTF-001
 -- PROVES: REQ-NTF-002
 -- PROVES: REQ-IRQ-001
@@ -1459,8 +1464,9 @@ theorem attentive_spec (tasks : Slice Task) :
 -- PROVES: REQ-KRN-001
 -- PROVES: REQ-KRN-003
 -- PROVES: REQ-NTF-003
-/-- `consistent` never fails and says whether the state is one that a kernel
-entry can have left. -/
+-- PROVES: REQ-IPC-004
+/-- `consistent` never fails and says whether the state is as every kernel
+entry leaves it. -/
 @[step]
 theorem consistent_spec (tasks : Slice Task) (channels : Slice Channel)
     (current : Option Usize) (last : U64) :
@@ -1955,6 +1961,7 @@ theorem Step.consistent {tasks tasks' : List Task} {channels : List Channel}
 
 -- PROVES: REQ-KRN-003
 -- PROVES: REQ-NTF-003
+-- PROVES: REQ-IPC-004
 /-- A kernel entry leaves a state that `consistent` accepts if it starts
 from one, whatever the event. So a state that `consistent` does not accept
 at the next entry was not left by the kernel. -/
@@ -2180,6 +2187,119 @@ theorem step_says_when_nothing_can_run (tasks : Slice Task) (channels : Slice Ch
   rintro ⟨d, tasks'⟩ hstep
   exact Step.over hstep
 
+/-- Whether no task can run again depends on the states of the tasks only:
+it is as true of a table whose tasks have the same states. -/
+theorem Over.of_states {tasks applied : List Task} {interrupts : List Interrupt}
+    (hs : ∀ i : Nat, applied[i]?.map Task.state = tasks[i]?.map Task.state)
+    (h : Over tasks interrupts) : Over applied interrupts := by
+  have back : ∀ {i : Nat} {t : Task}, applied[i]? = some t →
+      ∃ u, tasks[i]? = some u ∧ u.state = t.state := by
+    intro i t ht
+    have := hs i
+    rw [ht] at this
+    cases hu : tasks[i]? with
+    | none => simp [hu] at this
+    | some u => exact ⟨u, rfl, by simpa [hu] using this.symm⟩
+  obtain ⟨hrun, hwait, hexp⟩ := h
+  refine ⟨?_, ?_, ?_⟩
+  · intro t ht hr
+    obtain ⟨i, hi⟩ := List.getElem?_of_mem ht
+    obtain ⟨u, hu, hst⟩ := back hi
+    exact hrun u (List.mem_of_getElem? hu) (by simpa [Runnable, hst] using hr)
+  · intro t ht
+    obtain ⟨i, hi⟩ := List.getElem?_of_mem ht
+    obtain ⟨u, hu, hst⟩ := back hi
+    have := hwait u (List.mem_of_getElem? hu)
+    simpa [wakeTime, hst] using this
+  · rintro ⟨e, he, t, ht, limit, hl⟩
+    obtain ⟨u, hu, hst⟩ := back ht
+    exact hexp ⟨e, he, u, hu, limit, by rw [hst, hl]⟩
+
+/-- Once no task can run again, none ever does. Whatever event a later
+kernel entry is for, it leaves no task runnable, none waiting for a time
+and none waiting for a message that an interrupt of its own can bring; it
+selects no task and names no depth. -/
+theorem Step.stays_over {tasks tasks' : List Task} {channels : List Channel}
+    {signals : List Signal} {interrupts : List Interrupt} {sleeps : List SleepState}
+    {event : kernel.Event} {last now : Nat} {run wakeAt sleep : Option Nat}
+    {effect : kernel.Effect}
+    (h : Step tasks channels signals interrupts sleeps event last now tasks' run wakeAt sleep
+      effect) (ho : Over tasks interrupts) :
+    Over tasks' interrupts ∧ run = none ∧ sleep = none := by
+  obtain ⟨ran, charged, taken, applied, hran, hbilled, hover, happlied, rfl⟩ := h.table
+  -- No task has run, so none is charged and the event is what it is.
+  have hnone : ∀ {l : List Task} {r : Option Nat}, (∀ t ∈ l, ¬ Runnable t) →
+      PickNext l r → r = none := by
+    intro l r hl hp
+    cases r with
+    | none => rfl
+    | some i =>
+      obtain ⟨t, ht, hr, -⟩ := hp
+      exact absurd hr (hl t (List.mem_of_getElem? ht))
+  obtain rfl := hnone ho.1 hran
+  obtain rfl : tasks = charged := Eq.symm hbilled
+  obtain rfl : event = taken := by
+    rcases hover with ⟨_, _, hsome, _⟩ | ⟨rfl, _⟩
+    · cases hsome
+    · rfl
+  -- The event leaves every task in its state.
+  have hstates : ∀ i : Nat, applied[i]?.map Task.state = tasks[i]?.map Task.state := by
+    have same : applied = tasks →
+        ∀ i : Nat, applied[i]?.map Task.state = tasks[i]?.map Task.state :=
+      fun heq _ => by rw [heq]
+    cases hsrc : source event with
+    | some tid =>
+      have hnot : ¬ Runs tasks tid := fun ⟨t, ht, hr⟩ => ho.1 t (List.mem_of_getElem? ht) hr
+      exact same (Prod.mk.inj (happlied.2 ⟨tid, hsrc, hnot⟩)).1
+    | none =>
+      have hcaused := happlied.1 (fun tid htid => by rw [hsrc] at htid; cases htid)
+      cases event <;> simp only [source, reduceCtorEq] at hsrc
+      case Timer => exact same (Prod.mk.inj hcaused).1
+      case Interrupt line =>
+        -- The interrupt of a device, whose task does not wait for a message.
+        simp only [Caused, Spec.interrupt] at hcaused
+        split at hcaused
+        · rename_i entry hentry
+          split at hcaused
+          · rename_i owner howner
+            split at hcaused
+            · have hlistens : ¬ Listens owner := fun hl =>
+                ho.2.2 ⟨entry, List.mem_of_find?_eq_some hentry, owner, howner, hl⟩
+              unfold Spec.setBits at hcaused
+              split at hcaused
+              · rename_i limit hstate
+                exact absurd ⟨limit, hstate⟩ hlistens
+              · exact same (Prod.mk.inj hcaused).1
+              · obtain ⟨rfl, -⟩ := Prod.mk.inj hcaused
+                intro i
+                rw [List.getElem?_modify]
+                by_cases hi : entry.owner.val = i <;> cases tasks[i]? <;> simp [hi, notified]
+            · exact same (Prod.mk.inj hcaused).1
+          · exact same (Prod.mk.inj hcaused).1
+        · exact same (Prod.mk.inj hcaused).1
+  have happ : Over applied interrupts := Over.of_states hstates ho
+  -- No task waits for a time, so the timer wakes none.
+  have hwake : applied.map (wake now) = applied := by
+    conv_rhs => rw [← List.map_id applied]
+    exact List.map_congr_left fun t ht => wake_awake (happ.2.1 t ht)
+  rw [hwake] at h ⊢
+  obtain rfl := hnone happ.1 h.run
+  exact ⟨happ, rfl, (Step.over h).mpr ⟨rfl, happ.2.1, happ.2.2⟩⟩
+
+-- PROVES: REQ-SLP-003
+/-- Once `step` has left a table in which no task can run again, no later
+entry makes one runnable, whatever its event: it selects no task and names
+no depth again. So when the kernel says that nothing can run, nothing
+can. -/
+theorem step_stays_over (tasks : Slice Task) (channels : Slice Channel)
+    (signals : Slice Signal) (interrupts : Slice Interrupt) (sleeps : Slice SleepState)
+    (event : kernel.Event) (last now : U64) (h : Over tasks.val interrupts.val) :
+    kernel.step tasks channels signals interrupts sleeps event last now ⦃ d tasks' =>
+      Over tasks'.val interrupts.val ∧ answer d.run = none ∧ answer d.sleep = none ⦄ := by
+  apply WP.spec_mono (step_spec tasks channels signals interrupts sleeps event last now)
+  rintro ⟨d, tasks'⟩ hstep
+  exact Step.stays_over hstep h
+
 -- PROVES: REQ-KRN-003
 /-- The state in which the kernel starts is consistent: every task sleeps
 until time zero, none runs, and no entry has happened. -/
@@ -2192,6 +2312,15 @@ theorem Consistent.initial {tasks : List Task} {channels : List Channel}
     simp [Listens, h t ht] at hs
   · intro t ht hr
     simp [Runnable, h t ht] at hr
+
+-- PROVES: REQ-KRN-003
+/-- The codes of two kinds of state are the same code or differ in at least
+four bits, so no change of up to three bits turns the code of one kind of
+state into that of another. -/
+theorem stored_codes_differ (a b : TaskState) :
+    (stored a).kind = (stored b).kind ∨ 4 ≤ distance (stored a).kind (stored b).kind := by
+  rcases a with _ | _ | _ | (_ | _) | _ | _ <;> rcases b with _ | _ | _ | (_ | _) | _ | _ <;>
+    simp only [stored] <;> decide
 
 /-! ## Nobody waits in a circle -/
 
@@ -2222,5 +2351,32 @@ theorem Consistent.waits_upwards {config : List TaskConfig} {regions : List Regi
   simp only [Option.map_some, Option.map_eq_some_iff] at hp
   obtain ⟨u, hu, hup⟩ := hp
   exact ⟨u, hu, by rw [hup, hi]; exact hurgent⟩
+
+-- PROVES: REQ-IPC-004
+/-- In a consistent state of a system with a valid configuration no task
+waits for itself, directly or through other tasks: nobody waits in a
+circle. -/
+theorem Consistent.no_circle {config : List TaskConfig} {regions : List Region}
+    {channels : List Channel} (hvalid : Valid config regions channels)
+    {tasks : List Task} {current : Option Nat} {last : Nat}
+    (hc : Consistent tasks channels current last)
+    (hpriority : tasks.map Task.priority = config.map TaskConfig.priority) (i : Nat) :
+    ¬ WaitsOn tasks i i := by
+  have hup : ∀ {i j : Nat}, WaitsOn tasks i j →
+      ∃ t u, tasks[i]? = some t ∧ tasks[j]? = some u ∧ u.priority.val < t.priority.val := by
+    intro i j h
+    induction h with
+    | direct ht hw =>
+      obtain ⟨u, hu, hlt⟩ := Consistent.waits_upwards hvalid hc hpriority ht hw
+      exact ⟨_, u, ht, hu, hlt⟩
+    | through ht hw _ ih =>
+      obtain ⟨u, hu, hlt⟩ := Consistent.waits_upwards hvalid hc hpriority ht hw
+      obtain ⟨u', v, hu', hv, hlt'⟩ := ih
+      obtain rfl : u = u' := Option.some.inj (hu.symm.trans hu')
+      exact ⟨_, v, ht, hv, by omega⟩
+  intro h
+  obtain ⟨t, u, ht, hu, hlt⟩ := hup h
+  obtain rfl : t = u := Option.some.inj (ht.symm.trans hu)
+  omega
 
 end DeRTOS.Proofs

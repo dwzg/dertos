@@ -313,6 +313,11 @@ structure Step (tasks : List Task) (channels : List Channel) (signals : List Sig
   timed : Timed tasks' interrupts sleeps now run wakeAt sleep
   run : PickNext tasks' run
 
+/-- No task can run again: none is runnable, none waits for a time, and none
+waits for a message that an interrupt of its own can bring. -/
+def Over (tasks : List Task) (interrupts : List Interrupt) : Prop :=
+  (∀ t ∈ tasks, ¬ Runnable t) ∧ (∀ t ∈ tasks, wakeTime t = none) ∧ ¬ Expected tasks interrupts
+
 /-- What a kernel entry at time `now` must never do: it leaves every faulted
 task exactly as it was, unless the event is that the supervisor of the task,
 which runs, restarts it; and the task it selects, if any, is runnable.
@@ -340,6 +345,18 @@ def stored : TaskState → Stored
   | .Sending partner => { kind := 90#u8, time := 0#u64, partner := partner }
   | .Awaiting partner => { kind := 102#u8, time := 0#u64, partner := partner }
 
+/-- The number of bits in which two codes differ. -/
+def distance (a b : U8) : Nat :=
+  ((List.range 8).filter fun bit => a.val.testBit bit != b.val.testBit bit).length
+
+/-- Task `i` waits for task `j`, directly or through tasks that wait in
+between. -/
+inductive WaitsOn (tasks : List Task) : Nat → Nat → Prop
+  | direct {i j : Nat} {t : Task} :
+    tasks[i]? = some t → waitsFor t = some j → WaitsOn tasks i j
+  | through {i j k : Nat} {t : Task} :
+    tasks[i]? = some t → waitsFor t = some j → WaitsOn tasks j k → WaitsOn tasks i k
+
 /-- Every task that waits for a task has a channel to it. -/
 def WaitsPermitted (tasks : List Task) (channels : List Channel) : Prop :=
   ∀ (i : Nat) (t : Task) (partner : Nat), tasks[i]? = some t →
@@ -350,11 +367,13 @@ taken. -/
 def Attentive (tasks : List Task) : Prop :=
   ∀ t ∈ tasks, Listens t → t.pending = 0#u32
 
-/-- A state in which a kernel entry at time `last` can have left the kernel:
-no task waits for a time before `last`, every task that waits for a task
-has a channel to it, no task that waits for a message has a notification
-that it has not taken, and `current` is the scheduler's answer for the task
-table. -/
+/-- What every kernel entry at time `last` leaves true of the state: no task
+waits for a time before `last`, every task that waits for a task has a
+channel to it, no task that waits for a message has a notification that it
+has not taken, and `current` is the scheduler's answer for the task table.
+A state of which one of these is false is not one that an entry has left.
+The converse does not hold: not every state of which all four are true can
+be reached. -/
 structure Consistent (tasks : List Task) (channels : List Channel) (current : Option Nat)
     (last : Nat) : Prop where
   settled : ∀ t ∈ tasks, ∀ w, wakeTime t = some w → last ≤ w

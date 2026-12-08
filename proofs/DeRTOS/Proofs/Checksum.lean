@@ -61,6 +61,20 @@ theorem sumWith_injective_right (sum : BitVec 32) : Function.Injective (sumWith 
   apply BitVec.eq_of_toNat_eq
   omega
 
+-- PROVES: REQ-IMG-001
+/-- The polynomial of the specification is that of CRC-32C as it is usually
+written, 0x1EDC6F41, with its bits in the opposite order. -/
+theorem polynomial_reflected : polynomial = (0x1EDC6F41#32).reverse := by
+  decide +kernel
+
+-- PROVES: REQ-IMG-001
+/-- The specification gives the checksum that is known for the nine bytes
+"123456789": the check value of CRC-32C. -/
+theorem checksum_check :
+    Spec.checksum [0x31#8, 0x32#8, 0x33#8, 0x34#8, 0x35#8, 0x36#8, 0x37#8, 0x38#8, 0x39#8] =
+      0xE3069283#32 := by
+  decide +kernel
+
 -- PROVES: REQ-IMG-002
 /-- A change within one byte changes the checksum, whatever stands before
 the byte and after it. -/

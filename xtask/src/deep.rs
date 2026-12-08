@@ -1,7 +1,8 @@
 //! Checks of the checks: faults are seeded on purpose, and each must be
 //! caught. A check that cannot fail proves nothing.
 //!
-//! - A gap or a new axiom in a proof must fail the Lean build.
+//! - A gap or a new axiom in a proof must fail the Lean build, and so must a
+//!   specification that calls the code it specifies.
 //! - A fault in the code that only runs on a board (assembly, timer
 //!   registers) must fail a scenario.
 //! - A kernel that takes much more stack, or whose stack has no bound,
@@ -34,7 +35,7 @@ struct Fault {
     seeded: &'static str,
 }
 
-/// Faults in the proofs, with what the axiom audit must say about each.
+/// Faults in the proofs, with what the audit must say about each.
 const PROOF_FAULTS: &[(Fault, &str)] = &[
     (
         Fault {
@@ -54,6 +55,16 @@ const PROOF_FAULTS: &[(Fault, &str)] = &[
                      theorem seeded_gap : (1 : Nat) = 2 := seeded_axiom\n",
         },
         "axiom audit: seeded_gap depends on seeded_axiom",
+    ),
+    (
+        Fault {
+            about: "a specification that calls the code it specifies",
+            file: "DeRTOS/Spec/Sched.lean",
+            original: "",
+            seeded: "\ndef seeded_specification (tasks : Aeneas.Std.Slice dertos_core.task.Task) : Prop :=\n  \
+                     dertos_core.sched.pick_next tasks = .ok none\n",
+        },
+        "specification audit: seeded_specification uses dertos_core.sched.pick_next",
     ),
 ];
 

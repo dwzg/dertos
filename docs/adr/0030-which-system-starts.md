@@ -63,12 +63,18 @@ system is simply still there.
    `Spec/Update.lean`): `start` never fails; what starts is in one of the
    two places and not older than `least` after the start; `least` never
    falls, and rises only to the version of a system that is there; if a
-   system may start, one starts, and one may start at the next start too;
-   a system is on trial only if it was asked for, is newer than `least`
-   and is the one that starts, and one that is asked for and may be tried
-   is tried; after a trial that went well nothing older starts; without
-   one, and with nothing to try, the system that was settled on starts
-   and what is kept is as if nothing had been tried.
+   system may start, one starts, and the place it was started from holds
+   one that may start at the next start too, whatever has become of the
+   other place; a system is on trial only if it was asked for, is newer
+   than `least` and is the one that starts. And the decision itself, case
+   by case, with `least` as the trial before has left it: a system that is
+   asked for starts on trial and `least` stays; otherwise the system of
+   version `least` starts if it is there, and `least` stays; otherwise the
+   newest system starts, the first if both are of one version, and its
+   version becomes `least`; or none starts. The last three were added
+   after the proof audit of 2026-12-08: what was proven before did not
+   rule out a decision that settled on a system that was asked for
+   without trying it (`docs/verification/proof-audit.md`).
 8. **A second statement in the model**, in another style, is compared
    with the compiled core by Kani for all values, and by enumeration on
    the development machine and in `selftest` on all three processors.

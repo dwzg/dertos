@@ -111,7 +111,7 @@ Targets: Arm Cortex-M33 (lead), Arm Cortex-M4 and RISC-V RV32IMAC.
 | `docs/adr/` | Design decisions |
 | `docs/requirements/` | Numbered requirements |
 | `docs/safety/`, `docs/security/` | Hazard analysis, threat model |
-| `docs/verification/` | Verification plan, trusted base, tools |
+| `docs/verification/` | Verification plan, trusted base, proof audit, tools |
 
 ## Working with it
 

@@ -127,14 +127,14 @@ timer for (REQ-SLP-002, REQ-BUD-003) and how deep the processor sleeps \
 while no task runs (REQ-SLP-001, REQ-SLP-003), and what else there is to do, if anything: a message or \
 notifications to hand to a task, an interrupt to let through, a task to \
 start anew, or the system to stop. Only a \
-runnable task can cause an event of a task: an event that names a task that \
-is not runnable, or a task outside the table, changes no task and has \
-nothing else done."""
+runnable task can cause an event of a task: once the task that ran is \
+charged, an event that names a task that is not runnable, or a task outside \
+the table, changes no task and has nothing else done."""
 verification = ["proof", "test"]
 
 [[requirement]]
 id = "REQ-KRN-003"
-title = "The kernel halts if its state is not one that it can have left"
+title = "The kernel halts if its state is not as every entry leaves it"
 text = """
 The kernel starts in a state, and every kernel entry that finds such a \
 state leaves one, in which the task that runs is the one that the scheduler \
@@ -142,12 +142,14 @@ selects, no task waits for a time before that entry, every task that \
 waits for another task has a channel to it, and no task waits for a message \
 while a notification is kept for it. The state \
 of each task is kept as a code, a time and the number of a task; the codes \
-differ from each other in four bits. The notifications kept for a task are \
-32 bits. At the next entry, before the state is \
+differ from each other in at least four bits. The notifications kept for a \
+task are 32 bits. At the next entry, before the state is \
 used, the kernel checks all of this: if what is kept is the form of no \
-state, or the state is not one that an entry can have left, the system \
-halts. Such a state cannot come from the kernel's own code; it comes from a \
-fault of the hardware or an attack on it."""
+state, or one of these four is not true of the state, the system halts. \
+The kernel's own code leaves no such state; it comes from a fault of the \
+hardware or an attack on it. The check does not find every state that the \
+kernel cannot have left: one of which all four are true passes \
+(REQ-KRN-004 is for what has no invalid form)."""
 verification = ["proof", "model-check", "test"]
 
 [[requirement]]
@@ -216,8 +218,8 @@ text = """
 When a runnable task answers a task that waits for an answer from it, the \
 answer is handed to that task, which becomes runnable; the task that answers \
 stays runnable. A task that answers a task that does not wait for an answer \
-from it, or a task that does not exist, becomes faulted, and nothing is \
-handed over."""
+from it, or a task that does not exist, becomes faulted (REQ-SUP-001), and \
+no answer is handed over."""
 verification = ["proof", "model-check", "test"]
 
 [[requirement]]
@@ -295,8 +297,8 @@ and it becomes runnable; if it has faulted, they are dropped; otherwise they \
 are kept for it, with those that are kept for it already. In each case the \
 task that notifies stays runnable and no other task changes. A task that \
 sets no notification, or notifications that no single signal from it to that \
-task includes, or notifies a task that does not exist, becomes faulted, and \
-nothing is kept or handed over."""
+task includes, or notifies a task that does not exist, becomes faulted \
+(REQ-SUP-001), and none of these notifications is kept or handed over."""
 verification = ["proof", "model-check", "test"]
 
 [[requirement]]
@@ -470,8 +472,9 @@ title = "The kernel says when no task can run again"
 text = """
 When a kernel entry leaves no task runnable, no task waiting for a time, \
 and no task waiting for a message that has an entry in the interrupt table, \
-nothing can make a task runnable again, and the decision names no depth. In \
-every other case it names one."""
+nothing can make a task runnable again: every later entry, whatever its \
+event, leaves the tasks so and selects none. The decision then names no \
+depth. In every other case it names one."""
 verification = ["proof", "model-check", "test"]
 
 [[requirement]]
@@ -760,12 +763,15 @@ title = "While a system may start, one starts"
 text = """
 If one of the two places holds a system that is not older than the oldest \
 version that may start, the first stage starts a system, whatever else it \
-keeps and whatever the system that ran has left for it, and after that \
-start one of the two systems may start again. If no system of the oldest \
-version that may start is there, because the device is new or that system \
-is gone, the newer of the systems that may start is started, the one in \
-the first place if both are of one version, and its version is the oldest \
-that may start from then on."""
+keeps and whatever the system that ran has left for it. The system that \
+it starts may start at the next start as well: as long as its place is as \
+it was, that start starts a system too, whatever the system has left and \
+whatever has become of the other place. If no system is asked for \
+(REQ-UPD-004) and none of the oldest version that may start is there, \
+because the device is new or that system is gone, the newest of the \
+systems that may start is started, the one in the first place if both are \
+of one version, and its version is the oldest that may start from then on; \
+if no system may start, none starts."""
 verification = ["proof", "model-check", "test"]
 
 [[requirement]]
@@ -853,11 +859,12 @@ title = "An accepted configuration keeps tasks out of each other's memory"
 text = """
 The validator accepts a configuration only if every memory region is a \
 range of addresses that exists and belongs to the kernel or to a task that \
-exists, and if two regions of different owners have an address in common \
-only when both belong to tasks, both are declared shared, and neither is \
-writable by a task less critical than the owner of the other. It accepts \
-every configuration that meets these conditions and those of REQ-CFG-002, \
-REQ-CFG-003, REQ-CFG-006 and REQ-CFG-007."""
+exists, no memory of the kernel is declared shared, and two regions of \
+different owners have an address in common only when both belong to tasks, \
+both are declared shared, and neither is writable by a task less critical \
+than the owner of the other. It accepts every configuration that meets \
+these conditions and those of REQ-CFG-002, REQ-CFG-003, REQ-CFG-006, \
+REQ-CFG-007, REQ-CFG-009 and REQ-CFG-012."""
 verification = ["proof", "model-check", "test"]
 
 [[requirement]]

@@ -163,4 +163,17 @@ mod proofs {
         // A wrap adds exactly one period; time never appears to go back.
         assert!(after == before + period);
     }
+
+    /// Whatever the registers hold, the count is computed without a fault,
+    /// and a counter that is stopped, which the clock reads as a period of
+    /// zero, has counted nothing.
+    // MODEL-CHECKS: REQ-CLK-001
+    #[kani::proof]
+    fn elapsed_never_fails_and_is_zero_while_stopped() {
+        let (period, current, wrapped): (u32, u32, bool) = kani::any();
+        let ticks = elapsed(period, current, wrapped);
+        if period == 0 {
+            assert!(ticks == 0);
+        }
+    }
 }

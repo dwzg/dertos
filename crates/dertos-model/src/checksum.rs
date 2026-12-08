@@ -35,6 +35,33 @@ pub fn agree(bytes: &[u8]) -> bool {
     checksum::checksum(bytes) == sum(bytes)
 }
 
+/// The length of the longest image of [`check`].
+pub const LONGEST: usize = 64;
+
+/// Compares the core with the model on images of every length up to
+/// [`LONGEST`] and returns their number, or the name of the function that
+/// disagrees.
+///
+/// # Errors
+///
+/// `"checksum"` if the core and the model disagree on a checksum.
+pub fn check() -> Result<u32, &'static str> {
+    let mut image = [0; LONGEST];
+    let mut seed = 1_u32;
+    for byte in &mut image {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *byte = seed.to_le_bytes()[3];
+    }
+    let mut cases = 0;
+    for length in 0..=LONGEST {
+        if !agree(&image[..length]) {
+            return Err("checksum");
+        }
+        cases += 1;
+    }
+    Ok(cases)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -49,15 +76,7 @@ mod tests {
     // TESTS: REQ-IMG-001
     #[test]
     fn core_agrees_with_model_on_some_images() {
-        let mut image = [0; 64];
-        let mut seed = 1_u32;
-        for byte in &mut image {
-            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            *byte = seed.to_le_bytes()[3];
-        }
-        for length in 0..=image.len() {
-            assert!(agree(&image[..length]), "{length} bytes");
-        }
+        assert_eq!(check(), Ok(65));
     }
 }
 

@@ -136,30 +136,40 @@ theorem newestOf_cases (first second : Option U32) (least : U32) :
     let r := newestOf (allowed first least) (allowed second least) least
     ((∀ v, first = some v → v.val < least.val) ∧ (∀ v, second = some v → v.val < least.val) ∧
         r = { kept := { least, trial := 0#u32 }, slot := none }) ∨
-      (∃ v, first = some v ∧ least.val ≤ v.val ∧
+      (∃ v, first = some v ∧ least.val ≤ v.val ∧ (∀ u, second = some u → u.val ≤ v.val) ∧
         r = { kept := { least := v, trial := 0#u32 }, slot := some .First }) ∨
-      (∃ v, second = some v ∧ least.val ≤ v.val ∧
+      (∃ v, second = some v ∧ least.val ≤ v.val ∧ (∀ u, first = some u → u.val < v.val) ∧
         r = { kept := { least := v, trial := 0#u32 }, slot := some .Second }) := by
   intro r
   rcases ha : allowed first least with _ | x <;> rcases hb : allowed second least with _ | y
   · exact .inl ⟨allowed_none.mp ha, allowed_none.mp hb, by simp [r, ha, hb, newestOf]⟩
   · obtain ⟨h1, h2⟩ := allowed_some.mp hb
-    exact .inr (.inr ⟨y, h1, h2, by simp [r, ha, hb, newestOf]⟩)
+    refine .inr (.inr ⟨y, h1, h2, ?_, by simp [r, ha, hb, newestOf]⟩)
+    intro u hu
+    have := allowed_none.mp ha u hu
+    omega
   · obtain ⟨h1, h2⟩ := allowed_some.mp ha
-    exact .inr (.inl ⟨x, h1, h2, by simp [r, ha, hb, newestOf]⟩)
+    refine .inr (.inl ⟨x, h1, h2, ?_, by simp [r, ha, hb, newestOf]⟩)
+    intro u hu
+    have := allowed_none.mp hb u hu
+    omega
   · obtain ⟨h1, h2⟩ := allowed_some.mp ha
     obtain ⟨h3, h4⟩ := allowed_some.mp hb
     by_cases hlt : x.val < y.val
-    · exact .inr (.inr ⟨y, h3, h4, by simp [r, ha, hb, newestOf, hlt]⟩)
-    · exact .inr (.inl ⟨x, h1, h2, by simp [r, ha, hb, newestOf, hlt]⟩)
+    · refine .inr (.inr ⟨y, h3, h4, ?_, by simp [r, ha, hb, newestOf, hlt]⟩)
+      intro u hu
+      obtain rfl : x = u := Option.some.inj (h1.symm.trans hu)
+      exact hlt
+    · refine .inr (.inl ⟨x, h1, h2, ?_, by simp [r, ha, hb, newestOf, hlt]⟩)
+      intro u hu
+      obtain rfl : y = u := Option.some.inj (h3.symm.trans hu)
+      omega
 
 /-- The cases of the decision. `least` is the oldest version that may start
 once a trial is over. -/
 theorem decision_cases (kept : Kept) (said : Said) (first second : Option U32) :
     let r := decision kept said first second
-    ∃ least : U32,
-      ((WentWell kept said first second ∧ least = kept.trial) ∨
-        (¬ WentWell kept said first second ∧ least = kept.least)) ∧
+    ∃ least : U32, TrialOver kept said first second least ∧
       ((least.val < said.wanted.val ∧ first = some said.wanted ∧
           r = { kept := { least, trial := said.wanted }, slot := some .First }) ∨
         (least.val < said.wanted.val ∧ second = some said.wanted ∧
@@ -230,10 +240,18 @@ decision. -/
 theorem decision_spec (kept : Kept) (said : Said) (first second : Option U32) :
     let r := decision kept said first second
     Sound first second r ∧ NoWayBack kept first second r ∧ Starts kept first second r ∧
-      OnTrial said first second r ∧ Tried said first second r ∧
-      Settled kept said first second r ∧ Back kept said first second r := by
+      OnTrial said first second r ∧ Tried kept said first second r ∧
+      Stays kept said first second r ∧ Newest kept said first second r := by
   intro r
   obtain ⟨least, hl, hc⟩ := decision_cases kept said first second
+  -- There is one oldest version that may start once the trial is over.
+  have hsame : ∀ l, TrialOver kept said first second l → l = least := by
+    intro l hl'
+    rcases hl with ⟨hw, rfl⟩ | ⟨hn, rfl⟩ <;> rcases hl' with ⟨hw', rfl⟩ | ⟨hn', rfl⟩
+    · rfl
+    · exact absurd hw hn'
+    · exact absurd hw' hn
+    · rfl
   -- The oldest version that may start has not fallen, and a system of it
   -- is there if it has risen.
   have hle : kept.least.val ≤ least.val := by
@@ -269,13 +287,15 @@ theorem decision_spec (kept : Kept) (said : Said) (first second : Option U32) :
     · rw [hr']
       intro _
       exact ⟨rfl, hlt, .First, rfl, hf⟩
-    · intro _ _
-      simp [hr']
-    · intro hw
-      simp only [hr', hwell hw]
-      exact le_refl _
-    · intro hn _ hask
-      rw [hnot hn] at hlt
+    · intro l hl' _
+      obtain rfl := hsame l hl'
+      rw [hr']
+      exact ⟨rfl, .First, rfl, hf⟩
+    · intro l hl' hask _
+      obtain rfl := hsame l hl'
+      exact absurd ⟨hlt, .inl hf⟩ hask
+    · intro l hl' hask _
+      obtain rfl := hsame l hl'
       exact absurd ⟨hlt, .inl hf⟩ hask
   · -- The system in the second place is on trial.
     have hr' : r = _ := hr
@@ -291,13 +311,15 @@ theorem decision_spec (kept : Kept) (said : Said) (first second : Option U32) :
     · rw [hr']
       intro _
       exact ⟨rfl, hlt, .Second, rfl, hs⟩
-    · intro _ _
-      simp [hr']
-    · intro hw
-      simp only [hr', hwell hw]
-      exact le_refl _
-    · intro hn _ hask
-      rw [hnot hn] at hlt
+    · intro l hl' _
+      obtain rfl := hsame l hl'
+      rw [hr']
+      exact ⟨rfl, .Second, rfl, hs⟩
+    · intro l hl' hask _
+      obtain rfl := hsame l hl'
+      exact absurd ⟨hlt, .inr hs⟩ hask
+    · intro l hl' hask _
+      obtain rfl := hsame l hl'
       exact absurd ⟨hlt, .inr hs⟩ hask
   · rcases hrest with ⟨hf, hr⟩ | ⟨hs, hr⟩ | ⟨hgone, hr⟩
     · -- The system that was settled on is in the first place.
@@ -313,16 +335,16 @@ theorem decision_spec (kept : Kept) (said : Said) (first second : Option U32) :
         simp [hr']
       · intro h
         simp [hr'] at h
-      · intro hlt hth
-        simp only [hr'] at hlt
-        exact absurd ⟨hlt, hth⟩ hno
-      · intro hw
-        simp only [hr', hwell hw]
-        exact le_refl _
-      · rw [hr']
-        intro hn _ _
-        obtain rfl := hnot hn
+      · intro l hl' hask
+        obtain rfl := hsame l hl'
+        exact absurd hask hno
+      · intro l hl' _ _
+        obtain rfl := hsame l hl'
+        rw [hr']
         exact ⟨rfl, .First, rfl, hf⟩
+      · intro l hl' _ hgone
+        obtain rfl := hsame l hl'
+        exact absurd (.inl hf) hgone
     · -- It is in the second place.
       have hr' : r = _ := hr
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -336,16 +358,16 @@ theorem decision_spec (kept : Kept) (said : Said) (first second : Option U32) :
         simp [hr']
       · intro h
         simp [hr'] at h
-      · intro hlt hth
-        simp only [hr'] at hlt
-        exact absurd ⟨hlt, hth⟩ hno
-      · intro hw
-        simp only [hr', hwell hw]
-        exact le_refl _
-      · rw [hr']
-        intro hn _ _
-        obtain rfl := hnot hn
+      · intro l hl' hask
+        obtain rfl := hsame l hl'
+        exact absurd hask hno
+      · intro l hl' _ _
+        obtain rfl := hsame l hl'
+        rw [hr']
         exact ⟨rfl, .Second, rfl, hs⟩
+      · intro l hl' _ hgone
+        obtain rfl := hsame l hl'
+        exact absurd (.inr hs) hgone
     · -- It is gone, or there never was one: the newer of what may start.
       have hr' : r = _ := hr
       -- A trial that went well leaves its system there.
@@ -354,8 +376,8 @@ theorem decision_spec (kept : Kept) (said : Said) (first second : Option U32) :
         rw [hwell hw] at hgone
         exact hgone hw.2.2
       obtain rfl := hnot hnw
-      rcases newestOf_cases first second kept.least with ⟨hf, hs, hn⟩ | ⟨v, hv, hlv, hn⟩ |
-        ⟨v, hv, hlv, hn⟩
+      rcases newestOf_cases first second kept.least with ⟨hf, hs, hn⟩ |
+        ⟨v, hv, hlv, hmax, hn⟩ | ⟨v, hv, hlv, hmax, hn⟩
       · -- Nothing may start.
         rw [hn] at hr'
         refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -370,13 +392,21 @@ theorem decision_spec (kept : Kept) (said : Said) (first second : Option U32) :
             omega
         · intro h
           simp [hr'] at h
-        · intro hlt hth
-          simp only [hr'] at hlt
-          exact absurd ⟨hlt, hth⟩ hno
-        · intro hw
-          exact absurd hw hnw
-        · intro _ hth _
+        · intro l hl' hask
+          obtain rfl := hsame l hl'
+          exact absurd hask hno
+        · intro l hl' _ hth
+          obtain rfl := hsame l hl'
           exact absurd hth hgone
+        · intro l hl' _ _
+          obtain rfl := hsame l hl'
+          rw [hr']
+          refine ⟨rfl, fun _ => ⟨rfl, rfl⟩, ?_⟩
+          rintro ⟨u, hu | hu, hlu⟩
+          · have := hf u hu
+            omega
+          · have := hs u hu
+            omega
       · -- The system in the first place.
         rw [hn] at hr'
         refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -390,13 +420,21 @@ theorem decision_spec (kept : Kept) (said : Said) (first second : Option U32) :
           simp [hr']
         · intro h
           simp [hr'] at h
-        · intro hlt hth
-          simp only [hr'] at hlt
-          exact absurd ⟨by omega, hth⟩ hno
-        · intro hw
-          exact absurd hw hnw
-        · intro _ hth _
+        · intro l hl' hask
+          obtain rfl := hsame l hl'
+          exact absurd hask hno
+        · intro l hl' _ hth
+          obtain rfl := hsame l hl'
           exact absurd hth hgone
+        · intro l hl' _ _
+          obtain rfl := hsame l hl'
+          rw [hr']
+          refine ⟨rfl, fun hnone => absurd ⟨v, .inl hv, hlv⟩ hnone, fun _ => ?_⟩
+          refine ⟨.First, v, rfl, hv, rfl, ?_, fun _ => rfl⟩
+          rintro u (hu | hu)
+          · obtain rfl : v = u := Option.some.inj (hv.symm.trans hu)
+            exact le_refl _
+          · exact hmax u hu
       · -- The system in the second place.
         rw [hn] at hr'
         refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -410,50 +448,67 @@ theorem decision_spec (kept : Kept) (said : Said) (first second : Option U32) :
           simp [hr']
         · intro h
           simp [hr'] at h
-        · intro hlt hth
-          simp only [hr'] at hlt
-          exact absurd ⟨by omega, hth⟩ hno
-        · intro hw
-          exact absurd hw hnw
-        · intro _ hth _
+        · intro l hl' hask
+          obtain rfl := hsame l hl'
+          exact absurd hask hno
+        · intro l hl' _ hth
+          obtain rfl := hsame l hl'
           exact absurd hth hgone
+        · intro l hl' _ _
+          obtain rfl := hsame l hl'
+          rw [hr']
+          refine ⟨rfl, fun hnone => absurd ⟨v, .inr hv, hlv⟩ hnone, fun _ => ?_⟩
+          refine ⟨.Second, v, rfl, hv, rfl, ?_, fun hfirst => ?_⟩
+          · rintro u (hu | hu)
+            · exact Nat.le_of_lt (hmax u hu)
+            · obtain rfl : v = u := Option.some.inj (hv.symm.trans hu)
+              exact le_refl _
+          · have := hmax v hfirst
+            omega
 
 -- PROVES: REQ-UPD-001
 -- PROVES: REQ-UPD-002
 -- PROVES: REQ-UPD-003
 -- PROVES: REQ-UPD-004
 -- PROVES: REQ-KRN-001
-/-- `start` never fails, and what it decides is sound, leaves no way back,
-starts a system while one may start, and tries, settles on and goes back
-from a system as the specification says. -/
+/-- `start` never fails, and what it decides is sound, leaves no way back
+and starts a system while one may start. A system is on trial only if it
+was asked for, and in each of the three cases that there are, a system
+asked for, the settled system there, and neither, the decision is the one
+that the specification names. -/
 @[step]
 theorem start_spec (kept : Kept) (said : Said) (first second : Option U32) :
     update.start kept said first second ⦃ r =>
       Sound first second r ∧ NoWayBack kept first second r ∧ Starts kept first second r ∧
-        OnTrial said first second r ∧ Tried said first second r ∧
-        Settled kept said first second r ∧ Back kept said first second r ⦄ := by
+        OnTrial said first second r ∧ Tried kept said first second r ∧
+        Stays kept said first second r ∧ Newest kept said first second r ⦄ := by
   rw [start_eq]
   simpa using decision_spec kept said first second
 
 -- PROVES: REQ-UPD-003
-/-- If one of the two systems may start at a start, one may start at the
-next as well, whatever the system that ran has said: as long as the two
-places are as they were, every start finds a system. -/
-theorem start_lasts (kept : Kept) (said : Said) (first second : Option U32)
-    (h : MayStart first second kept.least.val) :
-    update.start kept said first second ⦃ r => MayStart first second r.kept.least.val ⦄ := by
+/-- The place that a system was started from holds a system that may start
+at the next start too. So the next start starts a system, whatever the
+system that ran has said and whatever has become of the other place, which
+that system may have written. -/
+theorem start_lasts (kept : Kept) (said said' : Said)
+    (first second first' second' : Option U32) :
+    update.start kept said first second ⦃ r =>
+      ∀ s, r.slot = some s → inSlot first' second' s = inSlot first second s →
+        update.start r.kept said' first' second' ⦃ r' => r'.slot ≠ none ⦄ ⦄ := by
   rw [start_eq]
-  suffices hm : MayStart first second (decision kept said first second).kept.least.val by
-    simpa using hm
-  obtain ⟨hsound, _, hstarts, _⟩ := decision_spec kept said first second
-  have hne := hstarts h
-  cases hslot : (decision kept said first second).slot with
-  | none => exact absurd hslot hne
-  | some s =>
-    obtain ⟨v, hv, hle⟩ := hsound s hslot
-    refine ⟨v, ?_, hle⟩
-    cases s
-    · exact .inl hv
-    · exact .inr hv
+  suffices h : ∀ s, (decision kept said first second).slot = some s →
+      inSlot first' second' s = inSlot first second s →
+        (decision (decision kept said first second).kept said' first' second').slot ≠ none by
+    simpa [start_eq] using h
+  intro s hslot hsame
+  obtain ⟨hsound, _⟩ := decision_spec kept said first second
+  obtain ⟨v, hv, hle⟩ := hsound s hslot
+  obtain ⟨_, _, hstarts, _⟩ :=
+    decision_spec (decision kept said first second).kept said' first' second'
+  refine hstarts ⟨v, ?_, hle⟩
+  rw [← hsame] at hv
+  cases s
+  · exact .inl hv
+  · exact .inr hv
 
 end DeRTOS.Proofs.Update

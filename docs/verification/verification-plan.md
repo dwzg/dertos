@@ -16,11 +16,11 @@ Different checks for different parts: mathematics for the thinking part, trying 
 | Model check | Pure functions of the shell, among them the encodings for the three memory protection units; the core against its reference model, for small tables | Kani | `cargo xtask kani` |
 | Undefined-behaviour check | Host tests of all crates | Miri | `cargo xtask miri` |
 | Test | Everything that builds on the development machine | `cargo test`, including random inputs and event sequences against the reference model | `cargo xtask test` |
-| Test on target | The whole kernel with its shell; the compiled core against its reference model | The scenarios in `boards/qemu` (`schedule`, `faults`, `isolation`, `ipc`, `notify`, `irq`, `supervisor`, `sleep`, `budget`, `timeout`, `image`, `check`, `selftest`), on QEMU machines for the three architectures; one expected output for all | `cargo xtask qemu` |
+| Test on target | The whole kernel with its shell; the compiled core against its reference model | The scenarios in `boards/qemu` (`schedule`, `faults`, `isolation`, `ipc`, `notify`, `irq`, `supervisor`, `sleep`, `budget`, `timeout`, `image`, `check`, `update`, `selftest`, and the tampered runs `forged`, `relisted` and `misplaced`), on QEMU machines for the three architectures; one expected output for all | `cargo xtask qemu` |
 | Traceability | Requirements to code and evidence, hazards and threats to requirements | `cargo xtask trace` | same |
 | Project checks | Dependencies, API documentation, image size, repeatable builds, tool versions, test coverage, what the core uses of the standard library, that tasks contain no unsafe code, that every seeded fault of `deep` still applies to the code | cargo-deny, rustdoc, cargo-llvm-cov and `xtask` itself | `cargo xtask deny`, `rustdoc`, `size`, `reproducible`, `tools`, `coverage`, `core-surface`, `tasks`, `seeds` |
 | Stack bound | The kernel's stack in every kernel image: the deepest chain of calls from the two functions through which the kernel is entered, with what the trap entry and the processor add (ADR 0025). Fails if the bound is more than the memory that the layout leaves, or if it cannot be read | `xtask`, from the disassembly of `llvm-objdump` | `cargo xtask stack` |
-| Seeded faults | The checks themselves | Lean with a planted `sorry` and a planted axiom; the scenarios with planted faults in assembly, timer and memory protection code and in the start-up code of tasks; the stack bound with a function that takes 4 KiB more and with a build that has jump tables; the injected faults with a kernel that does not compare its two copies, with one that does not check the images again, and with a stack bound that is too small; cargo-mutants on the Rust code | `cargo xtask deep` |
+| Seeded faults | The checks themselves | Lean with a planted `sorry`, a planted axiom and a specification that calls the code it specifies; the scenarios with planted faults in assembly, timer and memory protection code and in the start-up code of tasks; the stack bound with a function that takes 4 KiB more and with a build that has jump tables; the injected faults with a kernel that does not compare its two copies, with one that does not check the images again, and with a stack bound that is too small; cargo-mutants on the Rust code | `cargo xtask deep` |
 | Injected faults | A running system on the emulated machines: single bits changed in the images before the start, and in the memory of the kernel while the processor waits (ADR 0023). Fails if a bit in the image of a task does not keep the system from starting, or if one in the memory of the kernel changes what the system does without halting it (ADR 0024), or if one in the image of a stopped task, changed while the system runs, does not halt a system that checks its images at an interval (ADR 0026). The run without a changed bit also measures the stack that the kernel used, and fails if it is more than the bound (ADR 0025) | `xtask`, through the debug port of QEMU | `cargo xtask inject`, and with `cargo xtask deep` |
 
 `cargo xtask ci` runs all of them except the last two, which take several
@@ -35,13 +35,20 @@ largest one needs 5 GiB of memory, and a hosted runner has 16.
    Lean definitions to `proofs/DeRTOS/Extracted/`. The files are checked in.
 2. `cargo xtask extract-check` regenerates them and fails if they differ, so
    the proofs are always about the current code.
-3. `proofs/DeRTOS/Spec/` states what each function must do, in plain Lean
-   with no reference to the generated code.
+3. `proofs/DeRTOS/Spec/` states what each function must do, in plain Lean.
+   It uses the data types of the generated code and none of its functions:
+   a specification that called the code would say that the code does what
+   the code does.
 4. `proofs/DeRTOS/Proofs/` proves that each generated function succeeds
    (no panic, no overflow, terminates) and returns what the specification
    says.
 5. `proofs/DeRTOS/Audit.lean` is part of the build. It fails if any theorem
-   depends on `sorry` or on an axiom outside the allowlist.
+   depends on `sorry` or on an axiom outside the allowlist, and if a
+   specification, or a definition that a theorem is stated with, uses a
+   generated function.
+
+What no tool checks is that a statement says what its requirement says.
+`proof-audit.md` is the record of reading them against each other.
 
 ## What a reviewer needs to read
 
@@ -60,7 +67,7 @@ without the other.
 |---|---|
 | Rust core to generated Lean | `extract-check` regenerates the Lean code and compares |
 | Generated Lean to proofs | `lean` builds every proof; a proof module that the audit does not import fails the build |
-| Proofs to honesty | The axiom audit: no `sorry`, no axiom beyond Lean's three |
+| Proofs to honesty | The audit in the build: no `sorry`, no axiom beyond Lean's three, no specification that calls generated code |
 | Core function to theorem | `trace`: every public function of the core has a theorem named after it |
 | Requirement to evidence | `trace`: every requirement has an implementation and every kind of evidence it declares; every tag sits on an item of the right kind; no test is ignored |
 | Requirement, theorem statement and specification to review | `trace`: `docs/requirements/trace.lock` records what was accepted. A changed requirement text, a changed or weakened theorem statement, a changed specification or a changed set of evidence fails until it is accepted again with `cargo xtask trace accept`, so the change shows in the commit |

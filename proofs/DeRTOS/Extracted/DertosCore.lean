@@ -1007,7 +1007,7 @@ def config.channels_valid
   config.channels_valid_loop tasks channels true 0#usize
 
 /-- [dertos_core::config::validate]:
-    Source: 'crates/dertos-core/src/config.rs', lines 405:0-407:1
+    Source: 'crates/dertos-core/src/config.rs', lines 408:0-410:1
     Visibility: public -/
 def config.validate
   (tasks : Slice config.TaskConfig) (regions : Slice config.Region)
@@ -1024,7 +1024,7 @@ def config.validate
   else ok false
 
 /-- [dertos_core::config::stack_holds]:
-    Source: 'crates/dertos-core/src/config.rs', lines 417:0-435:1
+    Source: 'crates/dertos-core/src/config.rs', lines 420:0-438:1
     Visibility: public -/
 def config.stack_holds
   (tasks : Slice config.TaskConfig) (regions : Slice config.Region)

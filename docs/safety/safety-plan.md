@@ -49,4 +49,7 @@ evidence.
 
 - Clause-level mapping to IEC 61508-3 once the text is available.
 - Roles and independence of review: today there is one developer and one AI
-  assistant; an assessment would need an independent reviewer.
+  assistant; an assessment would need an independent reviewer. The proof
+  audit (`docs/verification/proof-audit.md`) is a second reading by
+  instances of the assistant that did not write what they read, and no
+  more than that.

@@ -550,7 +550,10 @@ theorem finish_spec (hash : sha256.Hash) (message : List (BitVec 8))
 /-- The bytes of a slice, as bit vectors. -/
 def input (memory : Slice U8) : List (BitVec 8) := memory.val.map (·.bv)
 
-/-- The hash of no bytes has taken none. -/
+-- PROVES: REQ-SHA-001
+/-- The hash of no bytes has taken none. With `with_spec` this makes every
+hash that the core can make one that `Hashes` holds of: the fields of a
+hash are private, so `NONE` and `with` are the only ways to one. -/
 theorem none_spec : Hashes sha256.NONE [] := by
   unfold sha256.NONE
   refine ⟨by simp, ?_, by simp⟩
