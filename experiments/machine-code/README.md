@@ -5,7 +5,7 @@ nothing in a shipped image depends on it.
 
 ## TL;DR
 
-One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject is a function of the proven core that stands on its own in that image, `kernel::set`, which reads and writes the table of tasks: Lean proves that its bytes do to the table in memory what the model that Aeneas made of the source does to its table. How a task lies in memory is the compiler's choice; the proof takes it as a hint and checks it. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and fifteen of its twenty-four forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand.
+One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and fifteen of its twenty-five forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand.
 
 ## ELI5
 
@@ -79,14 +79,14 @@ and at most the room before the trailer, and the second is `checksum` of
 that many bytes from the start of the region, where `checksum` is the
 specification of the proven core (`proofs/DeRTOS/Spec/Checksum.lean`).
 
-Lean reports the same three axioms. Checking everything takes under two
+Lean reports the same three axioms. Checking everything takes about two
 minutes, this proof half a minute of it.
 
-### A function of the proven core, with its data in memory
+### Two functions of the proven core, with their data in memory
 
 `images_intact` is shell code, with no model to prove against. In the
-same image one function of the proven core stands on its own:
-`dertos_core::kernel::set`, which sets notifications for a task (94
+same image two functions of the proven core stand on their own. The
+first is `dertos_core::kernel::set`, which sets notifications for a task (94
 bytes, 36 instructions, no loop). It gets the address of the table of
 tasks, the number of a task, the bits, and the address of room for its
 result. For this function there is the model that Aeneas made of the
@@ -105,18 +105,83 @@ The statement (`set_agrees` in `lean/MC/Proof/KernelSet.lean`):
 > table was and the model's effect where the twelve bytes are; no other
 > memory has changed, and no register that a function has to keep.
 
-"Lies at" is a definition of the proof (`TaskAt`, `TableAt`, `EffectAt`):
-a task is 80 bytes; the number of its state is eight bytes at 24, 0 or 1
-for a task that waits for a message (without or with a time limit), 2 for
-runnable, 3 for sleeping, 4 for faulted, 6 and 7 for the two states of
-sending; its kept notifications are the word at 72. An effect is a number
-(0 for nothing, 2 for a notification) and, for a notification, the task
+"Lies at" is a definition (`TaskAt`, `TableAt`, `EffectAt` in
+`lean/MC/Proof/Layout.lean`, 150 lines): a task is 80 bytes; the number
+of its state is eight bytes at 24, 0 or 1 for a task that waits for a
+message (without or with a time limit), 2 for runnable, 3 for sleeping,
+4 for faulted, 6 and 7 for the two states of sending; the task that a
+sending task has sent to is the word at 32; what its fault means is a
+number at 56 (0 nothing, 1 the safe state, 2 a report), with the
+supervisor and the bits in the next two words; its kept notifications
+are the word at 72. An effect is a number (0 for nothing, 2 for a
+notification, 5 for the safe state) and, for a notification, the task
 and the bits in the next two words. All of this is the compiler's choice
-for this build. None of it is assumed: with a wrong offset or a wrong
-number the proof does not pass. A first guess of 5 for a state did not;
-the compiler leaves a gap there.
+for this build. None of it is assumed.
 
-Three axioms, six seconds, about 310 lines.
+Three axioms, six seconds, about 260 lines.
+
+The second is `dertos_core::kernel::fault`, which stops a task. In the
+source it is three functions: the task has faulted; the table is gone
+through, and every task that waits for the stopped one continues; and
+what the fault means is done, which is nothing, the safe state, or
+notifications for a supervisor, set by `set`. In the image the compiler
+made one function of the three, 120 bytes and 41 instructions, which
+ends in a jump to `set`. The statement (`fault_agrees` in
+`lean/MC/Proof/KernelFault.lean`) is that of `set_agrees`, for the model
+of `fault`, with one assumption more: that the bytes of `set` are in
+memory where they were linked, apart from the table and the effect.
+
+Where the code jumps to `set`, the proof does not walk through `set`
+again. It shows that the machine is then in a state of which the theorem
+about the bytes of `set` speaks (the table as `fault` has left it, the
+supervisor in `a2`, the bits in `a3`), and takes what that theorem says.
+The proof has the parts of the source, though the bytes are one
+function: `stops` against the specification's `stop`, `reports` against
+its `reported`.
+
+Three axioms, eleven seconds, about 380 lines.
+
+What "the proofs check the layout" is worth was measured
+(`tools/layouts.py`): 22 wrong layouts, each the definitions with one
+thing changed, against the two proofs. The proof of `fault` builds on
+that of `set`, so it was asked only where `set` did not object.
+
+| Wrong in the layout | Rejected by |
+|---|---|
+| state: sending 6 -> 5 | `set` |
+| state: awaiting 7 -> 5 | `set` |
+| state: sending 6 <-> awaiting 7 | nothing |
+| state: faulted 4 -> 5 | `set` |
+| state: runnable 2 <-> sleeping 3 | `set` |
+| state: runnable 2 -> 8 | `set` |
+| state: sleeping 3 -> 1 | `set` |
+| state: sleeping 3 -> 9 | nothing |
+| state: receiving with a limit 1 -> 8 | `set` |
+| state: receiving 0 <-> receiving with a limit 1 | nothing |
+| task: state at 24 -> 16 | `set` |
+| task: partner at 32 -> 36 | `fault` |
+| task: fault policy at 56 -> 52 | `fault` |
+| task: notifications at 72 -> 68 | `set` |
+| task: 80 bytes -> 72 | `set` |
+| policy: stop 0 <-> halt 1 | `fault` |
+| policy: report 2 -> 1 | `fault` |
+| policy: report 2 -> 3 | nothing |
+| policy: supervisor <-> bits | `fault` |
+| effect: notification 2 -> 1 | `set` |
+| effect: halt 5 -> 4 | `fault` |
+| effect: task <-> bits | `set` |
+
+Eighteen are rejected. The four that pass change what neither function
+can tell apart: both treat the two states of sending alike, and the two
+of waiting for a message; neither reads the time of a sleeping task, so
+its number only has to differ from the others; and `fault` takes every
+number but 0 and 1 for a report. A proof of a function that tells them
+apart will check them. A first version of this experiment was wrong in
+an instructive way: the proof of `set` then named the places of the
+partner and of the fault policy, which its code never reads, so it
+"rejected" wrong places for them, for no reason in the bytes. A proof
+now names only what its code touches, and takes the rest from lemmas of
+the layout ("no word from 32 on has changed").
 
 ## How
 
@@ -181,8 +246,12 @@ Three axioms, six seconds, about 310 lines.
   state of the task; one task in any state, against what the
   specification does to that task; and the table of two tasks, where
   the task that is not meant is shown to be as it was.
-- `tools/compare.py` compares the decoder with a disassembler: all 231
-  instructions of the five different machine codes agree.
+- `fault` goes through the table of two tasks in a loop with a flag in
+  a register. The loop needs no statement: the flag is a constant each
+  time, so the walk goes round twice. One lemma says what the body does
+  to one task, in any state, and is used twice.
+- `tools/compare.py` compares the decoder with a disassembler: all 272
+  instructions of the six different machine codes agree.
 
 ## What it does not show
 
@@ -224,18 +293,24 @@ Three axioms, six seconds, about 310 lines.
   not part of the statement. How many steps the function takes is not
   bounded. And the board's `read` is an ordinary load in this image;
   the machine has no memory protection, so a load never traps.
-- **`set` is proven for what it touches, and for this system.** The
-  definition of how a task lies in memory names the state and the kept
-  notifications, the two things that `set` reads or writes; the other
-  fields of a task are not described yet. The numbers 3, 6 and 7 for
-  three of the states, and 0 against 1, are checked only as far as
-  `set` tells states apart. The code is compiled for a table of two tasks (the
-  bound is a constant in it), and the theorem is about two. The model
-  fails for a task that is not in the table, and there the code calls
-  the function that stops the kernel; that way through the code is not
-  walked, because the theorem is about a task of the table. And the
-  effect has other forms than the two that `set` returns, which
-  `EffectAt` does not describe.
+- **`set` and `fault` are proven for what they touch, and for this
+  system.** The definition of how a task lies in memory names what the
+  two functions read or write: the state, the task that was sent to,
+  what a fault means, and the kept notifications. The other fields of a
+  task are not described yet, and a number is checked only as far as
+  the two functions tell it from others (see the table of wrong
+  layouts above). The code is compiled for a table of two tasks (the
+  bound is a constant in it), and the theorems are about two. The model
+  fails for a task that is not in the table. There `set` calls the
+  function that stops the kernel, and that way through its code is not
+  walked, because the theorem is about a task of the table. `fault` has
+  no such check at all (see below): its theorem holds for a task of the
+  table and says nothing else. And an effect has other forms than the
+  three that these functions return, which `EffectAt` does not
+  describe.
+- **A jump, not yet a call.** `fault` ends in `set`; nothing comes after
+  it. A call that returns needs the same use of a theorem, and then the
+  rest of the caller with what the callee has kept. That is not done.
 - **It is not automatic.** Where a loop is, and what holds each time
   round it, was written by hand for each machine code, and so were the
   lemmas about the table version. For the kernel's function the proof is
@@ -243,9 +318,15 @@ Three axioms, six seconds, about 310 lines.
   without a loop inside, had about 1000; those statements are gone. The
   statements of the loops are left, and they name addresses and
   registers of this build. Every build gives new machine code, so this
-  is the part that has to go next: a tool can find the loops, and has
-  to be told, or take from the proofs of the source, what holds each
-  time round.
+  is the part that has to go next. A first step is there:
+  `tools/outline.py` reads the loops of a function from the image, and
+  for each where it begins and leaves, which registers and memory it
+  writes, and which loops lie in it. That is the frame of a loop's
+  statement; what holds each time round still has to be told, or taken
+  from the proofs of the source. For the five loops of `images_intact`
+  it gives the registers that the statements written by hand name. The
+  kernel's entry, the next subject, has 2081 instructions and 31 loops
+  of 4 to 89 instructions, 28 of them without a call.
 - Nothing traps and no interrupt arrives: the functions do none of
   that. The machine has no privilege levels.
 
@@ -302,6 +383,24 @@ Three axioms, six seconds, about 310 lines.
 - The compiler built `set` for this system: the bound of the table, 2,
   is a constant in the code, and the length that the source passes is
   not there. A proof about the bytes is a proof about one system.
+- A function in an image can be less than the function in the source.
+  The source of `fault` checks that the task is one of the table, as
+  every index in Rust is checked. The bytes of `fault` do not: they are
+  called from one place in this image, and the compiler dropped the
+  check. So `fault_agrees` assumes a task of the table, and has to. For
+  another number the model fails and the bytes write outside the table.
+  What makes the number right at that one place is owed by whoever
+  proves the caller; it has not been proven here.
+- A number of the model is as wide as the machine that the model is
+  for, and the model leaves that open: 32 or 64 bits. A relation "the
+  word is the number modulo 2^32" looks natural and is wrong. With it
+  the statement about `fault` is false: a task that waits for task
+  2^32 + 1 continues in the bytes when task 1 is stopped, and does not
+  in the model. The relation here says that the word holds the number.
+- With the bytes of two functions in memory, the step that shows "the
+  code is loaded" took the wrong one of the two facts and failed. It
+  had asked for "a fact of this form" before it knew which code it was
+  about.
 - A lemma about areas that lie apart was false as first written: an
   empty part at the very end of an area does not lie apart from what
   follows the area. Linear arithmetic gave the counterexample. And the
@@ -344,12 +443,15 @@ Three axioms, six seconds, about 310 lines.
 
 ```sh
 (cd ../../proofs && lake build)   # the specification and the model
-./check.sh                        # checks every proof here, under two minutes
+./check.sh                        # checks every proof here, about two minutes
 ./build.sh                        # compiles and links again, writes the Lean data again
+python3 tools/layouts.py          # tries wrong layouts against the proofs, twenty minutes
+python3 tools/outline.py ../../target/riscv32imac-unknown-none-elf/release/check images_intact
+                                  # the loops of a function of an image
 ```
 
-`build.sh` also reads `images_intact` from the kernel of the system
-`check`, if `cargo xtask qemu riscv32-virt` has built it.
+`build.sh` also reads `images_intact`, `set` and `fault` from the kernel
+of the system `check`, if `cargo xtask qemu riscv32-virt` has built it.
 
 `check.sh` needs only Lean, as `proofs/` has it. `build.sh` also needs `riscv64-elf-gcc` and
 a `clang` with the RISC-V back end (on macOS: `brew install

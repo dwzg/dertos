@@ -9,7 +9,7 @@ back.
 
 ## TL;DR
 
-DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written. For one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification, and so is a function as it stands in a kernel image, with its loops and its stack frame. One function of the proven core is proven in that image against the model that Aeneas made of its source, with the table of tasks in memory. The processor model under those proofs is still a small hand-written one. Code without a loop is walked through by a tactic; what holds each time round a loop, and how the data lies in memory, is written by hand.
+DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written. For one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification, and so is a function as it stands in a kernel image, with its loops and its stack frame. Two functions of the proven core are proven in that image against the models that Aeneas made of their sources, with the table of tasks in memory; one of them ends in a jump to the other, and its proof uses the theorem about the other's bytes. The processor model under those proofs is still a small hand-written one. Code without a loop is walked through by a tactic; what holds each time round a loop, and how the data lies in memory, is written by hand.
 
 ## ELI5
 
@@ -231,9 +231,10 @@ from such ideas where there is none.
 The hand-written machine of the experiment is tied to the Sail model
 for a beginning, outside the repository while the model's support
 library has no licence: reading and writing a register, and fifteen
-of the machine's twenty-four forms of instruction (seventeen of them
+of the machine's twenty-five forms of instruction (seventeen of them
 occur in the five images; seven were added to read the function that
-contains the checksum in a real kernel image). The lemmas about the
+contains the checksum in a real kernel image, and one for the
+functions of the core). The lemmas about the
 registers, the instructions with a constant and `lui` rest on the
 three axioms. Those for the instructions on two registers and for the
 shifts list nine and five of the model's own axioms although none of
@@ -324,11 +325,40 @@ it needed what the statement above still lacked:
   tasks; another system is another theorem, by the same script if the
   layout holds.
 
-Open in this stage: a function of the core with a loop against its
-model (`pick_next` is inlined into the kernel's entry, which is the
-subject of stage 4); the whole layout of a task; the frame's place from
-the layout of the system; the statements of the loops from a tool or
-from the proofs of the source.
+A third function is `kernel::fault` (`lean/MC/Proof/KernelFault.lean`),
+41 instructions that the compiler made of three functions of the source:
+the task is stopped, the table is gone through for the tasks that wait
+for it, and what the fault means is done, which can end in a jump to
+`set`. It is proven against its model in the same way, and shows three
+things more:
+
+- **A theorem about bytes used in a theorem about bytes.** Where the
+  code jumps to `set`, the proof does not walk through `set` again: it
+  shows that the machine is in a state of which the theorem about the
+  bytes of `set` speaks, and takes that theorem's result. This is how a
+  whole kernel entry will have to be proven, function by function.
+- **A function in an image can be less than the function in the
+  source.** The source checks that the task is one of the table; the
+  bytes of `fault` do not. They are called from one place in this
+  image, and the compiler dropped the check. So the theorem assumes a
+  task of the table, and it has to: for another number the model fails
+  and the bytes write outside the table. Whoever proves the caller owes
+  that assumption.
+- **A number of the model is as wide as the machine the model is for,
+  and the model leaves that open** (32 or 64 bits). The relation between
+  memory and model therefore says that a word holds the number, not the
+  number modulo 2^32: with the weaker relation the statement about
+  `fault` would be false, for a task that waits for task 2^32 + 1 while
+  task 1 is stopped.
+
+Open in this stage: a function of the core with a loop whose count is
+not a constant, against its model (`pick_next` is inlined into the
+kernel's entry, which is the subject of stage 4); a call that returns,
+where `fault` only jumps; the whole layout of a task; the frame's place
+from the layout of the system; the statements of the loops from a tool
+or from the proofs of the source (a first tool reads from the image
+where the loops of a function are and what they write; the kernel's
+entry has 31 of them in 2081 instructions).
 
 ## What this does not give
 

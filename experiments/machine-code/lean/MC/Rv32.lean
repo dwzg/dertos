@@ -129,6 +129,28 @@ theorem put_word_same (s : State) (a v : Word) : (s.put a v).word a = v := by
   simp only [word, put, store_mem, h1, h2, h3, h12, h13, h23, ite_true, ite_false]
   exact bytes_word v
 
+/-- A constant added to a register is written with the register first, as
+an address at a constant distance. -/
+theorem const_add_get (s : State) (n : Nat) (r : Reg) :
+    BitVec.ofNat 32 n + s.get r = s.get r + BitVec.ofNat 32 n := BitVec.add_comm _ _
+
+/-- A store of what is there changes nothing. -/
+theorem put_word_self (s : State) (a : Word) : s.put a (s.word a) = s := by
+  obtain ⟨pc, reg, mem⟩ := s
+  simp only [put, store, word, State.mk.injEq, true_and]
+  funext x
+  have e0 : (mem (a + 3) ++ mem (a + 2) ++ mem (a + 1) ++ mem a).extractLsb 7 0 = mem a := by
+    ext i hi; simp; grind
+  have e1 : (mem (a + 3) ++ mem (a + 2) ++ mem (a + 1) ++ mem a).extractLsb 15 8 = mem (a + 1) := by
+    ext i hi; simp; grind
+  have e2 : (mem (a + 3) ++ mem (a + 2) ++ mem (a + 1) ++ mem a).extractLsb 23 16 = mem (a + 2) := by
+    ext i hi; simp; grind
+  have e3 : (mem (a + 3) ++ mem (a + 2) ++ mem (a + 1) ++ mem a).extractLsb 31 24 = mem (a + 3) := by
+    ext i hi; simp; grind
+  rw [e0, e1, e2, e3]
+  repeat' split
+  all_goals simp_all
+
 theorem put_word_ne (s : State) {a x : Word} (v : Word)
     (h : 4 ≤ (x - a).toNat ∧ 4 ≤ (a - x).toNat) : (s.put a v).word x = s.word x := by
   simp only [word]
@@ -204,24 +226,17 @@ structure Apart (a : Word) (n : Nat) (b : Word) (m : Nat) : Prop where
   after : m ≤ (a - b).toNat
   before : (a - b).toNat + n ≤ 2 ^ 32
 
-/-- What lies apart from an area lies apart from a part of it. -/
-theorem Apart.part {a b : Word} {n m : Nat} (h : Apart a n b m) (d : Word) (k : Nat)
-    (hk : d.toNat + k ≤ m) : Apart a n (b + d) k :=
+/-- A part of the first of two areas that lie apart lies apart from the
+second; an empty part at its very end would not. -/
+theorem Apart.part {a b y : Word} {n m k : Nat} (h : Apart a n b m)
+    (hy : (y - a).toNat + k ≤ n) (hk : 0 < k) : Apart y k b m :=
   ⟨by have := h.after; have := h.before; bv_omega, by have := h.after; have := h.before; bv_omega⟩
 
-theorem Apart.start {a b : Word} {n m : Nat} (h : Apart a n b m) (k : Nat) (hk : k ≤ m) :
-    Apart a n b k :=
-  ⟨by have := h.after; omega, h.before⟩
-
-/-- A part of what lies apart from an area lies apart from it; an empty
-part at the very end would not. -/
-theorem Apart.inside {a b : Word} {n m : Nat} (h : Apart a n b m) (e : Word) (k : Nat)
-    (hk : e.toNat + k ≤ n) (h0 : 0 < k) : Apart (a + e) k b m :=
+/-- The first of two areas that lie apart lies apart from a part of the
+second. -/
+theorem Apart.of_part {a b z : Word} {n m k : Nat} (h : Apart a n b m)
+    (hz : (z - b).toNat + k ≤ m) : Apart a n z k :=
   ⟨by have := h.after; have := h.before; bv_omega, by have := h.after; have := h.before; bv_omega⟩
-
-theorem Apart.first {a b : Word} {n m : Nat} (h : Apart a n b m) (k : Nat) (hk : k ≤ n) :
-    Apart a k b m :=
-  ⟨h.after, by have := h.before; omega⟩
 
 /-- To lie apart is mutual, if the other area is not empty. -/
 theorem Apart.symm {a b : Word} {n m : Nat} (h : Apart a n b m) (hm : 0 < m) : Apart b m a n :=
@@ -269,6 +284,14 @@ theorem State.store_mem_clear (s : State) {p d x : Word} (b : BitVec 8)
 theorem State.put_mem_clear (s : State) {p d x : Word} (v : Word)
     (hx : 32 ≤ (x - p).toNat) (hd : d.toNat + 4 ≤ 32) : (s.put (p + d) v).mem x = s.mem x :=
   put_mem_ne _ _ (by bv_omega)
+
+/-- Code that lies apart from the bytes that have changed is still
+loaded. -/
+theorem Loaded.apart {m m' : Word → BitVec 8} {base a : Word} {bytes : Array (BitVec 8)} {n : Nat}
+    (h : Loaded m base bytes) (hm : ∀ x, n ≤ (x - a).toNat → m' x = m x)
+    (ha : Apart base bytes.size a n) : Loaded m' base bytes := fun i hi => by
+  rw [hm _ (by have := ha.after; have := ha.before; bv_omega)]
+  exact h i hi
 
 theorem Loaded.store {s : State} {base : Word} {bytes : Array (BitVec 8)} {a : Word} {b : BitVec 8}
     (h : Loaded s.mem base bytes) (hout : ∀ i, i < bytes.size → base + BitVec.ofNat 32 i ≠ a) :
@@ -395,7 +418,7 @@ elab "apart" : tactic => withMainContext do
 into an area that the code lies apart from. -/
 macro "loaded" : tactic =>
   `(tactic| repeat (first
-      | with_reducible exact ‹Loaded _ _ _›
+      | with_reducible assumption
       | with_reducible refine Loaded.put_off ?_ (by assumption) (by decide_closed)
       | with_reducible refine Loaded.store_off ?_ (by assumption) (by decide_closed)
       | (with_reducible refine Loaded.put ?_ ?_; rotate_left;
@@ -427,7 +450,7 @@ macro "tidy" : tactic =>
                BitVec.reduceShiftLeft, BitVec.reduceUShiftRight, BitVec.reduceSShiftRight,
                BitVec.reduceHShiftLeft, BitVec.reduceHShiftRight,
                BitVec.reduceAnd, BitVec.reduceOr, BitVec.reduceXOr, BitVec.reduceNot, BitVec.zero_add,
-               BitVec.add_zero, BitVec.add_assoc, BitVec.reduceSetWidth]));
+               BitVec.add_zero, BitVec.add_assoc, BitVec.reduceSetWidth, State.const_add_get]));
              (try (simp (disch := first | decide_closed | assumption | bv_omega | fail) only [State.put_word_same,
                State.stores_word, State.store_mem_same, State.put_word_off, State.store_word_off, State.store_mem_off,
                State.put_mem_off, State.store_mem_clear, State.put_mem_clear]));
@@ -441,7 +464,7 @@ macro "tidy" : tactic =>
 
 /-- That the code is loaded in the state that runs, and where that state is. -/
 macro "is_loaded" : tactic =>
-  `(tactic| first | with_reducible exact ‹Loaded _ _ _›
+  `(tactic| first | with_reducible assumption
                   | (simp only [State.set_mem, State.jump_mem]; loaded))
 macro "is_at" : tactic => `(tactic| simp only [State.set_pc, State.jump_pc, *])
 

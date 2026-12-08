@@ -133,8 +133,9 @@ application. It comes after the phase with real hardware.
   specification, so that the compiler leaves the argument, for Rust, C and
   C++ alike. One small function is proven as five compilers made it, and
   one function as it stands in a kernel image, with loops and a stack
-  frame; and one function of the proven core in that image against the
-  model that Aeneas made of it, with the table of tasks in memory
+  frame; and two functions of the proven core in that image against the
+  models that Aeneas made of them, with the table of tasks in memory,
+  the proof of one using the theorem about the bytes of the other
   (`experiments/machine-code/`). The processor model under those
   proofs is still a small hand-written one. Code without a loop is walked
   through by a tactic; what holds each time round a loop is written by

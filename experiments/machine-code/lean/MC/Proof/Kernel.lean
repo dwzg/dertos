@@ -154,7 +154,6 @@ theorem image (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x8000
     have h := fold_inverted (bytesAt t.mem (t.get 31#5) (t.get 13#5).toNat) 0#32
     rw [BitVec.zero_xor] at h
     rw [checksum, ← h, bytesAt, List.range_eq_range']
-    simp only [BitVec.add_comm]
 
 /-! ## What holds from one region to the next -/
 
