@@ -233,22 +233,11 @@ open Lean Elab Tactic Meta in
 a constant or has a name already. The state then stays a list of names,
 however large the expressions grow, and no tactic has to walk through an
 expression again at every instruction. `subst_vars` puts the expressions
-back. -/
-elab "name_value" : tactic => withMainContext do
-  let goal ← getMainGoal
-  let type ← instantiateMVars (← goal.getType)
-  let written := type.find? fun e =>
-    e.isAppOfArity ``State.set 3 && !e.appArg!.isFVar && e.appArg!.hasFVar
-  if let some e := written then
-    let (_, goal) ← goal.generalize
-      #[{ expr := e.appArg!, xName? := ← mkFreshUserName `v, hName? := ← mkFreshUserName `hv }]
-    replaceMainGoal [goal]
+back.
 
-open Lean Elab Tactic Meta in
-/-- As `name_value`, but a value at a constant distance from another keeps
-its expression: an address on the stack stays the stack pointer and a
-constant, and whether two of them are the same place is a question about
-two constants. -/
+A value at a constant distance from another keeps its expression: an
+address on the stack stays the stack pointer and a constant, and whether
+two of them are the same place is a question about two constants. -/
 elab "name_computed" : tactic => withMainContext do
   let goal ← getMainGoal
   let type ← instantiateMVars (← goal.getType)
@@ -292,28 +281,11 @@ arithmetic on constants.
 
 The constants are computed with a fixed set of rules, so that the value an
 instruction writes stays the expression that the code computes, and that
-value gets a name. -/
-macro "instr " h:ident : tactic =>
-  `(tactic| (rw [run_step ($h:ident _
-               (by first | exact ‹Loaded _ _ _› | simpa only [State.set_mem, State.jump_mem])
-               (by simp only [State.set_pc, State.jump_pc, *]))];
-             simp only [exec];
-             (try (simp only [State.set_get, State.jump_get, State.get_zero, State.set_pc,
-               State.jump_pc, State.set_mem, State.jump_mem, State.set_word, State.jump_word]));
-             (try (simp only [*, reduceIte, BitVec.ofNat_eq_ofNat, BitVec.reduceEq,
-               BitVec.reduceAdd, BitVec.reduceSignExtend, BitVec.reduceToNat, BitVec.reduceAppend,
-               BitVec.reduceShiftLeft, BitVec.reduceUShiftRight, BitVec.reduceSShiftRight,
-               BitVec.reduceAnd, BitVec.reduceOr, BitVec.reduceXOr, BitVec.reduceNot, BitVec.zero_add,
-               BitVec.add_zero]));
-             (try (simp (disch := decide) only [State.jump_jump, State.set_jump, State.set_set,
-               State.set_swap]));
-             name_value))
+value gets a name.
 
-
-/-- One instruction of code that reads and writes memory. As `instr`, and:
-stores go below the registers; a load is looked up in the stores before
+Stores go below the registers. A load is looked up in the stores before
 it, where the two places are at constant distances from one address or
-the context says that the place read is clear of the frame; a branch that
+the context says that the place read is clear of the frame. A branch that
 the context decides is decided. -/
 macro "minstr " h:ident : tactic =>
   `(tactic| (rw [run_step ($h:ident _
@@ -339,6 +311,32 @@ macro "minstr " h:ident : tactic =>
              (try (simp (disch := decide) only [State.jump_jump, State.set_jump, State.set_set,
                State.set_swap, State.store_jump, State.store_set, State.put_jump, State.put_set]));
              name_computed))
+
+open Lean Elab Tactic Meta in
+/-- One instruction, found by where the machine is: the program counter of
+the state that runs is a constant, in the state itself or by a hypothesis,
+and the lemma for the instruction at `entry + k` is `step_k`, of the image
+that the proof has opened. -/
+elab "mstep" : tactic => withMainContext do
+  let type ← instantiateMVars (← (← getMainGoal).getType)
+  let some running := type.find? (·.isAppOfArity ``run 2) | throwError "nothing runs"
+  let state := running.appArg!
+  let known ← (← getLCtx).findDeclM? fun hyp => do
+    match (← instantiateMVars hyp.type).eq? with
+    | some (_, .app (.const ``State.pc _) s, at_) => pure (if s == state then some at_ else none)
+    | _ => pure none
+  let some pc := if state.isAppOfArity ``State.jump 2 then some state.appArg! else known
+    | throwError "the program counter is not known"
+  let entry ← realizeGlobalConstNoOverloadWithInfo (mkIdent `entry)
+  let (some ⟨32, pc⟩, some ⟨32, entry⟩) ←
+      pure (← getBitVecValue? pc, ← getBitVecValue? (← getConstInfo entry).value!)
+    | throwError "the program counter is not a constant"
+  let step := mkIdent (Name.mkSimple s!"step_{(pc - entry).toNat}")
+  evalTactic (← `(tactic| minstr $step:ident))
+
+/-- Every instruction up to the end of the run, or up to a branch that the
+facts at hand do not decide. -/
+macro "walk" : tactic => `(tactic| repeat mstep)
 
 /-- The end of a run: the state that was reached, and what the statement
 says of it, with its registers looked up. -/

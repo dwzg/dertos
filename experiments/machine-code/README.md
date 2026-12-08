@@ -95,9 +95,12 @@ minute and a half, this proof 25 seconds of it.
   for every instruction a lemma "these bytes decode to this instruction"
   and a lemma "so one step of the machine does this". Lean decodes; the
   script only writes down what Lean printed, and Lean checks every lemma.
-- A proof runs the code symbolically, one instruction at a time (the
-  tactic `instr`), in blocks: before the loop, one round of the loop,
-  after the loop. An induction over the count joins the rounds. Every
+- A proof runs the code symbolically, one instruction at a time, in
+  blocks: before the loop, one round of the loop, after the loop. The
+  tactic `walk` finds the lemma for each instruction by where the
+  program counter is, so a proof names no instruction; it stops at the
+  end of the run or at a branch that the facts at hand do not decide.
+  An induction over the count joins the rounds. Every
   value that an instruction writes gets a name, so the state stays a
   short list of names however large the expressions become; 41
   instructions in a row take a few seconds.
@@ -109,8 +112,8 @@ minute and a half, this proof 25 seconds of it.
   the result back. That turning around reverses the bits is shown bit
   by bit, 32 cases; that the 256 words of the table are what eight
   steps give is computed by Lean's kernel.
-- The kernel's function writes memory, so its proof (the tactic
-  `minstr`) also keeps the stores in the state, below the registers. A
+- The kernel's function writes memory, so the tactic also keeps the
+  stores in the state, below the registers. A
   load is looked up in the stores before it. Whether two places on the
   stack are the same is a question about two constants, because an
   address on the stack stays "stack pointer plus a constant"; that a
@@ -167,8 +170,10 @@ minute and a half, this proof 25 seconds of it.
 - **It is not automatic.** Where a block of code ends, and what holds
   there, was written by hand for each machine code, and so were the
   lemmas about the table version. For the kernel's function that is
-  about 1100 lines: 19 blocks with their statements, what is carried
-  between them, and the three inductions. Every build gives new machine
+  about 1000 lines: 19 blocks with their statements, what is carried
+  between them, and the three inductions. The statements name
+  addresses, registers and offsets of this build; the proofs of the
+  blocks do not. Every build gives new machine
   code, so this is the part that has to go.
 - Nothing traps and no interrupt arrives: the functions do none of
   that. The machine has no privilege levels.

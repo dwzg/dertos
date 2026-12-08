@@ -59,9 +59,7 @@ theorem no_regions (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0
     (h11 : t.get 11#5 = 0#32) :
     ∃ t', run 3 t = some t' ∧ t'.pc = t.get 1#5 &&& ~~~1#32 ∧ t'.get 10#5 = 1#32 ∧
       (∀ q, q ≠ 10#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  minstr step_0
-  minstr step_234
-  minstr step_236
+  walk
   arrive
   intro q h10
   by_cases h0 : q = 0#5 <;> simp [*]
@@ -81,21 +79,7 @@ theorem enter (t : State) (hload : Loaded t.mem entry code)
       (∀ q, q ≠ 2#5 → q ≠ 5#5 → q ≠ 6#5 → q ≠ 7#5 → q ≠ 9#5 → q ≠ 12#5 → q ≠ 13#5 → q ≠ 15#5 →
         q ≠ 16#5 → q ≠ 17#5 → t'.get q = t.get q) ∧
       ∀ x, 32 ≤ (x - (t.get 2#5 + 4294967264#32)).toNat → t'.mem x = t.mem x := by
-  minstr step_0
-  minstr step_2
-  minstr step_4
-  minstr step_6
-  minstr step_8
-  minstr step_12
-  minstr step_16
-  minstr step_18
-  minstr step_20
-  minstr step_22
-  minstr step_26
-  minstr step_28
-  minstr step_30
-  minstr step_34
-  minstr step_36
+  walk
   arrive
   refine ⟨?_, ?_, ?_, ?_⟩
   · simp (disch := decide_closed) only [State.put_word_off, State.put_word_same]
@@ -110,8 +94,7 @@ theorem skip (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004
     (h6 : t.get 6#5 = 2#32) (haccess : ¬BitVec.zeroExtend 32 (t.mem (t.get 10#5 + 17#32)) = 2#32) :
     ∃ t', run 2 t = some t' ∧ t'.pc = 0x80004252#32 ∧
       (∀ q, q ≠ 12#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  minstr step_40
-  minstr step_44
+  walk
   arrive
   intro q h12
   simp [*]
@@ -123,10 +106,7 @@ theorem small (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x8000
     (hsize : t.word (t.get 10#5 + 12#32) < 8#32) :
     ∃ t', run 4 t = some t' ∧ t'.pc = 0x80004260#32 ∧
       (∀ q, q ≠ 12#5 → q ≠ 28#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  minstr step_40
-  minstr step_44
-  minstr step_48
-  minstr step_52
+  walk
   arrive
   intro q h12 h28
   simp [*]
@@ -139,10 +119,7 @@ theorem sized (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x8000
     ∃ t', run 4 t = some t' ∧ t'.pc = 0x800041aa#32 ∧
       t'.get 28#5 = t.word (t.get 10#5 + 12#32) ∧
       (∀ q, q ≠ 12#5 → q ≠ 28#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  minstr step_40
-  minstr step_44
-  minstr step_48
-  minstr step_52
+  walk
   arrive
   intro q h12 h28
   simp [*]
@@ -166,47 +143,7 @@ theorem word1 (t : State) (base size : Word) (hload : Loaded t.mem entry code)
   have c1 := hclear.out 1 (by decide)
   have c2 := hclear.out 2 (by decide)
   have c3 := hclear.out 3 (by decide)
-  minstr step_56
-  minstr step_60
-  minstr step_64
-  minstr step_66
-  minstr step_68
-  minstr step_70
-  minstr step_72
-  minstr step_76
-  minstr step_78
-  minstr step_80
-  minstr step_82
-  minstr step_84
-  minstr step_88
-  minstr step_92
-  minstr step_96
-  minstr step_98
-  minstr step_100
-  minstr step_80
-  minstr step_82
-  minstr step_84
-  minstr step_88
-  minstr step_92
-  minstr step_96
-  minstr step_98
-  minstr step_100
-  minstr step_80
-  minstr step_82
-  minstr step_84
-  minstr step_88
-  minstr step_92
-  minstr step_96
-  minstr step_98
-  minstr step_100
-  minstr step_80
-  minstr step_82
-  minstr step_84
-  minstr step_88
-  minstr step_92
-  minstr step_96
-  minstr step_98
-  minstr step_100
+  walk
   arrive
   refine ⟨?_, ?_, ?_⟩
   · rw [State.word]
@@ -239,47 +176,7 @@ theorem word2 (t : State) (base size : Word) (hload : Loaded t.mem entry code)
   have c1 := hclear.out 1 (by decide)
   have c2 := hclear.out 2 (by decide)
   have c3 := hclear.out 3 (by decide)
-  minstr step_104
-  minstr step_106
-  minstr step_110
-  minstr step_112
-  minstr step_114
-  minstr step_116
-  minstr step_118
-  minstr step_120
-  minstr step_122
-  minstr step_124
-  minstr step_126
-  minstr step_128
-  minstr step_132
-  minstr step_136
-  minstr step_140
-  minstr step_142
-  minstr step_144
-  minstr step_124
-  minstr step_126
-  minstr step_128
-  minstr step_132
-  minstr step_136
-  minstr step_140
-  minstr step_142
-  minstr step_144
-  minstr step_124
-  minstr step_126
-  minstr step_128
-  minstr step_132
-  minstr step_136
-  minstr step_140
-  minstr step_142
-  minstr step_144
-  minstr step_124
-  minstr step_126
-  minstr step_128
-  minstr step_132
-  minstr step_136
-  minstr step_140
-  minstr step_142
-  minstr step_144
+  walk
   arrive
   refine ⟨?_, ?_, ?_⟩
   · rw [State.word]
@@ -303,17 +200,12 @@ theorem least (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x8000
       (∀ q, q ≠ 13#5 → q ≠ 28#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
   by_cases hlt : t.get 30#5 < t.get 29#5
   · refine ⟨3, ?_⟩
-    minstr step_148
-    minstr step_150
-    minstr step_152
+    walk
     arrive
     intro q h13 h28
     simp [*]
   · refine ⟨4, ?_⟩
-    minstr step_148
-    minstr step_150
-    minstr step_152
-    minstr step_156
+    walk
     arrive
     intro q h13 h28
     simp [*]
@@ -323,8 +215,7 @@ theorem empty (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x8000
     (h13 : t.get 13#5 = 0#32) :
     ∃ t', run 2 t = some t' ∧ t'.pc = 0x80004240#32 ∧ t'.get 12#5 = 0#32 ∧
       (∀ q, q ≠ 12#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  minstr step_158
-  minstr step_204
+  walk
   arrive
   intro q h12
   simp [*]
@@ -336,9 +227,7 @@ theorem start (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x8000
     ∃ t', run 3 t = some t' ∧ t'.pc = 0x80004216#32 ∧ t'.get 14#5 = 0#32 ∧
       t'.get 12#5 = 4294967295#32 ∧
       (∀ q, q ≠ 12#5 → q ≠ 14#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  minstr step_158
-  minstr step_160
-  minstr step_162
+  walk
   arrive
   intro q h12 h14
   simp [*]
@@ -349,10 +238,7 @@ theorem taken_in (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x8
       t'.get 12#5 = t.get 12#5 ^^^ BitVec.zeroExtend 32 (t.mem (t.get 14#5 + t.get 31#5)) ∧
       t'.get 8#5 = 8#32 ∧
       (∀ q, q ≠ 8#5 → q ≠ 11#5 → q ≠ 12#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  minstr step_164
-  minstr step_168
-  minstr step_172
-  minstr step_174
+  walk
   arrive
   intro q h8 h11 h12
   simp [*]
@@ -365,13 +251,7 @@ theorem bit (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x800042
       t'.pc = (if t.get 8#5 + 4294967295#32 = 0#32 then 0x80004232#32 else 0x80004222#32) ∧
       t'.get 12#5 = shift (t.get 12#5) ∧ t'.get 8#5 = t.get 8#5 + 4294967295#32 ∧
       (∀ q, q ≠ 8#5 → q ≠ 11#5 → q ≠ 12#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  minstr step_176
-  minstr step_180
-  minstr step_182
-  minstr step_184
-  minstr step_186
-  minstr step_188
-  minstr step_190
+  walk
   arrive
   by_cases h : t.get 8#5 + 4294967295#32 = 0#32 <;> simp [h, shift_branchless] <;>
     (intro q h8 h11 h12; simp [*])
@@ -382,8 +262,7 @@ theorem next_byte (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x
       t'.pc = (if t.get 14#5 + 1#32 = t.get 13#5 then 0x80004238#32 else 0x80004216#32) ∧
       t'.get 14#5 = t.get 14#5 + 1#32 ∧
       (∀ q, q ≠ 14#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  minstr step_192
-  minstr step_194
+  walk
   arrive
   by_cases h : t.get 14#5 + 1#32 = t.get 13#5 <;> simp [h] <;> (intro q h14; simp [*])
 
@@ -392,8 +271,7 @@ theorem inverted (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x8
     ∃ t', run 2 t = some t' ∧ t'.pc = 0x80004240#32 ∧
       t'.get 12#5 = t.get 12#5 ^^^ 4294967295#32 ∧
       (∀ q, q ≠ 12#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  minstr step_198
-  minstr step_202
+  walk
   arrive
   intro q h12
   by_cases h0 : q = 0#5 <;> simp [*]
@@ -540,12 +418,7 @@ theorem verdict (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80
       t'.pc = (if t.get 12#5 = t.get 28#5 ∧ t.get 30#5 + 4294967295#32 < t.get 29#5
         then 0x80004252#32 else 0x80004260#32) ∧
       (∀ q, q ≠ 11#5 → q ≠ 12#5 → q ≠ 30#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  minstr step_206
-  minstr step_208
-  minstr step_212
-  minstr step_216
-  minstr step_220
-  minstr step_222
+  walk
   arrive
   by_cases h1 : t.get 12#5 = t.get 28#5 <;>
     by_cases h2 : t.get 30#5 + 4294967295#32 < t.get 29#5 <;>
@@ -557,8 +430,7 @@ theorem advance (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80
       t'.pc = (if t.get 10#5 + 20#32 = t.get 7#5 then 0x80004258#32 else 0x8000419a#32) ∧
       t'.get 10#5 = t.get 10#5 + 20#32 ∧
       (∀ q, q ≠ 10#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  minstr step_224
-  minstr step_226
+  walk
   arrive
   by_cases h : t.get 10#5 + 20#32 = t.get 7#5 <;> simp [h] <;> (intro q h10; simp [*])
 
@@ -566,8 +438,7 @@ theorem advance (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80
 theorem yes (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004258#32) :
     ∃ t', run 2 t = some t' ∧ t'.pc = 0x80004262#32 ∧ t'.get 10#5 = 1#32 ∧
       (∀ q, q ≠ 10#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  minstr step_230
-  minstr step_232
+  walk
   arrive
   intro q h10
   by_cases h0 : q = 0#5 <;> simp [*]
@@ -576,7 +447,7 @@ theorem yes (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x800042
 theorem no (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x80004260#32) :
     ∃ t', run 1 t = some t' ∧ t'.pc = 0x80004262#32 ∧ t'.get 10#5 = 0#32 ∧
       (∀ q, q ≠ 10#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  minstr step_238
+  walk
   arrive
   intro q h10
   simp [*]
@@ -588,10 +459,7 @@ theorem leave (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x8000
       t'.get 8#5 = t.word (t.get 2#5 + 28#32) ∧ t'.get 9#5 = t.word (t.get 2#5 + 24#32) ∧
       t'.get 2#5 = t.get 2#5 + 32#32 ∧
       (∀ q, q ≠ 2#5 → q ≠ 8#5 → q ≠ 9#5 → t'.get q = t.get q) ∧ t'.mem = t.mem := by
-  minstr step_240
-  minstr step_242
-  minstr step_244
-  minstr step_246
+  walk
   arrive
   intro q h2 h8 h9
   by_cases h0 : q = 0#5 <;> simp [*]

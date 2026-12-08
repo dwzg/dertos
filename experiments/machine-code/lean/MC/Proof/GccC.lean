@@ -161,47 +161,7 @@ theorem first (s : State) (hload : Loaded s.mem entry code) (hpc : s.pc = 0x2001
       s'.get 14#5 = 0x33333333#32 ∧ s'.get 17#5 = 0xCCCCCCCC#32 ∧
       s'.get 15#5 = 0x55555555#32 ∧ s'.get 16#5 = 0xAAAAAAAA#32 ∧ s'.mem = s.mem ∧
       ∀ q, ¬used q → s'.get q = s.get q := by
-  instr step_0
-  instr step_2
-  instr step_6
-  instr step_10
-  instr step_14
-  instr step_16
-  instr step_20
-  instr step_22
-  instr step_26
-  instr step_30
-  instr step_34
-  instr step_38
-  instr step_40
-  instr step_42
-  instr step_46
-  instr step_50
-  instr step_54
-  instr step_56
-  instr step_60
-  instr step_64
-  instr step_68
-  instr step_70
-  instr step_72
-  instr step_76
-  instr step_80
-  instr step_84
-  instr step_86
-  instr step_90
-  instr step_94
-  instr step_98
-  instr step_100
-  instr step_102
-  instr step_104
-  instr step_108
-  instr step_112
-  instr step_116
-  instr step_120
-  instr step_124
-  instr step_128
-  instr step_130
-  instr step_132
+  walk
   arrive
   refine ⟨rfl, fun q hq => ?_⟩
   simp only [used, not_or] at hq
@@ -213,14 +173,7 @@ theorem second (s : State) (hload : Loaded s.mem entry code) (hpc : s.pc = 0x200
     ∃ s', run 8 s = some s' ∧ s'.pc = 0x2001009c#32 ∧
       s'.get 10#5 = s.get 10#5 <<< 8 ^^^ s.word ((s.get 10#5 >>> 24) <<< 2 + tableAt) ∧
       s'.mem = s.mem ∧ ∀ q, q ≠ 10#5 → q ≠ 11#5 → q ≠ 29#5 → s'.get q = s.get q := by
-  instr step_134
-  instr step_138
-  instr step_142
-  instr step_146
-  instr step_148
-  instr step_150
-  instr step_152
-  instr step_154
+  walk
   arrive
   refine ⟨rfl, fun q h10 h11 h29 => ?_⟩
   simp only [h10, h11, h29, reduceIte]
@@ -233,29 +186,7 @@ theorem third (s : State) (hload : Loaded s.mem entry code) (hpc : s.pc = 0x2001
     (h15 : s.get 15#5 = 0x55555555#32) (h16 : s.get 16#5 = 0xAAAAAAAA#32) :
     ∃ s', run 23 s = some s' ∧ s'.pc = 0x200100d4#32 ∧ s'.get 10#5 = turn (s.get 10#5) ∧
       s'.mem = s.mem ∧ ∀ q, ¬used q → s'.get q = s.get q := by
-  instr step_156
-  instr step_160
-  instr step_162
-  instr step_164
-  instr step_166
-  instr step_170
-  instr step_172
-  instr step_174
-  instr step_176
-  instr step_178
-  instr step_182
-  instr step_184
-  instr step_186
-  instr step_188
-  instr step_190
-  instr step_194
-  instr step_196
-  instr step_198
-  instr step_200
-  instr step_202
-  instr step_206
-  instr step_208
-  instr step_210
+  walk
   arrive
   refine ⟨?_, fun q hq => ?_⟩
   · simp only [turn, swap, BitVec.and_comm 16711935#32, BitVec.and_comm 252645135#32,
@@ -269,8 +200,7 @@ theorem last (s : State) (hload : Loaded s.mem entry code) (hpc : s.pc = 0x20010
     ∃ s', run 2 s = some s' ∧ s'.pc = s.get 1#5 &&& ~~~1#32 ∧
       s'.get 10#5 = s.get 10#5 ^^^ 4294967295#32 ∧ s'.mem = s.mem ∧
       ∀ q, q ≠ 10#5 → s'.get q = s.get q := by
-  instr step_212
-  instr step_216
+  walk
   arrive
   intro q h10
   by_cases h0 : q = 0#5 <;> simp [*]

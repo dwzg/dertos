@@ -265,8 +265,10 @@ What it took: the machine learned to write memory (seven more forms of
 instruction); 19 blocks of straight code with a statement each; three
 inductions for the loops over bits, bytes and regions; and one fact
 carried between the blocks, which registers and which bytes of the
-frame a block may have changed. About 1100 lines of Lean, written by
-hand for these 248 bytes.
+frame a block may have changed. About 1000 lines of Lean, written by
+hand for these 248 bytes. The tactic finds the lemma for each
+instruction by the program counter, so the proof of a block is one
+word; what a block is and what holds after it is not found by a tool.
 
 What it says about the stages to come:
 

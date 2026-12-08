@@ -21,11 +21,7 @@ theorem head (s : State) (hload : Loaded s.mem entry code) (hpc : s.pc = 0x20010
       s'.get 12#5 = s.get 10#5 ^^^ s.get 11#5 ^^^ 4294967295#32 ∧
       s'.get 10#5 = 8#32 ∧ s'.get 11#5 = 2197175160#32 ∧ s'.mem = s.mem ∧
       ∀ q, q ≠ 10#5 → q ≠ 11#5 → q ≠ 12#5 → s'.get q = s.get q := by
-  instr step_0
-  instr step_2
-  instr step_6
-  instr step_10
-  instr step_12
+  walk
   arrive
   intro q h10 h11 h12
   simp [*]
@@ -38,13 +34,7 @@ theorem body (s : State) (hload : Loaded s.mem entry code) (hpc : s.pc = 0x20010
       s'.pc = (if s.get 10#5 + 4294967295#32 = 0#32 then 0x20010020#32 else 0x20010010#32) ∧
       s'.get 12#5 = shift (s.get 12#5) ∧ s'.get 10#5 = s.get 10#5 + 4294967295#32 ∧
       s'.mem = s.mem ∧ ∀ q, q ≠ 10#5 → q ≠ 12#5 → q ≠ 13#5 → s'.get q = s.get q := by
-  instr step_16
-  instr step_20
-  instr step_22
-  instr step_24
-  instr step_26
-  instr step_28
-  instr step_30
+  walk
   arrive
   by_cases h : s.get 10#5 + 4294967295#32 = 0#32 <;> simp [h, shift_branchless] <;>
     (intro q h10 h12 h13; simp [*])
@@ -54,8 +44,7 @@ theorem tail (s : State) (hload : Loaded s.mem entry code) (hpc : s.pc = 0x20010
     ∃ s', run 2 s = some s' ∧ s'.pc = s.get 1#5 &&& ~~~1#32 ∧
       s'.get 10#5 = s.get 12#5 ^^^ 4294967295#32 ∧ s'.mem = s.mem ∧
       ∀ q, q ≠ 10#5 → s'.get q = s.get q := by
-  instr step_32
-  instr step_36
+  walk
   arrive
   intro q h10
   by_cases h0 : q = 0#5 <;> simp [*]
