@@ -5,7 +5,7 @@ shipped image depends on it.
 
 ## TL;DR
 
-One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The small processor model that the proofs use is hand-written: tying it to the official RISC-V model is the next piece of work.
+One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and thirteen of its seventeen forms of instruction, and is the next piece of work.
 
 ## ELI5
 
@@ -50,9 +50,12 @@ Classical.choice, Quot.sound]`. Checking everything takes about a minute.
 
 ## How
 
-- `lean/MC/Rv32.lean`: a machine with a program counter, 32 registers and
-  memory; seven kinds of instruction; a decoder for their 32-bit and
-  their compressed forms; `run`; the tactics. About 350 lines.
+- `lean/MC/Machine.lean`: a machine with a program counter, 32 registers
+  and memory; seven kinds of instruction; a decoder for their 32-bit
+  and their compressed forms; `run`. Under 200 lines that import
+  nothing, so that the official model's version of Lean reads them too.
+- `lean/MC/Rv32.lean`: what holds of a state after a write, and the
+  tactics that take an image through its instructions.
 - `tools/image.py` turns a linked program into Lean data: its bytes, and
   for every instruction a lemma "these bytes decode to this instruction"
   and a lemma "so one step of the machine does this". Lean decodes; the
@@ -76,11 +79,29 @@ Classical.choice, Quot.sound]`. Checking everything takes about a minute.
 
 ## What it does not show
 
-- **The machine is hand-written.** It is believable only as far as it was
-  read and compared with a disassembler. The official RISC-V model
-  (Sail) was generated for 32 bits and builds in Lean (see ADR 0031);
-  lemmas that tie each instruction form of this machine to that model
-  are the next step.
+- **The machine is hand-written**, and only begun to be tied to the
+  official RISC-V model (Sail, generated for 32 bits, see ADR 0031).
+  What exists is outside this repository, because the model's support
+  library for Lean has no licence yet. There Lean proves two things.
+  The model's own functions for reading and writing a register do to
+  its state what `get` and `set` do to the machine's, for all 32 by 32
+  pairs of registers. And for thirteen of the machine's seventeen
+  forms of instruction (`add`, `sub`, `xor`, `or`, `and`; `addi`,
+  `xori`, `ori`, `andi`; `lui`; `slli`, `srli`, `srai`) the model's
+  code leaves the registers as the machine's `exec` does and the
+  memory alone. The lemmas about the registers, the instructions with
+  a constant and `lui` rest on the three axioms. The other two also
+  list some of the model's own 75 (nine for the instructions on two
+  registers, five for the shifts) although no instruction of theirs
+  uses one: the model defines a group of instructions in one function,
+  and those groups also contain floating-point and atomic instructions,
+  parts of which the model leaves to the platform. Not tied yet: the
+  load, the two branches and the jump, which need the model's program
+  counter, its memory and its settings (which extensions are on, the
+  privilege level); fetching and decoding, the compressed forms among
+  them; and the model's step with traps and interrupts.
+  Until then the machine is believable as far as it was read and
+  compared with a disassembler.
 - **The Rust function is not taken from a kernel image.** There the
   compiler inlines it. Here a crate of four lines keeps it as a function
   of its own, compiled with the same settings.

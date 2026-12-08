@@ -17,6 +17,7 @@ riscv64-elf-g++ $ARCH $CXX -c cpp/checksum.cpp -o img/gcc-cpp.o
 link() { riscv64-elf-ld -m elf32lriscv --gc-sections -T link.ld -o "img/$1.elf" "$2"; }
 link rust rust/target/riscv32imac-unknown-none-elf/release/libleaf.a
 for name in gcc-c gcc-cpp clang-c clang-cpp; do link $name img/$name.o; done
+./check.sh MC/Machine
 ./check.sh MC/Rv32
 python3 tools/image.py rust Rust
 python3 tools/image.py clang-c ClangC

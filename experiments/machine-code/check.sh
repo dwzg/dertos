@@ -12,6 +12,7 @@ one() {
   LEAN_PATH="$LIBS:$HERE/lean/build" lean --root="$HERE/lean" -o "$HERE/lean/build/$1.olean" "$HERE/lean/$1.lean"
 }
 if [ -n "$1" ]; then one "$1"; exit; fi
+one MC/Machine
 one MC/Rv32
 for image in Rust ClangC ClangCpp GccCpp GccC; do one MC/Image/${image}Bytes; one MC/Image/$image; done
 one MC/Proof/Rust

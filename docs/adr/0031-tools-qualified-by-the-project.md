@@ -227,10 +227,25 @@ thought of, which is the argument for proving against the model of the
 source where there is one, and for a build that keeps the compiler
 from such ideas where there is none.
 
-Open in this stage: lemmas that tie the small hand-written machine of
-the experiment to the Sail model; the function taken from a real
-kernel image, where it is inlined; and the blocks and what holds
-between them, which were written by hand for each machine code.
+The hand-written machine of the experiment is tied to the Sail model
+for a beginning, outside the repository while the model's support
+library has no licence: reading and writing a register, and thirteen
+of the machine's seventeen forms of instruction. The lemmas about the
+registers, the instructions with a constant and `lui` rest on the
+three axioms. Those for the instructions on two registers and for the
+shifts list nine and five of the model's own axioms although none of
+those instructions uses one: the model defines a group of instructions
+in one function, and those groups also contain floating-point and
+atomic instructions. Any statement about the model's whole step lists
+70 of the 75. So the fourth decision is needed, and the exception has
+to be read once for all of them.
+
+Open in this stage: the rest of that tie (the load, the branches and
+the jump, with the model's program counter, memory and settings;
+decoding; the model's step); the function
+taken from a real kernel image, where it is inlined; and the blocks
+and what holds between them, which were written by hand for each
+machine code.
 
 ## What this does not give
 
