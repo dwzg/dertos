@@ -14,7 +14,7 @@ one() {
 if [ -n "$1" ]; then one "$1"; exit; fi
 one MC/Machine
 one MC/Rv32
-for image in Rust ClangC ClangCpp GccCpp GccC; do one MC/Image/${image}Bytes; one MC/Image/$image; done
+for image in Rust ClangC ClangCpp GccCpp GccC Kernel; do one MC/Image/${image}Bytes; one MC/Image/$image; done
 one MC/Proof/Rust
 one MC/Proof/GccCpp
 one MC/Proof/GccC

@@ -51,8 +51,8 @@ Classical.choice, Quot.sound]`. Checking everything takes about a minute.
 ## How
 
 - `lean/MC/Machine.lean`: a machine with a program counter, 32 registers
-  and memory; seven kinds of instruction; a decoder for their 32-bit
-  and their compressed forms; `run`. Under 200 lines that import
+  and memory; eleven kinds of instruction; a decoder for their 32-bit
+  and their compressed forms; `run`. About 250 lines that import
   nothing, so that the official model's version of Lean reads them too.
 - `lean/MC/Rv32.lean`: what holds of a state after a write, and the
   tactics that take an image through its instructions.
@@ -85,32 +85,42 @@ Classical.choice, Quot.sound]`. Checking everything takes about a minute.
   library for Lean has no licence yet. There Lean proves two things.
   The model's own functions for reading and writing a register do to
   its state what `get` and `set` do to the machine's, for all 32 by 32
-  pairs of registers. And for thirteen of the machine's seventeen
-  forms of instruction (`add`, `sub`, `xor`, `or`, `and`; `addi`,
-  `xori`, `ori`, `andi`; `lui`; `slli`, `srli`, `srai`) the model's
-  code leaves the registers as the machine's `exec` does and the
-  memory alone. The lemmas about the registers, the instructions with
+  pairs of registers. And for fifteen of the machine's twenty-four
+  forms of instruction (`add`, `sub`, `sltu`, `xor`, `or`, `and`;
+  `addi`, `sltiu`, `xori`, `ori`, `andi`; `lui`; `slli`, `srli`,
+  `srai`) the model's code leaves the registers as the machine's
+  `exec` does and the memory alone. The lemmas about the registers, the instructions with
   a constant and `lui` rest on the three axioms. The other two also
   list some of the model's own 75 (nine for the instructions on two
   registers, five for the shifts) although no instruction of theirs
   uses one: the model defines a group of instructions in one function,
   and those groups also contain floating-point and atomic instructions,
   parts of which the model leaves to the platform. Not tied yet: the
-  load, the two branches and the jump, which need the model's program
-  counter, its memory and its settings (which extensions are on, the
-  privilege level); fetching and decoding, the compressed forms among
-  them; and the model's step with traps and interrupts.
+  loads and stores, the branches and the jumps, which need the model's
+  program counter, its memory and its settings (which extensions are
+  on, the privilege level); fetching and decoding, the compressed forms
+  among them; and the model's step with traps and interrupts.
   Until then the machine is believable as far as it was read and
   compared with a disassembler.
 - **The Rust function is not taken from a kernel image.** There the
   compiler inlines it. Here a crate of four lines keeps it as a function
-  of its own, compiled with the same settings.
+  of its own, compiled with the same settings. In the kernel image of
+  the system `check` for RISC-V it is inlined once, into
+  `images_intact`: 248 bytes, 93 instructions, four loops inside one
+  another, bytes read from the images and a small array kept on the
+  stack. For that the machine got stores, loads of a byte, unsigned
+  comparisons and `jal` (seven of its twenty-four forms; the five
+  proofs above use the other seventeen). Lean decodes all 93
+  instructions (`lean/MC/Image/Kernel.lean`) and the disassembler
+  reads each of them the same way. Nothing is proven about them yet.
 - **It is not automatic.** Where a block of code ends, and what holds
   there, was written by hand for each machine code, and so were the
   lemmas about the table version. Every build gives new machine code, so
   this is the part that has to go.
 - No memory is written, nothing traps, no interrupt arrives: the
-  function does none of that. The machine has no privilege levels.
+  function does none of that. The machine can write memory since the
+  kernel's function was read, but no proof here has had to follow a
+  write. The machine has no privilege levels.
 
 ## Found on the way
 
@@ -147,6 +157,9 @@ Classical.choice, Quot.sound]`. Checking everything takes about a minute.
 ./check.sh                        # checks every proof here, about a minute
 ./build.sh                        # compiles and links again, writes the Lean data again
 ```
+
+`build.sh` also reads `images_intact` from the kernel of the system
+`check`, if `cargo xtask qemu riscv32-virt` has built it.
 
 `check.sh` needs only Lean, as `proofs/` has it. `build.sh` also needs `riscv64-elf-gcc` and
 a `clang` with the RISC-V back end (on macOS: `brew install

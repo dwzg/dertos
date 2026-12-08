@@ -25,3 +25,9 @@ python3 tools/image.py clang-cpp ClangCpp
 python3 tools/image.py gcc-cpp GccCpp
 python3 tools/image.py gcc-c GccC
 for pair in "rust Rust" "gcc-cpp GccCpp" "gcc-c GccC"; do python3 tools/compare.py $pair; done
+# The function that contains the checksum in a real kernel image, if built.
+KERNEL=../../target/riscv32imac-unknown-none-elf/release/check
+if [ -f "$KERNEL" ]; then
+  python3 tools/image.py kernel-check Kernel "$KERNEL" images_intact
+  python3 tools/compare.py kernel-check Kernel "$KERNEL"
+fi

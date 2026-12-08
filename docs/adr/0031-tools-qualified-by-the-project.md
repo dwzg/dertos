@@ -229,8 +229,10 @@ from such ideas where there is none.
 
 The hand-written machine of the experiment is tied to the Sail model
 for a beginning, outside the repository while the model's support
-library has no licence: reading and writing a register, and thirteen
-of the machine's seventeen forms of instruction. The lemmas about the
+library has no licence: reading and writing a register, and fifteen
+of the machine's twenty-four forms of instruction (seventeen of them
+occur in the five images; seven were added to read the function that
+contains the checksum in a real kernel image). The lemmas about the
 registers, the instructions with a constant and `lui` rest on the
 three axioms. Those for the instructions on two registers and for the
 shifts list nine and five of the model's own axioms although none of
@@ -240,10 +242,11 @@ atomic instructions. Any statement about the model's whole step lists
 70 of the 75. So the fourth decision is needed, and the exception has
 to be read once for all of them.
 
-Open in this stage: the rest of that tie (the load, the branches and
-the jump, with the model's program counter, memory and settings;
-decoding; the model's step); the function
-taken from a real kernel image, where it is inlined; and the blocks
+Open in this stage: the rest of that tie (loads and stores, branches
+and jumps, with the model's program counter, memory and settings;
+decoding; the model's step); the function taken from a real kernel
+image, where it is inlined into `images_intact` (93 instructions with
+four loops and a stack frame; read and decoded, not proven); and the blocks
 and what holds between them, which were written by hand for each
 machine code.
 
