@@ -6,6 +6,7 @@ members = [
     "boards/qemu/uart",
     "crates/dertos-arch-cortex-m",
     "crates/dertos-arch-riscv32",
+    "crates/dertos-boot",
     "crates/dertos-config",
     "crates/dertos-core",
     "crates/dertos-kernel",
@@ -20,6 +21,7 @@ members = [
 default-members = [
     "crates/dertos-arch-cortex-m",
     "crates/dertos-arch-riscv32",
+    "crates/dertos-boot",
     "crates/dertos-config",
     "crates/dertos-core",
     "crates/dertos-kernel",

@@ -1,9 +1,11 @@
 //! Faults injected into a system while the emulator runs it (ADR 0023).
 //!
 //! One bit is changed through the debug port of the emulator: in the image
-//! of the kernel or of a task before the machine starts, or in the memory
-//! of the kernel while the processor waits for the next trap. What the
-//! scenario prints after that says whether the kernel noticed.
+//! of the kernel or of a task, in the list of the images or its signature,
+//! or in the first stage, before the machine starts; or in the memory of
+//! the kernel while the processor waits for the next trap. What the
+//! scenario prints after that says whether the first stage or the kernel
+//! noticed.
 //!
 //! The memory of the kernel is changed only while no task runs. The
 //! emulator's clock counts instructions, and when the machine is stopped
@@ -14,13 +16,13 @@
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 use std::{fmt, thread};
 
 use crate::{
-    BOARDS, Board, EXPECTED_DIR, Result, build_board, capture, emulator, images, llvm_tool,
-    path_str, root, stamp,
+    BOARDS, Board, EXPECTED_DIR, Loaded, Result, Tampering, build_board, bytes_of, capture,
+    emulator, llvm_tool, load, path_str, root, stamp,
 };
 
 /// The scenarios that faults are injected into: one with messages, one
@@ -44,6 +46,9 @@ const PATIENCE: Duration = Duration::from_secs(5);
 
 /// The lines with which a board halts because something is wrong.
 const HALTS: &[&str] = &[
+    "first stage fault",
+    "bad signature",
+    "bad list",
     "bad image",
     "bad configuration",
     "kernel state corrupt",
@@ -129,21 +134,23 @@ struct Span {
 /// What may become of a changed bit, given also what the scenario printed.
 type Allowed = fn(Verdict, &str) -> bool;
 
-/// Changes bits in the memory of the kernel, in its image and in the images
-/// of the tasks of `scenario` on `board`. Prints what became of them, and
+/// Changes bits in the memory of the kernel, in its image, in the images
+/// of the tasks, in the list of the images with its signature and in the
+/// first stage of `scenario` on `board`. Prints what became of them, and
 /// returns the changes whose outcome is not allowed: in the memory of the
 /// kernel, anything but a halt or no difference (ADR 0024); in the image of
-/// a task, anything but the halt for a bad image before anything else is
-/// printed. A change in the image of the kernel may still end in anything:
-/// the code that checks the images is part of it (ADR 0022). Where the
-/// kernel checks the images again while the system runs, a bit in the
-/// image of a task that has stopped is changed later as well, and anything
-/// but the halt for a bad image is not allowed (ADR 0026).
+/// the kernel or of a task, anything but the refusal of a bad image before
+/// anything else is printed, by the first stage or, for the trailer of a
+/// region, by the kernel (ADR 0022, ADR 0029); in the list or its
+/// signature, anything but the refusal of a bad signature. A change in the
+/// first stage may end in anything: nothing checks what checks everything
+/// else. Where the kernel checks the images again while the system runs, a
+/// bit in the image of a task that has stopped is changed later as well,
+/// and anything but the halt for a bad image is not allowed (ADR 0026).
 fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
-    let programs = images(board, scenario)?;
-    let programs = programs.iter().map(|image| stamp(board, image));
-    let programs = programs.collect::<Result<Vec<_>>>()?;
-    let (kernel, tasks) = programs.split_first().ok_or("a scenario has a kernel")?;
+    let loaded = load(board, scenario, Tampering::None)?;
+    let programs = loaded.programs.split_first();
+    let (kernel, tasks) = programs.ok_or("a scenario has a kernel")?;
     let expected = root().join(EXPECTED_DIR).join(scenario);
     let expected = fs::read_to_string(expected.with_extension("txt"))?;
 
@@ -161,7 +168,7 @@ fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
     let top = symbol(&symbols, "__stack_top")?.base;
     let system = System {
         board,
-        programs: &programs,
+        loaded: &loaded,
         idle,
         stack: Span {
             base: top.saturating_sub(watched),
@@ -223,7 +230,12 @@ fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
         clean.waits,
         |verdict, _| matches!(verdict, Verdict::Halted | Verdict::Harmless),
     )?;
-    report("image of the kernel", &flash(kernel)?, 0, |_, _| true)?;
+    report(
+        "image of the kernel",
+        &flash(kernel)?,
+        0,
+        |verdict, printed| verdict == Verdict::Halted && printed == "bad image\n",
+    )?;
     let mut of_tasks = Vec::new();
     for task in tasks {
         of_tasks.extend(flash(task)?);
@@ -231,6 +243,20 @@ fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
     report("images of the tasks", &of_tasks, 0, |verdict, printed| {
         verdict == Verdict::Halted && printed == "bad image\n"
     })?;
+    let (list, place) = &loaded.list;
+    let signed = Span {
+        base: *place,
+        bytes: u32::try_from(fs::metadata(list)?.len())?,
+    };
+    report(
+        "list of the images and its signature",
+        &[signed],
+        0,
+        |verdict, printed| verdict == Verdict::Halted && printed == "bad signature\n",
+    )?;
+    // Stamped only to learn which bytes are its image.
+    let first = stamp(board, &loaded.first)?;
+    report("image of the first stage", &flash(&first)?, 0, |_, _| true)?;
     if scenario == CHECKED.0 {
         let stopped = tasks.iter().find(|task| task.ends_with(CHECKED.1));
         let stopped = flash(stopped.ok_or("the scenario has a task that stops")?)?;
@@ -313,10 +339,7 @@ fn flash(program: &Path) -> Result<Vec<Span>> {
     let base = address(".vector_table").or_else(|| address(".text"));
     let base = base.ok_or("a program has code")?;
     let trailer = address(".trailer").ok_or("a program has a trailer")?;
-    // `stamp` has left the bytes of the image next to the program.
-    let mut bytes = program.as_os_str().to_owned();
-    bytes.push(".bytes");
-    let bytes = u32::try_from(fs::metadata(PathBuf::from(bytes))?.len())?;
+    let bytes = u32::try_from(fs::metadata(bytes_of(program))?.len())?;
     Ok([
         Span { base, bytes },
         Span {
@@ -331,7 +354,7 @@ fn flash(program: &Path) -> Result<Vec<Span>> {
 /// processor waits while no task runs.
 struct System<'a> {
     board: &'a Board,
-    programs: &'a [PathBuf],
+    loaded: &'a Loaded,
     idle: u32,
     /// The memory in which the use of the kernel's stack is looked for: it
     /// ends at the top of the stack.
@@ -354,7 +377,7 @@ impl System<'_> {
             "socket,path={},server=on,wait=off,id=port",
             path_str(&socket)?
         );
-        let mut emulator = emulator(self.board, self.programs)?
+        let mut emulator = emulator(self.board, self.loaded)?
             .args(["-S", "-chardev", &port, "-gdb", "chardev:port"])
             .stdout(file.try_clone()?)
             .stderr(file)

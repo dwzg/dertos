@@ -737,6 +737,37 @@ TESTS = "boards/qemu/tasks/src/bin/check-ticker.rs: fn main"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn a_system_that_is_never_checked_again_sets_no_timer_for_a_check"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn the_timer_is_set_for_the_next_check_or_for_a_task_that_is_due_before"
 
+[REQ-BOOT-001]
+requirement = "70dd5d47172eda55"
+IMPLEMENTS = "boards/qemu/src/bin/first.rs: fn dertos_init"
+IMPLEMENTS = "crates/dertos-boot/src/lib.rs: fn check"
+TESTS = "crates/dertos-boot/src/lib.rs: fn a_list_that_is_changed_after_it_was_signed_is_refused"
+TESTS = "crates/dertos-boot/src/lib.rs: fn a_signed_system_is_started_at_its_first_image"
+TESTS = "crates/dertos-boot/src/lib.rs: fn a_system_signed_with_another_key_is_refused"
+
+[REQ-BOOT-002]
+requirement = "dbb2d488b0689b8f"
+IMPLEMENTS = "boards/qemu/src/bin/first.rs: fn dertos_init"
+IMPLEMENTS = "crates/dertos-boot/src/lib.rs: fn check"
+TESTS = "crates/dertos-boot/src/lib.rs: fn a_byte_changed_in_any_image_keeps_the_system_from_starting"
+TESTS = "crates/dertos-boot/src/lib.rs: fn a_list_has_room_for_sixteen_images_and_no_more"
+TESTS = "crates/dertos-boot/src/lib.rs: fn a_signed_list_that_makes_no_sense_is_refused"
+TESTS = "crates/dertos-boot/src/lib.rs: fn a_signed_system_is_started_at_its_first_image"
+
+[REQ-BOOT-003]
+requirement = "2d5e279f3262a6f2"
+IMPLEMENTS = "crates/dertos-config/src/release.rs: fn list"
+TESTS = "crates/dertos-config/src/release.rs: fn a_list_names_every_image_with_its_place_its_length_and_its_hash"
+
+[REQ-BOOT-004]
+requirement = "fbdbabda445db346"
+IMPLEMENTS = "crates/dertos-config/src/release.rs: fn sign"
+TESTS = "crates/dertos-config/src/release.rs: fn a_key_that_is_reused_signs_the_same_every_time_and_is_not_counted"
+TESTS = "crates/dertos-config/src/release.rs: fn a_key_whose_leaves_are_used_up_signs_nothing_more"
+TESTS = "crates/dertos-config/src/release.rs: fn every_signature_is_valid_and_uses_a_leaf_of_its_own"
+TESTS = "crates/dertos-config/src/release.rs: fn what_is_no_key_is_refused_with_the_reason"
+TESTS = "crates/dertos-config/src/release.rs: fn while_one_signature_is_made_no_other_is"
+
 [REQ-SHL-001]
 requirement = "e8cfff853a487d4b"
 IMPLEMENTS = "crates/dertos-arch-cortex-m/src/trap.rs: fn decode"

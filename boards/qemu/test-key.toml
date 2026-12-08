@@ -1,0 +1,12 @@
+# The key that signs the systems of the emulated boards.
+#
+# It is no secret: it is here for everyone to read, and whoever reads it can
+# sign with it. It also signs every system with the same leaf (`reused`),
+# which gives a key away, so that a system that is built twice is the same
+# twice (ADR 0029). The first stage of the emulated boards trusts it. Never
+# build the first stage of a device with it.
+seed = "aab28989042336afeb883ab1553ba72eca8ffe5c2548764634b9ddaa695bcb93"
+name = "446552544f5320656d756c61746f7273"
+tree = 5
+next = 0
+reused = true

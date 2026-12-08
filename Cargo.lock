@@ -66,6 +66,7 @@ version = "0.0.0"
 dependencies = [
  "dertos-arch-cortex-m",
  "dertos-arch-riscv32",
+ "dertos-boot",
  "dertos-config",
  "dertos-kernel",
  "dertos-model",
@@ -73,10 +74,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "dertos-config"
+name = "dertos-boot"
 version = "0.0.0"
 dependencies = [
  "dertos-core",
+ "dertos-model",
+]
+
+[[package]]
+name = "dertos-config"
+version = "0.0.0"
+dependencies = [
+ "dertos-boot",
+ "dertos-core",
+ "dertos-model",
  "serde",
  "toml",
 ]

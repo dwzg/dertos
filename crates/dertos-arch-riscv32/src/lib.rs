@@ -13,6 +13,8 @@
 
 #[cfg(target_arch = "riscv32")]
 pub mod clint;
+#[cfg(target_arch = "riscv32")]
+pub mod first;
 pub mod plic;
 pub mod pmp;
 pub mod trap;

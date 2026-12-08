@@ -1,0 +1,17 @@
+[package]
+name = "dertos-boot"
+description = "What the first stage of a DeRTOS device checks before it starts the kernel: the signed list of the images of a system"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dertos-core = { path = "../dertos-core" }
+
+[dev-dependencies]
+dertos-model = { path = "../dertos-model" }
+
+[lints]
+workspace = true

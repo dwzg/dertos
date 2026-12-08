@@ -6,22 +6,23 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
-use crate::{BOARDS, DEVICE_CRATES, EXTRACTED_DIR, Result, SCENARIOS, VERIFIED_CRATE};
-use crate::{build_board, capture, images, llvm_tool, root, run, run_with, tools_dir};
+use crate::{BOARDS, DEVICE_CRATES, EXTRACTED_DIR, FIRST, Result, SCENARIOS, VERIFIED_CRATE};
+use crate::{build_board, capture, images, llvm_tool, privileged, root, run, run_with, tools_dir};
 
 /// The most flash (code and constant data) the kernel image of a scenario
-/// may take, in bytes. The limit catches a step change, such as zeroed
-/// memory ending up in the image. A kernel with tasks takes up to 12 KiB;
+/// or the first stage may take, in bytes. The limit catches a step change,
+/// such as zeroed memory ending up in the image. The first stage takes
+/// under 5 KiB, most of it SHA-256. A kernel with tasks takes up to 12 KiB;
 /// the self-test carries the reference model as well, which grows with the
 /// core, and all of the core, of which a kernel has only what it calls:
 /// 28 KiB with SHA-256 and signatures. A task has no budget here: it is
 /// linked into the flash that its system describes, and does not link if
 /// it is larger.
-fn flash_budget(scenario: &str) -> u64 {
-    if scenario == "selftest" {
-        32 * 1024
-    } else {
-        13 * 1024
+fn flash_budget(program: &str) -> u64 {
+    match program {
+        "selftest" => 32 * 1024,
+        FIRST => 6 * 1024,
+        _ => 13 * 1024,
     }
 }
 
@@ -101,17 +102,15 @@ pub fn core_surface() -> Result {
     Ok(())
 }
 
-/// Every kernel image fits the flash budget.
+/// Every kernel image, and the first stage, fits the flash budget.
 pub fn size() -> Result {
     let llvm_size = llvm_tool("llvm-size")?;
 
     let mut too_large = Vec::new();
     for board in BOARDS {
         build_board(board)?;
-        for scenario in SCENARIOS {
-            let images = images(board, scenario)?;
-            let image = images.first().ok_or("a scenario has a kernel")?;
-            let image = image.display().to_string();
+        for scenario in SCENARIOS.iter().chain([&FIRST]) {
+            let image = privileged(board, scenario)?.display().to_string();
             // The second line of the output is: text data bss dec hex filename.
             let sizes = capture(&root(), &llvm_size, &[&image])?;
             let mut numbers = sizes.lines().nth(1).unwrap_or_default().split_whitespace();
@@ -151,7 +150,7 @@ pub fn coverage() -> Result {
         &[
             &args[..],
             crate::MIRI_TESTED,
-            crate::GENERATOR,
+            crate::SAFE_TESTED,
             &["-p", "dertos-model"],
         ]
         .concat(),
@@ -179,13 +178,15 @@ pub fn reproducible() -> Result {
             &args,
             &[("CARGO_TARGET_DIR", &second.display().to_string())],
         )?;
+        let mut programs = vec![privileged(board, FIRST)?];
         for scenario in SCENARIOS {
-            for first in images(board, scenario)? {
-                let again = second.join(first.strip_prefix(root().join("target"))?);
-                if fs::read(&first)? != fs::read(&again)? {
-                    let name = first.file_name().unwrap_or_default().display();
-                    return Err(format!("{} {name} differs between two builds", board.name).into());
-                }
+            programs.extend(images(board, scenario)?);
+        }
+        for first in programs {
+            let again = second.join(first.strip_prefix(root().join("target"))?);
+            if fs::read(&first)? != fs::read(&again)? {
+                let name = first.file_name().unwrap_or_default().display();
+                return Err(format!("{} {name} differs between two builds", board.name).into());
             }
         }
     }

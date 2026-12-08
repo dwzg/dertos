@@ -65,6 +65,8 @@
 
 use std::fmt::{self, Display, Formatter};
 
+pub mod release;
+
 use dertos_core::checksum::checksum;
 use dertos_core::config::{
     Access, Budget, Channel, Interrupt, OnFault, Owner, Region, Signal, SleepState, TaskConfig,

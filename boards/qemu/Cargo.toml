@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+dertos-boot = { path = "../../crates/dertos-boot" }
 dertos-kernel = { path = "../../crates/dertos-kernel" }
 dertos-model = { path = "../../crates/dertos-model" }
 dertos-semihosting = { path = "../../crates/dertos-semihosting" }

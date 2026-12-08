@@ -10,9 +10,9 @@ using only open-source tools.
 Phase 5 (safety mechanisms) time budgets, waiting with a time limit, the
 checksum of every image at start-up, faults injected into running systems,
 a second copy of what the kernel keeps, a bound on the kernel's stack and
-checks that are repeated while the system runs; of Phase 6 (security) the
-hash and the check of a signature; a real board and measurements come
-later.** DeRTOS boots on three emulated boards and schedules
+checks that are repeated while the system runs; of Phase 6 (security) a
+first stage that starts only a signed system; a real board and
+measurements come later.** DeRTOS boots on three emulated boards and schedules
 unprivileged tasks by priority and time, without a periodic tick. A system
 is generated from a description of its tasks; the check that the result
 keeps tasks apart is proven and runs again at boot, and memory protection
@@ -45,8 +45,11 @@ At every entry the kernel checks that its own state
 is one the proofs say is possible, and halts if a hardware fault has
 changed it. The most stack that the kernel can use is read from every
 image and fits the memory it has. The core computes SHA-256 and checks
-LMS signatures (RFC 8554), both proven against their standards; nothing on
-a device uses them yet. The same scenarios produce the same trace on all three
+LMS signatures (RFC 8554), both proven against their standards. With
+them a first stage, the program that runs at reset, starts the kernel
+only if a list of the images of the system is signed and every image is
+the one listed; on the emulated boards its key is a public test key, and
+nothing protects the first stage itself yet. The same scenarios produce the same trace on all three
 architectures. Requirements, code, proofs and tests are tied together by
 checks that fail when one changes without the others, and the checks are
 themselves tested with planted faults.
@@ -60,7 +63,7 @@ board has run DeRTOS yet (Phase 4).
 
 ## TL;DR
 
-DeRTOS is a small real-time operating system for industrial sensors, written in Rust. The part that makes decisions is mathematically proven; the part that touches hardware is small and tested on three processor types. Today it boots, schedules tasks, isolates them from each other and lets them work together (messages, notifications, device interrupts, and a supervisor for faults), all in an emulator. It also decides how deep the machine may sleep while nothing runs, stops a task that runs for longer than its time budget, and does not start if a program has changed in flash; what the sleep saves is not measured yet, because there is no real board.
+DeRTOS is a small real-time operating system for industrial sensors, written in Rust. The part that makes decisions is mathematically proven; the part that touches hardware is small and tested on three processor types. Today it boots, schedules tasks, isolates them from each other and lets them work together (messages, notifications, device interrupts, and a supervisor for faults), all in an emulator. It also decides how deep the machine may sleep while nothing runs, stops a task that runs for longer than its time budget, and does not start if a program has changed in flash or the system does not carry a valid signature (so far that of a public test key, and with nothing that protects the checking program itself); what the sleep saves is not measured yet, because there is no real board.
 
 ## ELI5
 
@@ -87,13 +90,14 @@ Targets: Arm Cortex-M33 (lead), Arm Cortex-M4 and RISC-V RV32IMAC.
 |---|---|
 | `crates/dertos-core` | Verified kernel core |
 | `crates/dertos-kernel` | Shell, architecture-independent part: connects the core to a board |
-| `crates/dertos-config` | Generator: turns the description of a system (`system.toml`) into the kernel's tables, on the development machine |
+| `crates/dertos-config` | Generator: turns the description of a system (`system.toml`) into the kernel's tables, and lists and signs its images, on the development machine |
+| `crates/dertos-boot` | What a first stage checks before it starts a system: the signature of the list of its images, and every image |
 | `crates/dertos-model` | Independent reference model of the core, and checks of the core against it |
 | `crates/dertos-arch-cortex-m` | Shell for Cortex-M33 and Cortex-M4 |
 | `crates/dertos-arch-riscv32` | Shell for RISC-V RV32 |
 | `crates/dertos-user` | What a task starts through and calls the kernel with |
 | `crates/dertos-semihosting` | Console and exit on an emulator, for tests |
-| `boards/qemu` | Test scenarios on the three QEMU machines: the kernel images, and in `tasks/` each task as a program of its own |
+| `boards/qemu` | Test scenarios on the three QEMU machines: the first stage, the kernel images, and in `tasks/` each task as a program of its own |
 | `proofs/` | Lean 4 specifications and proofs |
 | `xtask/` | Project automation: every check is a `cargo xtask` command |
 | `ci/` | The container in which hosted CI runs the checks |
@@ -113,6 +117,7 @@ cargo xtask inject    # change bits in running systems and report what becomes o
 cargo xtask           # list the individual checks and the boards
 cargo xtask qemu mps2-an505   # run the scenarios on one board
 cargo xtask extract   # regenerate the Lean code after changing dertos-core
+cargo xtask key <file>   # make a private key that signs systems
 ```
 
 ## Licence

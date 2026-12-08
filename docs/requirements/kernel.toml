@@ -651,6 +651,63 @@ no device asks for attention."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-BOOT-001"
+title = "A system starts only if the list of its images is signed"
+text = """
+The first stage of a board is the program that runs at reset. It is built \
+with a key. Where the board keeps the list of the images of a system it \
+finds 644 bytes, the list, followed by as many bytes as a signature for \
+that key has. It starts the kernel only if those are a valid signature of \
+the list for the key (REQ-LMS-001). Otherwise it starts nothing and \
+reports a bad signature. Before the signature is found valid it uses no \
+byte of the list for anything else."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-BOOT-002"
+title = "A system starts only if every image is the one that its list names"
+text = """
+A list begins with the number of images that it names, from one to \
+sixteen, in four bytes with the least significant first. For each image \
+40 bytes follow: the address at which the image starts and the number of \
+its bytes, each in four bytes with the least significant first, and the \
+SHA-256 of those bytes (REQ-SHA-001). Once the signature of the list is \
+found valid, the first stage computes the SHA-256 of every image that the \
+list names from the flash of the board. If the number of images is none \
+or more than sixteen, or if an image does not lie in the flash that the \
+board has for a system, it starts nothing and reports a bad list. If an \
+image is not the one that the list names, it starts nothing and reports a \
+bad image. Otherwise it starts the first image of the list, which is the \
+kernel, as the processor starts a program at reset."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-BOOT-003"
+title = "The list of a system names the image of the kernel and that of every task"
+text = """
+The build makes the list of a system (REQ-BOOT-002) from the images as \
+they are loaded (REQ-IMG-003): first the image of the kernel, then that \
+of every task, each with the address at which its code region starts. \
+The bytes of the list that follow the last image are zero. A system of \
+more than sixteen images has no list, and the build says so."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-BOOT-004"
+title = "No leaf of a key signs twice"
+text = """
+A private key is a file that holds, with what is secret, the number of \
+the next leaf of its tree that has not signed. The tool that signs takes \
+that leaf, and gives the signature out only once the file with the number \
+of the leaf after it is written and on the disk. While it signs with a \
+key, it signs nothing else with that key: a second signing is refused \
+until the first has ended. A key whose every leaf has signed signs \
+nothing more. The exception is a key that says of itself that it is \
+reused: it signs with the same leaf every time, gives the same signature \
+for the same list, and protects nothing; it is for emulated boards."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-SHL-001"
 title = "The shell executes the decisions of the core exactly"
 text = """

@@ -13,6 +13,8 @@
     reason = "This crate is where the unsafe code of the Cortex-M port lives. Every unsafe block states why it is sound"
 )]
 
+#[cfg(target_arch = "arm")]
+pub mod first;
 pub mod mpu;
 pub mod nvic;
 pub mod systick;

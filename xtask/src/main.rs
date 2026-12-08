@@ -12,12 +12,21 @@ mod assurance;
 mod deep;
 mod documents;
 mod inject;
+#[path = "../../boards/qemu/layout.rs"]
+#[allow(
+    clippy::panic,
+    dead_code,
+    reason = "shared with the build scripts of the boards, where a failure stops the build"
+)]
+mod layout;
 mod stack;
 mod tasks;
 mod trace;
 
 use std::error::Error;
 use std::fs::File;
+use std::io::{Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -135,6 +144,7 @@ const BOARDS: &[Board] = &[
 /// its system in `SYSTEMS_DIR`, a binary of the second. Together they must
 /// print the file of the scenario's name in `EXPECTED_DIR` on every board.
 const BOARD_CRATE: &str = "dertos-board-qemu";
+const BOARD_DIR: &str = "boards/qemu";
 const TASKS_CRATE: &str = "dertos-qemu-tasks";
 const DEVICE_CRATES: &[&str] = &["-p", BOARD_CRATE, "-p", TASKS_CRATE];
 const SYSTEMS_DIR: &str = "boards/qemu/systems";
@@ -176,9 +186,12 @@ const MIRI_TESTED: &[&str] = &[
 /// The nightly toolchain that runs Miri. Nothing that ships is built with it.
 const MIRI_TOOLCHAIN: &str = "nightly-2026-12-06";
 
-/// The crate that generates the static tables of a system. It runs on the
-/// development machine and has no unsafe code, so Miri has nothing to find.
-const GENERATOR: &[&str] = &["-p", "dertos-config"];
+/// Crates with host tests and no unsafe code, so that Miri has nothing to
+/// find: the generator of the static tables of a system, which also lists
+/// and signs its images, and what the first stage checks before it starts
+/// a system. Their tests sign, which hashes more than an interpreter does
+/// in an hour.
+const SAFE_TESTED: &[&str] = &["-p", "dertos-config", "-p", "dertos-boot"];
 
 /// Other crates with host tests that Miri does not run: the reference model
 /// has no unsafe code, and its hundreds of thousands of cases would take an
@@ -200,6 +213,7 @@ fn main() {
         ("inject", board) => inject::check(board.as_deref()),
         ("stack", Some(board)) => stack::check(Some(&board)),
         ("trace", Some(accept)) if accept == "accept" => trace::accept(),
+        ("key", Some(file)) => key(Path::new(&file), args.next().as_deref()),
         (name, _) => match CHECKS.iter().find(|(check, ..)| *check == name) {
             Some((_, _, run)) => run(),
             None => {
@@ -234,6 +248,10 @@ fn usage() {
         "trace accept"
     );
     println!("  {:<14} regenerate the extracted Lean code", "extract");
+    println!(
+        "  {:<14} make a new private key that signs systems; tree is 5 to 9",
+        "key <file> [tree]"
+    );
     let boards: Vec<_> = BOARDS.iter().map(|board| board.name).collect();
     println!("\nboards: {}", boards.join(", "));
 }
@@ -290,7 +308,7 @@ fn test() -> Result {
     run(
         &root(),
         "cargo",
-        &[&["test"], MIRI_TESTED, GENERATOR, HOST_ONLY_TESTED].concat(),
+        &[&["test"], MIRI_TESTED, SAFE_TESTED, HOST_ONLY_TESTED].concat(),
     )
 }
 
@@ -337,6 +355,21 @@ fn qemu(name: &str) -> Result {
     }
 }
 
+/// The name of the first stage among the programs of a board: what runs
+/// at reset and starts a system only if it is signed (ADR 0029).
+const FIRST: &str = "first";
+
+/// Where the build puts the program `name` of `board` that runs with every
+/// right: the first stage, or the kernel image of a scenario.
+fn privileged(board: &Board, name: &str) -> Result<PathBuf> {
+    if name == FIRST {
+        let release = root().join("target").join(board.target).join("release");
+        return Ok(release.join(FIRST));
+    }
+    let images = images(board, name)?;
+    Ok(images.first().ok_or("a scenario has a kernel")?.clone())
+}
+
 /// Where the build puts the programs of `scenario` for `board`: the kernel
 /// image first, then the program of each task.
 fn images(board: &Board, scenario: &str) -> Result<Vec<PathBuf>> {
@@ -353,6 +386,39 @@ fn images(board: &Board, scenario: &str) -> Result<Vec<PathBuf>> {
 /// image: the scenario must end with the halt for that, before a task has
 /// run, and report failure.
 const SPOILED: (&str, &str) = ("image", "image-changed");
+
+/// What is done to a system after it was signed. Whoever can write flash
+/// can do either, and neither system may start (THR-06).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Tampering {
+    /// Nothing.
+    None,
+    /// A bit of the first task's image is changed, and the checksum of the
+    /// image is written anew, so that the kernel would find nothing.
+    Forged,
+    /// The same, and the list names the changed image. It still has the
+    /// signature of the list that was signed.
+    Relisted,
+}
+
+/// Runs that must end with a refusal of the first stage: the name of the
+/// file with what is printed, the scenario, and what is done to it.
+const REFUSED: &[(&str, &str, Tampering)] = &[
+    ("forged", "schedule", Tampering::Forged),
+    ("relisted", "schedule", Tampering::Relisted),
+];
+
+/// A system as the emulator is given it.
+pub(crate) struct Loaded {
+    /// The first stage.
+    pub first: PathBuf,
+    /// The kernel image and then the program of each task, each with its
+    /// trailer filled in.
+    pub programs: Vec<PathBuf>,
+    /// The file that is the list of the images followed by its signature,
+    /// and where it is loaded.
+    pub list: (PathBuf, u32),
+}
 
 /// The tool `name` of LLVM that comes with the compiler.
 fn llvm_tool(name: &str) -> Result<String> {
@@ -403,25 +469,116 @@ fn stamp(board: &Board, image: &Path) -> Result<PathBuf> {
     Ok(stamped)
 }
 
-/// Runs every scenario on `board`.
-fn run_board(board: &Board) -> Result {
-    build_board(board)?;
-    SCENARIOS
-        .iter()
-        .try_for_each(|scenario| run_scenario(board, scenario))
+/// Where `stamp` has left the bytes of the image of the stamped program
+/// `program`.
+pub(crate) fn bytes_of(program: &Path) -> PathBuf {
+    let mut bytes = program.as_os_str().to_owned();
+    bytes.push(".bytes");
+    PathBuf::from(bytes)
 }
 
-/// The emulator of `board`, told to run the kernel image that is the first
-/// of `programs` with the tasks that are the others. Where what it prints
-/// goes is for the caller to say.
-fn emulator(board: &Board, programs: &[PathBuf]) -> Result<Command> {
-    let (kernel, tasks) = programs.split_first().ok_or("a scenario has a kernel")?;
-    // The emulator puts each task where it is linked, next to the kernel.
-    let mut loaded = Vec::new();
-    for task in tasks {
-        loaded.push("-device".to_owned());
-        loaded.push(format!("loader,file={}", path_str(task)?));
+/// A copy of the linked program `image` with one bit of its code changed.
+fn forge(board: &Board, image: &Path) -> Result<PathBuf> {
+    let name = image.file_name().and_then(|name| name.to_str());
+    let name = name.ok_or("a program has a name")?;
+    let dir = root().join("target/images").join(board.name);
+    fs::create_dir_all(&dir)?;
+    let (forged, code) = (
+        dir.join(format!("{name}-forged")),
+        dir.join(format!("{name}.code")),
+    );
+    let objcopy = llvm_tool("llvm-objcopy")?;
+    let dump = format!("--dump-section=.text={}", path_str(&code)?);
+    capture(
+        &root(),
+        &objcopy,
+        &[&dump, path_str(image)?, path_str(&forged)?],
+    )?;
+    let mut changed = fs::read(&code)?;
+    *changed.first_mut().ok_or("a program has code")? ^= 1;
+    fs::write(&code, changed)?;
+    let update = format!("--update-section=.text={}", path_str(&code)?);
+    capture(
+        &root(),
+        &objcopy,
+        &[&update, path_str(image)?, path_str(&forged)?],
+    )?;
+    Ok(forged)
+}
+
+/// The list of the images of the stamped `programs` of `scenario`: what
+/// the first stage compares the flash with (ADR 0029).
+fn listed(board: &Board, scenario: &str, programs: &[PathBuf]) -> Result<Vec<u8>> {
+    let machine = &layout::board_of(board.target).machine;
+    let system = layout::system(machine, &root().join(SYSTEMS_DIR), scenario);
+    let starts = [system.kernel]
+        .into_iter()
+        .chain(system.links)
+        .map(|link| link.flash.base);
+    let images = programs.iter().map(|program| fs::read(bytes_of(program)));
+    let images = images.collect::<std::io::Result<Vec<_>>>()?;
+    let images: Vec<_> = starts.zip(images.iter().map(Vec::as_slice)).collect();
+    Ok(dertos_config::release::list(&images)?)
+}
+
+/// Makes of what the build has linked for `scenario` what the emulator is
+/// given: every program with its trailer, and the list of their images
+/// with its signature, made with the key of the emulated boards. With
+/// `tampering`, the system is then changed as an attacker would.
+pub(crate) fn load(board: &Board, scenario: &str, tampering: Tampering) -> Result<Loaded> {
+    let linked = images(board, scenario)?;
+    let stamped = linked.iter().map(|image| stamp(board, image));
+    let mut programs = stamped.collect::<Result<Vec<_>>>()?;
+    let mut list = listed(board, scenario, &programs)?;
+    let key = root().join(BOARD_DIR).join(layout::KEY);
+    let signature = dertos_config::release::sign(&key, &list)?;
+    if tampering != Tampering::None {
+        let task = linked.get(1).ok_or("a system to tamper with has a task")?;
+        let forged = stamp(board, &forge(board, task)?)?;
+        *programs.get_mut(1).ok_or("a system has its tasks")? = forged;
     }
+    if tampering == Tampering::Relisted {
+        list = listed(board, scenario, &programs)?;
+    }
+    let dir = root().join("target/images").join(board.name);
+    let file = dir.join(format!("{scenario}.list"));
+    fs::write(&file, [list, signature].concat())?;
+    Ok(Loaded {
+        first: privileged(board, FIRST)?,
+        programs,
+        list: (file, layout::board_of(board.target).list()),
+    })
+}
+
+/// Runs every scenario on `board`, and then the systems that the first
+/// stage must refuse.
+fn run_board(board: &Board) -> Result {
+    build_board(board)?;
+    for scenario in SCENARIOS {
+        run_scenario(board, scenario, scenario, Tampering::None)?;
+    }
+    for (name, scenario, tampering) in REFUSED {
+        run_scenario(board, name, scenario, *tampering)?;
+    }
+    Ok(())
+}
+
+/// The emulator of `board`, told to start the first stage with `system`
+/// in flash. Where what it prints goes is for the caller to say.
+pub(crate) fn emulator(board: &Board, system: &Loaded) -> Result<Command> {
+    // The emulator puts each program where it is linked, and the list
+    // where the first stage looks for it.
+    let mut loaded = Vec::new();
+    for program in &system.programs {
+        loaded.push("-device".to_owned());
+        loaded.push(format!("loader,file={}", path_str(program)?));
+    }
+    let (list, place) = &system.list;
+    loaded.push("-device".to_owned());
+    loaded.push(format!(
+        "loader,file={},addr={place:#x},force-raw=on",
+        path_str(list)?
+    ));
     // Counting instructions instead of real time makes the run repeatable.
     let emulation = [
         "-icount",
@@ -445,25 +602,26 @@ fn emulator(board: &Board, programs: &[PathBuf]) -> Result<Command> {
         .args(emulation)
         .args(printing)
         .arg("-kernel")
-        .arg(kernel)
+        .arg(&system.first)
         .args(loaded)
         .stdin(Stdio::null());
     Ok(emulator)
 }
 
-/// Runs `scenario` on `board` and compares what it prints with what is
-/// expected. A scenario ends the emulation itself and reports success or
-/// failure through the emulator's exit status; the scenario with the
-/// spoiled image must report failure.
-fn run_scenario(board: &Board, scenario: &str) -> Result {
-    let name = format!("{} {scenario}", board.name);
-    let images = images(board, scenario)?;
-    let images = images.iter().map(|image| stamp(board, image));
-    let images = images.collect::<Result<Vec<_>>>()?;
-    let output = root().join(format!("target/qemu/{}-{scenario}.txt", board.name));
+/// Runs `scenario` on `board`, changed by `tampering`, and compares what
+/// it prints with the file `name` of what is expected. A scenario ends
+/// the emulation itself and reports success or failure through the
+/// emulator's exit status; the scenario with the spoiled image and every
+/// system that was tampered with must report failure.
+fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering) -> Result {
+    let expected_path = root().join(EXPECTED_DIR).join(name).with_extension("txt");
+    let must_fail = scenario == SPOILED.0 || tampering != Tampering::None;
+    let name = format!("{} {name}", board.name);
+    let system = load(board, scenario, tampering)?;
+    let output = root().join(format!("target/qemu/{}.txt", name.replace(' ', "-")));
     fs::create_dir_all(output.parent().expect("output path has a parent"))?;
     let file = File::create(&output)?;
-    let mut emulator = emulator(board, &images)?
+    let mut emulator = emulator(board, &system)?
         .stdout(file.try_clone()?)
         .stderr(file)
         .spawn()
@@ -483,17 +641,36 @@ fn run_scenario(board: &Board, scenario: &str) -> Result {
     };
 
     let printed = fs::read_to_string(&output)?;
-    let expected_path = root()
-        .join(EXPECTED_DIR)
-        .join(scenario)
-        .with_extension("txt");
     if printed != fs::read_to_string(expected_path)? {
         return Err(format!("{name}: unexpected output:\n{printed}").into());
     }
-    if status.success() == (scenario == SPOILED.0) {
+    if status.success() == must_fail {
         return Err(format!("{name}: the scenario reported the wrong outcome ({status})").into());
     }
     println!("{name}: as expected");
+    Ok(())
+}
+
+/// Writes a new private key to `file`, which must not exist: a key that
+/// signs systems, for a tree of type `tree` (5 if left out, for 32
+/// signatures; 9 for 33 million). What nobody can guess of it comes from
+/// the operating system, and only the owner of the file may read it.
+fn key(file: &Path, tree: Option<&str>) -> Result {
+    let tree = tree.map_or(Ok(5), str::parse)?;
+    let mut secret = [0; 48];
+    File::open("/dev/urandom")?.read_exact(&mut secret)?;
+    let text = dertos_config::release::key(&secret, tree)?;
+    // Readable by its owner only, from the first byte.
+    let mut created = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(file)?;
+    created.write_all(text.as_bytes())?;
+    println!(
+        "{}: a new private key. Keep it secret, and keep no older copy of it.",
+        file.display()
+    );
     Ok(())
 }
 

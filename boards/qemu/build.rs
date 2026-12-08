@@ -1,5 +1,7 @@
 //! Lays out each scenario's system in the memory of the machine that the
-//! target runs on, and links its kernel with the DeRTOS linker script.
+//! target runs on, and links its kernel with the DeRTOS linker script. The
+//! first stage is linked before all of them, and is told the key that it
+//! trusts.
 
 #![allow(
     clippy::expect_used,
@@ -31,6 +33,31 @@ fn main() {
             .expect("the memory layout can be written");
         println!("cargo:rustc-link-arg-bin={scenario}=-L{}", dir.display());
     }
+    // The first stage: where it is linked, and what it has to know. It
+    // reads the list of a system and the signature after it, and takes
+    // images from the flash that follows them.
+    let dir = out.join("first");
+    fs::create_dir_all(&dir).expect("a directory can be created");
+    fs::write(dir.join("memory.x"), board.first().to_string())
+        .expect("the memory layout can be written");
+    println!("cargo:rustc-link-arg-bin=first=-L{}", dir.display());
+    println!("cargo:rerun-if-changed={}", layout::KEY);
+    let key = fs::read_to_string(layout::KEY).expect("the key can be read");
+    let (key, signature) = dertos_config::release::public(&key).expect("the key is a key");
+    let flash = machine.flash;
+    let first = format!(
+        "/// The key that the signature of a system is checked with.\n\
+         const KEY: [u8; 56] = {key:?};\n\
+         /// The length of a signature for that key.\n\
+         const SIGNATURE: u32 = {signature};\n\
+         /// Where the list of the images of a system is.\n\
+         const LIST: u32 = {:#x};\n\
+         /// Where the flash ends.\n\
+         const END: u32 = {:#x};\n",
+        board.list(),
+        flash.base.saturating_add(flash.size),
+    );
+    fs::write(out.join("first.rs"), first).expect("a file can be written");
     // What the kernel image has to know of the machine.
     let gate = match board.gate {
         Some((register, bits)) => format!("Some(({register:#x}, {bits:#x}))"),

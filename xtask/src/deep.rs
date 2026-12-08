@@ -21,7 +21,7 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::Command;
 
-use crate::{BOARDS, DEVICE_CRATES, GENERATOR, MIRI_TESTED, Result, root, run};
+use crate::{BOARDS, DEVICE_CRATES, MIRI_TESTED, Result, SAFE_TESTED, root, run};
 
 const COPIES_DIR: &str = "target/deep";
 
@@ -66,6 +66,7 @@ const MPU_V8: &str = "crates/dertos-arch-cortex-m/src/mpu/v8.rs";
 const PMP: &str = "crates/dertos-arch-riscv32/src/pmp.rs";
 const USER: &str = "crates/dertos-user/src/lib.rs";
 const CONFIG: &str = "crates/dertos-config/src/lib.rs";
+const BOOT: &str = "crates/dertos-boot/src/lib.rs";
 const CORTEX_M_TRAP: &str = "crates/dertos-arch-cortex-m/src/trap.rs";
 const CORTEX_M_CLOCK: &str = "crates/dertos-arch-cortex-m/src/systick/clock.rs";
 const RISCV_TRAP: &str = "crates/dertos-arch-riscv32/src/trap.rs";
@@ -76,6 +77,33 @@ const PLIC: &str = "crates/dertos-arch-riscv32/src/plic/registers.rs";
 /// Faults in the code that only runs on a board, with the board whose
 /// scenarios must then fail.
 const SHELL_FAULTS: &[(Fault, &str)] = &[
+    (
+        Fault {
+            about: "The first stage starts a system whose images are not the ones listed",
+            file: BOOT,
+            original: "            return Err(Refusal::Image);\n",
+            seeded: "            continue;\n",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "The first stage starts a system whose list is not signed",
+            file: BOOT,
+            original: "|| !lms::verify(key, list, signature) {",
+            seeded: "|| (!lms::verify(key, list, signature) && key.is_empty()) {",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "Cortex-M: a kernel that the first stage starts takes its traps from the first stage",
+            file: "crates/dertos-arch-cortex-m/src/first.rs",
+            original: "    str r0, [r1]\n",
+            seeded: "",
+        },
+        "mps2-an386",
+    ),
     (
         Fault {
             about: "Cortex-M: a task resumes in privileged mode",
@@ -744,7 +772,7 @@ fn seeded_rust_faults() -> Result {
     run(
         &root(),
         "cargo",
-        &[&["mutants"], MIRI_TESTED, GENERATOR, &options].concat(),
+        &[&["mutants"], MIRI_TESTED, SAFE_TESTED, &options].concat(),
     )
 }
 

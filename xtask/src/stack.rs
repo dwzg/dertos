@@ -8,6 +8,9 @@
 //! calls from each of the two, with what the code around them and the
 //! processor put on the stack, is the bound.
 //!
+//! A first stage is bounded the same way: it has the same two entries, and
+//! its stack ends where it leaves for the kernel.
+//!
 //! The check fails if a chain has no end, if an instruction on it jumps to
 //! an address that is computed and is not a return, if one changes the
 //! stack pointer in a way that is not known here, or if the bound is more
@@ -16,7 +19,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::{BOARDS, Board, SCENARIOS, build_board, capture, images, llvm_tool, root};
+use crate::{BOARDS, Board, FIRST, SCENARIOS, build_board, capture, llvm_tool, privileged, root};
 
 /// The most stack that the kernel of a scenario may need, in bytes. The
 /// emulated machines leave the kernel megabytes, so this limit is what
@@ -28,6 +31,11 @@ const BUDGET: u64 = 5 * 1024;
 /// The two functions through which the kernel is entered.
 const INIT: &str = "dertos_init";
 const TRAP: &str = "dertos_trap";
+
+/// The function with which a first stage leaves for the kernel that it has
+/// checked (ADR 0029). Its stack ends there: the kernel sets the stack
+/// pointer anew, and has a bound of its own.
+const ENTER: &str = "dertos_enter";
 
 const COMPUTED: &str = "jumps to an address that is computed";
 const UNKNOWN: &str = "changes the stack pointer in a way that this check does not know";
@@ -267,6 +275,7 @@ fn functions(arch: Arch, listing: &str) -> Result<Functions, String> {
             }
         } else if let Some((mnemonic, rest)) = instruction(line)
             && let Some(function) = functions.get_mut(name)
+            && name != ENTER
         {
             let target = target(rest);
             // What follows `@` is a comment of the disassembler.
@@ -374,9 +383,9 @@ pub fn needed(board: &Board, image: &str) -> crate::Result<u64> {
     Ok(start.max(trap))
 }
 
-/// The kernel of every scenario, on every board or on the board of the
-/// given name, needs no more stack than it has, and no more than
-/// [`BUDGET`].
+/// The kernel of every scenario and the first stage, on every board or on
+/// the board of the given name, need no more stack than they have, and no
+/// more than [`BUDGET`].
 pub fn check(board: Option<&str>) -> crate::Result {
     let nm = llvm_tool("llvm-nm")?;
     let mut problems = Vec::new();
@@ -391,10 +400,9 @@ pub fn check(board: Option<&str>) -> crate::Result {
         let mut worst = (0, Vec::new());
         // The self-test is no kernel: it runs the reference model, once,
         // and starts no task.
-        for scenario in SCENARIOS.iter().filter(|scenario| **scenario != "selftest") {
-            let images = images(board, scenario)?;
-            let image = images.first().ok_or("a scenario has a kernel")?;
-            let image = image.display().to_string();
+        let kernels = SCENARIOS.iter().filter(|scenario| **scenario != "selftest");
+        for scenario in kernels.chain([&FIRST]) {
+            let image = privileged(board, scenario)?.display().to_string();
             let (start, trap, chain) = match bound(arch, &listing(&image)?) {
                 Ok(found) => found,
                 Err(problem) => {
@@ -679,6 +687,16 @@ Disassembly of section .text:
         let apart = format!("{computed}\n00000400 <dertos_reset>:\n     400:\tmov\tsp, r0\n");
         let apart = apart.replace("<deep>     @ imm = #0x1e2", "<helper>");
         assert!(bound(Arch::CortexM, &apart).is_ok());
+    }
+
+    #[test]
+    fn where_a_first_stage_leaves_for_the_kernel_its_stack_ends() {
+        let leaves = "\n00000400 <left>:\n     400:\tmov\tsp, r1\n     402:\tbx\tr1\n";
+        let listing = format!("{LISTING}{leaves}").replace("<helper>     @ imm = #0xfa", "<left>");
+        let problem = bound(Arch::CortexM, &listing).unwrap_err();
+        assert_eq!(problem, format!("`mov sp, r1` in left {UNKNOWN}"));
+        let (start, ..) = bound(Arch::CortexM, &listing.replace("left", ENTER)).unwrap();
+        assert_eq!(start, 8 + 2 * 36);
     }
 
     #[test]
