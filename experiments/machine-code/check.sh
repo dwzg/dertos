@@ -19,3 +19,4 @@ one MC/Proof/Rust
 one MC/Proof/GccCpp
 one MC/Proof/GccC
 one MC/Proof/Clang
+one MC/Proof/Kernel

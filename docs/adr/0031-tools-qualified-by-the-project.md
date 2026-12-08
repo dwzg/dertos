@@ -2,13 +2,14 @@
 
 Date: 2026-12-08. Status: accepted as the plan. Step 1 is written
 (`docs/verification/tool-qualification.md`). Step 2 is not begun. Of
-step 3 the survey is done and the first experiment is in work
+step 3 the survey is done, the first function is proven as bytes, and so
+is a function of a real kernel image, with loops and memory
 (`experiments/machine-code/`). It adds to ADR 0008 and takes nothing
 back.
 
 ## TL;DR
 
-DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written, and for one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification; the processor model under that proof is still a small hand-written one, and the outline of each proof was written by hand.
+DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written. For one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification, and so is a function as it stands in a kernel image, with its loops and its stack frame. The processor model under those proofs is still a small hand-written one, and the outline of each proof was written by hand.
 
 ## ELI5
 
@@ -244,11 +245,58 @@ to be read once for all of them.
 
 Open in this stage: the rest of that tie (loads and stores, branches
 and jumps, with the model's program counter, memory and settings;
-decoding; the model's step); the function taken from a real kernel
-image, where it is inlined into `images_intact` (93 instructions with
-four loops and a stack frame; read and decoded, not proven); and the blocks
-and what holds between them, which were written by hand for each
-machine code.
+decoding; the model's step).
+
+#### Stage 3, loops and memory (2026-12-08, a first function)
+
+In a kernel image the compiler inlines `checksum::with`, so the function
+of stage 2 does not exist there. Where it went, in the kernel of the
+system `check` for RISC-V, is `images_intact`: 93 instructions with four
+loops inside one another, a frame on the stack, and bytes read from the
+images. That function is proven as it stands in the image
+(`experiments/machine-code/lean/MC/Proof/Kernel.lean`): given a table
+of regions, it answers yes exactly if every region of code holds an
+intact image, where intact is stated as in ADR 0022 and the checksum is
+the specification of the proven core; it changes no memory but 32 bytes
+of its own frame and no register that a function keeps. Three axioms,
+no solver, 25 seconds to check.
+
+What it took: the machine learned to write memory (seven more forms of
+instruction); 19 blocks of straight code with a statement each; three
+inductions for the loops over bits, bytes and regions; and one fact
+carried between the blocks, which registers and which bytes of the
+frame a block may have changed. About 1100 lines of Lean, written by
+hand for these 248 bytes.
+
+What it says about the stages to come:
+
+- **Memory was not the hard part.** With the frame as "stack pointer
+  plus a constant" the questions about two places are questions about
+  two constants, and the rest is one assumption in the statement: the
+  frame holds none of the code, the table or an image. In a whole
+  kernel entry that assumption has to come from the layout that the
+  generator writes, as a checked fact.
+- **The statement is about memory, not about Rust.** That a region is
+  20 bytes with its size at 12 was read off the machine code. The
+  layout "taken from the compiler as a hint that the proof checks", as
+  this stage is described above, is not there yet.
+- **There was no model to prove against.** `images_intact` is shell
+  code; its specification was written for the proof, after the source.
+  For the core there is the Aeneas model, and the chain of this ADR;
+  for the shell every such proof needs a specification of its own
+  first.
+- **The outline is the cost.** The blocks, their statements and the
+  invariants are tied to these bytes. The next build of the kernel
+  moves registers and offsets and they have to be written again. The
+  mechanical part (cut at branch targets, run each block, state which
+  registers and which bytes it changed) is what a tool has to
+  produce; the invariants of the loops are what it has to be told or
+  has to take from the proofs of the source.
+
+Open in this stage: the same for a function of the proven core against
+its Aeneas model (`pick_next`); the frame's place from the layout; the
+record's layout from the debug information; blocks and their
+statements by a tool.
 
 ## What this does not give
 

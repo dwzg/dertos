@@ -1,11 +1,11 @@
-# Machine code against a specification: the first experiment
+# Machine code against a specification: the first experiments
 
-Stage 2 of step 3 of ADR 0031. Not part of `cargo xtask ci`; nothing in a
-shipped image depends on it.
+Stages 2 and 3 of step 3 of ADR 0031. Not part of `cargo xtask ci`;
+nothing in a shipped image depends on it.
 
 ## TL;DR
 
-One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and thirteen of its seventeen forms of instruction, and is the next piece of work.
+One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and fifteen of its twenty-four forms of instruction. What a block of code is and what holds after it is still written by hand.
 
 ## ELI5
 
@@ -46,7 +46,41 @@ value, and the bytes leave that value in `a0`. This is the chain of
 ADR 0031 for one function: bytes, model, specification.
 
 Lean reports for all of them: `depends on axioms: [propext,
-Classical.choice, Quot.sound]`. Checking everything takes about a minute.
+Classical.choice, Quot.sound]`.
+
+### A function of a real kernel image
+
+In a kernel the compiler does not keep `checksum::with` as a function. In
+the kernel image of the system `check` for RISC-V
+(`target/riscv32imac-unknown-none-elf/release/check`) it is inlined once,
+into `images_intact`, which the kernel calls before the first task runs
+and again at every check (ADR 0022, ADR 0026). That function is 248
+bytes, 93 instructions: a loop over the regions of the system; for a
+region of code two loops that read the two words of its trailer, a byte
+at a time, through an array of four numbers on the stack; a loop over the
+bytes of the image; and inside it the loop of eight division steps.
+
+The statement (`images_intact` in `lean/MC/Proof/Kernel.lean`):
+
+> If the 248 bytes are in memory where they were linked, the program
+> counter is at the first of them, `a0` holds the address of a table of
+> `count` regions of 20 bytes each and `a1` holds `count`, and the 32
+> bytes below the stack pointer hold none of the code, of the table, or
+> of a region that the table calls code, then after some number of steps
+> the machine is at the address in `ra`. `a0` holds 1 if every region of
+> the table is no code or holds an intact image, and 0 if one does not.
+> No memory outside those 32 bytes has changed, and no register that a
+> function has to keep.
+
+A region holds an intact image (`Intact`, in the same file, after
+`intact` in `crates/dertos-kernel/src/lib.rs`) if it has room for the
+two words of a trailer, the first of them, the length, is at least one
+and at most the room before the trailer, and the second is `checksum` of
+that many bytes from the start of the region, where `checksum` is the
+specification of the proven core (`proofs/DeRTOS/Spec/Checksum.lean`).
+
+Lean reports the same three axioms. Checking everything takes about a
+minute and a half, this proof 25 seconds of it.
 
 ## How
 
@@ -54,8 +88,9 @@ Classical.choice, Quot.sound]`. Checking everything takes about a minute.
   and memory; eleven kinds of instruction; a decoder for their 32-bit
   and their compressed forms; `run`. About 250 lines that import
   nothing, so that the official model's version of Lean reads them too.
-- `lean/MC/Rv32.lean`: what holds of a state after a write, and the
-  tactics that take an image through its instructions.
+- `lean/MC/Rv32.lean`: what holds of a state after a write to a register
+  or to memory, and the tactics that take an image through its
+  instructions.
 - `tools/image.py` turns a linked program into Lean data: its bytes, and
   for every instruction a lemma "these bytes decode to this instruction"
   and a lemma "so one step of the machine does this". Lean decodes; the
@@ -74,8 +109,20 @@ Classical.choice, Quot.sound]`. Checking everything takes about a minute.
   the result back. That turning around reverses the bits is shown bit
   by bit, 32 cases; that the 256 words of the table are what eight
   steps give is computed by Lean's kernel.
-- `tools/compare.py` compares the decoder with a disassembler: all 102
-  instructions of the three different machine codes agree.
+- The kernel's function writes memory, so its proof (the tactic
+  `minstr`) also keeps the stores in the state, below the registers. A
+  load is looked up in the stores before it. Whether two places on the
+  stack are the same is a question about two constants, because an
+  address on the stack stays "stack pointer plus a constant"; that a
+  place in an image is none of the frame is an assumption of the
+  statement. A branch that the facts at hand decide is decided. The
+  function is cut into 19 blocks without a loop inside (the longest, 41
+  instructions, reads a word of the trailer through the stack); three
+  inductions join them into the loops over bits, bytes and regions.
+  Between the blocks one fact is carried along: which registers and
+  which 20 bytes of the frame a block may have changed.
+- `tools/compare.py` compares the decoder with a disassembler: all 195
+  instructions of the four different machine codes agree.
 
 ## What it does not show
 
@@ -102,25 +149,29 @@ Classical.choice, Quot.sound]`. Checking everything takes about a minute.
   among them; and the model's step with traps and interrupts.
   Until then the machine is believable as far as it was read and
   compared with a disassembler.
-- **The Rust function is not taken from a kernel image.** There the
-  compiler inlines it. Here a crate of four lines keeps it as a function
-  of its own, compiled with the same settings. In the kernel image of
-  the system `check` for RISC-V it is inlined once, into
-  `images_intact`: 248 bytes, 93 instructions, four loops inside one
-  another, bytes read from the images and a small array kept on the
-  stack. For that the machine got stores, loads of a byte, unsigned
-  comparisons and `jal` (seven of its twenty-four forms; the five
-  proofs above use the other seventeen). Lean decodes all 93
-  instructions (`lean/MC/Image/Kernel.lean`) and the disassembler
-  reads each of them the same way. Nothing is proven about them yet.
+- **One function of one image.** The kernel's function is proven for the
+  kernel of one system (`check`) and one architecture. Another system
+  gives other bytes; the proof was not tried on them.
+- **What the statement of the kernel's function leaves out.** It speaks
+  of memory, not of Rust: that a region is 20 bytes with its base at 8,
+  its size at 12 and a byte at 17 that is 2 for code was read off the
+  machine code, not checked against the compiler's layout of `Region`.
+  `Intact` was written for this proof after the Rust source of
+  `intact`, which is shell code without a Lean model; only the checksum
+  in it is the specification of the proven core. That the frame holds
+  none of the code, the table or an image is assumed; in a system it
+  follows from where the generator puts the kernel's stack, which is
+  not part of the statement. How many steps the function takes is not
+  bounded. And the board's `read` is an ordinary load in this image;
+  the machine has no memory protection, so a load never traps.
 - **It is not automatic.** Where a block of code ends, and what holds
   there, was written by hand for each machine code, and so were the
-  lemmas about the table version. Every build gives new machine code, so
-  this is the part that has to go.
-- No memory is written, nothing traps, no interrupt arrives: the
-  function does none of that. The machine can write memory since the
-  kernel's function was read, but no proof here has had to follow a
-  write. The machine has no privilege levels.
+  lemmas about the table version. For the kernel's function that is
+  about 1100 lines: 19 blocks with their statements, what is carried
+  between them, and the three inductions. Every build gives new machine
+  code, so this is the part that has to go.
+- Nothing traps and no interrupt arrives: the functions do none of
+  that. The machine has no privilege levels.
 
 ## Found on the way
 
@@ -149,12 +200,34 @@ Classical.choice, Quot.sound]`. Checking everything takes about a minute.
   not, all about the method the compiler chose (bit reversal, a table),
   none about the function. Whoever proves machine code proves the
   compiler's ideas with it.
+- The same in the kernel's function, in small. `checksum::with` inverts
+  its argument and its result; inlined into the loop over the bytes,
+  the two inversions between one byte and the next are gone, and one is
+  left before the loop and one after. `0 < length && length <= room`
+  became one comparison, `length - 1 < room`. And a word of the trailer
+  is read through an array of the numbers 0 to 3 that the code first
+  writes to the stack. Each needs a lemma or an invariant of its own.
+- Lean computed where it should compare in six more places, and each
+  time the sign was a proof that did not come back, not an error. To
+  close a goal with a fact that was the same only after unfolding how
+  the machine runs; to let Lean search the context for "the code is
+  loaded" once the memory had stores in it; to let it see by
+  definition that two folds over the bytes are equal; to ask the
+  decision procedure about a statement with variables in it; to give
+  linear arithmetic a fact about a 32-bit value next to `2 ^ 32`. The
+  cure is the same every time: rewrite with a lemma, and keep
+  definitions closed. A tool for this needs that discipline built in.
+- A tactic that is given to the simplifier to prove side conditions can
+  fail in a way that is logged as an error while the side condition
+  counts as proven. It was seen at once, as an error and as a goal that
+  had become false; and the list of axioms at the end would show it.
+  The list is printed for every theorem here for that reason.
 
 ## Repeating it
 
 ```sh
 (cd ../../proofs && lake build)   # the specification and the model
-./check.sh                        # checks every proof here, about a minute
+./check.sh                        # checks every proof here, a minute and a half
 ./build.sh                        # compiles and links again, writes the Lean data again
 ```
 
