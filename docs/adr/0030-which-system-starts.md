@@ -1,10 +1,10 @@
 # ADR 0030: Which of two systems starts is decided in the proven core
 
-Date: 2026-12-08. Status: accepted. The decision is built and proven; the first stage does not call it yet.
+Date: 2026-12-08. Status: accepted and built, on the emulated boards. Writing real flash, and what protects the words that are kept, wait for a real board.
 
 ## TL;DR
 
-A device gets two places for a system, so that a new one can be written while the old one runs untouched. Every system has a version, and the first stage keeps two numbers: the oldest version that may start, and the version it has started on trial. A new system starts once, on trial, when the running one asks for it. If it then says that it runs well, nothing older ever starts again; if it says nothing, the system before it starts at the next start. The whole decision is one function of the core, `update::start`, with no loop. Lean proves that it never fails, that it only starts a system that is there and not older than allowed, that the oldest allowed version never falls, and that while one of the two systems may start, one is started, at this start and at the next. So a power failure at any moment leaves a device that starts. What is not built yet: the version in the signed list, the first stage with two places, and writing flash.
+A device gets two places for a system, so that a new one can be written while the old one runs untouched. Every system has a version, and the first stage keeps two numbers: the oldest version that may start, and the version it has started on trial. A new system starts once, on trial, when the running one asks for it. If it then says that it runs well, nothing older ever starts again; if it says nothing, the system before it starts at the next start. The whole decision is one function of the core, `update::start`, with no loop. Lean proves that it never fails, that it only starts a system that is there and not older than allowed, that the oldest allowed version never falls, and that while one of the two systems may start, one is started, at this start and at the next. So a power failure at any moment leaves a device that starts. The first stage of the emulated boards checks both places and calls the decision, and one run on each of the three boards goes through an update: asked for, tried and not called good, tried again, settled on, and an old system asked for and refused. Open: nothing writes a whole system into a place yet, and the words are plain memory in an emulator.
 
 ## ELI5
 
@@ -34,7 +34,8 @@ system is simply still there.
    and a device is sent the one for the place that it does not run from.
    The first stage copies nothing.
 2. **A version is part of what is signed**: a number in the list of the
-   images, which will follow with the first stage for two places.
+   images, after the number of images. The description of a system gives
+   it (`version`), and it is 1 if the description gives none.
 3. **The first stage keeps two numbers** (`Kept`), which nothing else
    can write: `least`, the oldest version that may start, and `trial`,
    the version that it has started on trial, or zero.
@@ -94,12 +95,70 @@ could then be called good by the system that asked for its trial, before
 it had run once. As it is, whoever calls the version on trial good has
 run after the trial began, and so is the system on trial.
 
+## The first stage with two places
+
+- **A place is half of the flash.** Its first 16 KiB are four pages, and
+  the system follows. The last page holds the list of the images and its
+  signature. Of the other three, the first place has the first stage in
+  two (5.2 KiB of 8) and the two words that it keeps in the third; the
+  second place has the words that a system leaves in its first page.
+- **An image must lie in the place of its list.** A signed list that is
+  copied to the other place names images that are not there, and is a
+  bad list: one system is not found twice.
+- **The first stage** (`first` of a board) checks both places with the
+  check of ADR 0029, and `dertos_boot::start` does the rest without
+  unsafe code: it calls the core, takes back what the system left, writes
+  what is kept, and gives the address of the kernel or the two reasons.
+  A board gives it the words through four functions (`Words`).
+- **No system starts**: one line, `no system: ` and then why not the
+  first place and why not the second: `bad signature`, `bad list`,
+  `bad image`, or `old system` for a system that is whole and too old.
+- **A system speaks through a library** (`dertos-qemu-update`): which
+  version is on trial, `want` and `good`. A task has the words as a
+  device of the machine, so the description of a system says which task
+  speaks for it, and memory protection keeps every other task out.
+- **The emulated boards start again** when a system ends that has left a
+  word or was on trial, as a watchdog or an update task would reset a
+  device. Memory keeps what it holds.
+
+## What shows that it works
+
+- **Proofs** of the decision, and its second statement in the model
+  (above).
+- **Tests of `dertos_boot::start`** on the development machine: an
+  update from a new device to a settled system; a trial that is not
+  called good; a word that is left before the trial began, with a power
+  failure before the first stage has written, counts for nothing; the
+  reasons when nothing starts.
+- **The scenario `update`**, one run on each of the three boards with
+  the same output. The old release, version 1, is in the first place. The
+  images of version 2 are in the second, without a list, so that the
+  place holds no system. Six starts follow: version 1 installs the list
+  and asks; version 2 runs on trial and says nothing; version 1 runs
+  again and asks again; version 2 runs on trial and says that it runs
+  well; version 2 runs as the settled system and asks for version 1, as a
+  system that was taken over might; version 2 runs all the same.
+- **The run `misplaced`**: the signed list of the system in the second
+  place, put where the list of the first place belongs, is a bad list.
+- **Three seeded faults**, each of which must make a board fail: images
+  taken from outside the place, words of the system not taken back, the
+  version on trial not kept.
+- **Bits changed in running systems** (`cargo xtask inject`, ADR 0023),
+  as before: each of 225 bits changed in a kernel image, in the image of
+  a task, and in a list or its signature keeps the system from starting.
+  A bit in the trailer of an image, which no list covers, is found by the
+  kernel's checksum and not by the first stage. Of 225 bits in the image
+  of the first stage, 48 end in a refusal or a fault, 122 change
+  nothing, 52 hang and 3 end otherwise; nothing checks the first stage,
+  and this is reported, not required.
+
 ## What it costs
 
 - **A release is built twice**, once for each place, and signed twice.
 - **Half the flash holds the other system.**
 - **Both places are checked at every start**, so a start hashes twice as
-  much as with one place (ADR 0029). A first stage could check the other
+  much as with one place (ADR 0029). The first stage is 5.2 KiB (4.5
+  before), with 1.7 KiB of stack as before. A first stage could check the other
   place only when it is asked to try it; that is left until a start is
   measured on a real processor.
 - **A trial that is cut short counts as one that failed.** The power
@@ -108,11 +167,24 @@ run after the trial began, and so is the system on trial.
 
 ## What it does not do
 
-- **Nothing calls it yet.** The version in the list, the first stage
-  with two places, and the words in flash are the next step.
-- **It does not write flash.** Replacing what is kept as a whole or not
-  at all needs two copies and a way to tell which is whole, on real flash
-  (hardware phase).
+- **Nothing installs a whole system yet.** In the scenario the emulator
+  has put the images of the new system into the second place, and the
+  task writes only the list and its signature, which is the last step of
+  an installation: before it the place holds no system. Receiving a
+  system and writing it comes with the first protocol (Phase 7) and a
+  flash driver (hardware phase).
+- **It does not write flash.** On the emulated boards the words are
+  plain memory, written a word at a time. Replacing what is kept as a
+  whole or not at all needs two copies and a way to tell which is whole,
+  on real flash (hardware phase).
+- **Nothing protects the words that the first stage keeps** in an
+  emulator. On a device they must be writable by the first stage only,
+  like the first stage itself (ADR 0029). A bit that changes in them is
+  not noticed: a higher version locks every system out, a lower one lets
+  an old system back.
+- **A system of the other place is not refused for its place.** A list
+  says where its images are, and they must lie in the place of the list;
+  nothing else ties a release to a place.
 - **A system on trial that hangs is not ended by this.** The decision is
   made at a start, and something must cause one: a watchdog (HAZ-12).
 - **It trusts the system on trial to judge itself.** A system that calls
@@ -133,6 +205,9 @@ run after the trial began, and so is the system on trial.
 - New requirements REQ-UPD-001 to REQ-UPD-004, proven, model-checked and
   tested. THR-06 names them.
 - `selftest` compares 22500 cases more on every board.
-- Next: the list gets a version, the first stage two places and the
-  words it keeps, and the emulated boards run an update, a trial that
-  fails and an old system that is refused.
+- REQ-BOOT-005 for the first stage with two places; REQ-BOOT-001 to
+  REQ-BOOT-003 speak of places and of the version in the list.
+- A list is 648 bytes (644 before). The layout of ADR 0029 is replaced
+  by the one above, and a refusal is the one line above.
+- The scenarios run without a system in the second place, as a new
+  device: the first stage settles on the one system that it finds.

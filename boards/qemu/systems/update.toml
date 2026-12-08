@@ -1,0 +1,14 @@
+# The system of the `update` scenario that a board starts with: the old
+# release, in the first place (tasks/src/bin/update-installer.rs). Its one
+# task has the UART, to say what it does, and everything that installing a
+# system in the second place takes.
+
+version = 1
+
+[[task]]
+name = "installer"
+priority = 0
+criticality = 0
+stack = 1024
+code = 4096
+devices = [{ device = "uart", bits = 0b1 }, { device = "update" }]

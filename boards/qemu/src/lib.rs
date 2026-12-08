@@ -6,7 +6,10 @@
 //! scripts lay each system out in the memory of the machine; this crate
 //! builds the kernel around the resulting tables, and prints a line
 //! whenever another task runs, one at every kernel entry after which none
-//! runs, and one when the system ends.
+//! runs, and one when the system ends. A system that ends with a word for
+//! the first stage, or that was on trial, does not end the emulation: the
+//! machine is reset, and the first stage decides what starts next
+//! (ADR 0030).
 //! `cargo xtask qemu` loads the kernel image and the tasks, and compares
 //! that output with the file of the scenario's name in `expected/`, which
 //! is the same for every machine.
@@ -247,10 +250,38 @@ fn read<T: Mirror>(kept: Twice<T>) -> T {
     }
 }
 
+/// Resets the machine, as a watchdog or the supply would reset a device.
+/// Memory keeps what it holds.
+fn reset() -> ! {
+    // The Arm machines: the processor's own request for a reset of the
+    // system, with the key that the register wants. The RISC-V machine: a
+    // device of the emulator that is there for this.
+    #[cfg(target_arch = "arm")]
+    const RESET: (usize, u32) = (0xE000_ED0C, 0x05FA_0004);
+    #[cfg(target_arch = "riscv32")]
+    const RESET: (usize, u32) = (0x0010_0000, 0x7777);
+    // The emulator's clock counts instructions, and it moves the clock on
+    // to the next alarm while it resets the machine. The kernel has set
+    // the alarm to never, because nothing is left to wake: a millisecond
+    // from now is near enough.
+    let mut clock = CLOCK;
+    let now = clock.now();
+    clock.set_alarm(Some(now.saturating_add(TICKS_PER_MS)));
+    // SAFETY: the machine has this register, which the kernel may write,
+    // and it is no memory.
+    unsafe { (RESET.0 as *mut u32).write_volatile(RESET.1) };
+    // The emulator resets the machine within a few instructions.
+    loop {
+        core::hint::spin_loop();
+    }
+}
+
 /// Prints why the system stops, and ends the emulation. A scenario ends
 /// when every task has stopped, or when the fault of a task means the safe
 /// state, after `entries` kernel entries; anything else is a failure, and
-/// so is an end whose count of entries has been lost.
+/// so is an end whose count of entries has been lost. If every task has
+/// stopped and the system has left the first stage a word or was on trial,
+/// the machine is reset instead.
 fn stop(reason: Halt, entries: Option<u32>) -> ! {
     let after = |what, entries: u32| {
         Console
@@ -266,6 +297,9 @@ fn stop(reason: Halt, entries: Option<u32>) -> ! {
         (Halt::TaskFault, Some(entries)) => after("safe state after ", entries),
         (Halt::StateCorrupt, _) | (_, None) => Console.text("kernel state corrupt\n"),
     };
+    if matches!(reason, Halt::NothingToRun) && dertos_qemu_update::pending() {
+        reset();
+    }
     exit(matches!(
         (reason, entries),
         (Halt::NothingToRun | Halt::TaskFault, Some(_))

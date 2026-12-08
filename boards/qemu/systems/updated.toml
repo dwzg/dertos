@@ -1,0 +1,14 @@
+# The system that the `update` scenario installs: the new release, built
+# for the second place (tasks/src/bin/updated-judge.rs). Its one task has
+# the UART, to say what it does, and the words that a system leaves for
+# the first stage.
+
+version = 2
+
+[[task]]
+name = "judge"
+priority = 0
+criticality = 0
+stack = 1024
+code = 4096
+devices = [{ device = "uart", bits = 0b1 }, { device = "words" }]

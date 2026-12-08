@@ -148,21 +148,7 @@ const BOARD_DIR: &str = "boards/qemu";
 const TASKS_CRATE: &str = "dertos-qemu-tasks";
 const DEVICE_CRATES: &[&str] = &["-p", BOARD_CRATE, "-p", TASKS_CRATE];
 const SYSTEMS_DIR: &str = "boards/qemu/systems";
-const SCENARIOS: &[&str] = &[
-    "schedule",
-    "faults",
-    "isolation",
-    "ipc",
-    "notify",
-    "irq",
-    "supervisor",
-    "sleep",
-    "budget",
-    "timeout",
-    "image",
-    "check",
-    "selftest",
-];
+use layout::SCENARIOS;
 const EXPECTED_DIR: &str = "boards/qemu/expected";
 
 /// How long a scenario may run before it counts as hung. Most take a second
@@ -399,6 +385,9 @@ pub(crate) enum Tampering {
     /// The same, and the list names the changed image. It still has the
     /// signature of the list that was signed.
     Relisted,
+    /// The signed list of a system that lies in the second place is put
+    /// where the first stage looks for the list of the first place.
+    Misplaced,
 }
 
 /// Runs that must end with a refusal of the first stage: the name of the
@@ -406,6 +395,7 @@ pub(crate) enum Tampering {
 const REFUSED: &[(&str, &str, Tampering)] = &[
     ("forged", "schedule", Tampering::Forged),
     ("relisted", "schedule", Tampering::Relisted),
+    ("misplaced", layout::UPDATE.0, Tampering::Misplaced),
 ];
 
 /// A system as the emulator is given it.
@@ -418,6 +408,10 @@ pub(crate) struct Loaded {
     /// The file that is the list of the images followed by its signature,
     /// and where it is loaded.
     pub list: (PathBuf, u32),
+    /// In the scenario of an update, the system that is installed, as
+    /// files of bytes and where each is loaded: the image and the trailer
+    /// of each program, and the list with its signature.
+    pub received: Vec<(PathBuf, u32)>,
 }
 
 /// The tool `name` of LLVM that comes with the compiler.
@@ -472,9 +466,23 @@ fn stamp(board: &Board, image: &Path) -> Result<PathBuf> {
 /// Where `stamp` has left the bytes of the image of the stamped program
 /// `program`.
 pub(crate) fn bytes_of(program: &Path) -> PathBuf {
-    let mut bytes = program.as_os_str().to_owned();
-    bytes.push(".bytes");
-    PathBuf::from(bytes)
+    beside(program, ".bytes")
+}
+
+/// The file whose name is that of `program` and then `suffix`.
+fn beside(program: &Path, suffix: &str) -> PathBuf {
+    let mut name = program.as_os_str().to_owned();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+/// The code regions of `scenario` on `board`, and its version: the region
+/// of the kernel, then that of each task.
+fn regions(board: &Board, scenario: &str) -> (Vec<dertos_config::Memory>, u32) {
+    let laid_out = layout::board_of(board.target);
+    let system = layout::system(laid_out, &root().join(SYSTEMS_DIR), scenario);
+    let links = [system.kernel].into_iter().chain(system.links);
+    (links.map(|link| link.flash).collect(), system.version)
 }
 
 /// A copy of the linked program `image` with one bit of its code changed.
@@ -509,22 +517,23 @@ fn forge(board: &Board, image: &Path) -> Result<PathBuf> {
 /// The list of the images of the stamped `programs` of `scenario`: what
 /// the first stage compares the flash with (ADR 0029).
 fn listed(board: &Board, scenario: &str, programs: &[PathBuf]) -> Result<Vec<u8>> {
-    let machine = &layout::board_of(board.target).machine;
-    let system = layout::system(machine, &root().join(SYSTEMS_DIR), scenario);
-    let starts = [system.kernel]
-        .into_iter()
-        .chain(system.links)
-        .map(|link| link.flash.base);
+    let (regions, version) = regions(board, scenario);
+    let starts = regions.iter().map(|region| region.base);
     let images = programs.iter().map(|program| fs::read(bytes_of(program)));
     let images = images.collect::<std::io::Result<Vec<_>>>()?;
     let images: Vec<_> = starts.zip(images.iter().map(Vec::as_slice)).collect();
-    Ok(dertos_config::release::list(&images)?)
+    Ok(dertos_config::release::list(version, &images)?)
 }
 
 /// Makes of what the build has linked for `scenario` what the emulator is
 /// given: every program with its trailer, and the list of their images
 /// with its signature, made with the key of the emulated boards. With
-/// `tampering`, the system is then changed as an attacker would.
+/// `tampering`, the system is then changed as an attacker would. The
+/// scenario of an update is given the system that it installs as well:
+/// its images where they are linked, which is the second place, and its
+/// list where the task that installs it finds it. They are given as bytes
+/// and not as programs, because the two kernels are linked into the same
+/// RAM, which the emulator takes for a mistake.
 pub(crate) fn load(board: &Board, scenario: &str, tampering: Tampering) -> Result<Loaded> {
     let linked = images(board, scenario)?;
     let stamped = linked.iter().map(|image| stamp(board, image));
@@ -532,7 +541,7 @@ pub(crate) fn load(board: &Board, scenario: &str, tampering: Tampering) -> Resul
     let mut list = listed(board, scenario, &programs)?;
     let key = root().join(BOARD_DIR).join(layout::KEY);
     let signature = dertos_config::release::sign(&key, &list)?;
-    if tampering != Tampering::None {
+    if matches!(tampering, Tampering::Forged | Tampering::Relisted) {
         let task = linked.get(1).ok_or("a system to tamper with has a task")?;
         let forged = stamp(board, &forge(board, task)?)?;
         *programs.get_mut(1).ok_or("a system has its tasks")? = forged;
@@ -541,21 +550,41 @@ pub(crate) fn load(board: &Board, scenario: &str, tampering: Tampering) -> Resul
         list = listed(board, scenario, &programs)?;
     }
     let dir = root().join("target/images").join(board.name);
-    let file = dir.join(format!("{scenario}.list"));
+    let mut file = dir.join(format!("{scenario}.list"));
     fs::write(&file, [list, signature].concat())?;
+    let laid_out = layout::board_of(board.target);
+    let mut received = Vec::new();
+    if scenario == layout::UPDATE.0 {
+        let next = load(board, layout::UPDATE.1, Tampering::None)?;
+        for (program, region) in next.programs.iter().zip(regions(board, layout::UPDATE.1).0) {
+            // The trailer is the last two words of the code region.
+            let trailer = region.base.saturating_add(region.size).saturating_sub(8);
+            received.push((bytes_of(program), region.base));
+            received.push((beside(program, ".trailer"), trailer));
+        }
+        if tampering == Tampering::Misplaced {
+            file = next.list.0;
+        } else {
+            received.push((next.list.0, laid_out.staged()));
+        }
+    }
     Ok(Loaded {
         first: privileged(board, FIRST)?,
         programs,
-        list: (file, layout::board_of(board.target).list()),
+        list: (file, laid_out.list(0).0),
+        received,
     })
 }
 
 /// Runs every scenario on `board`, and then the systems that the first
-/// stage must refuse.
+/// stage must refuse. The system that an update installs runs as part of
+/// the scenario of the update.
 fn run_board(board: &Board) -> Result {
     build_board(board)?;
     for scenario in SCENARIOS {
-        run_scenario(board, scenario, scenario, Tampering::None)?;
+        if *scenario != layout::UPDATE.1 {
+            run_scenario(board, scenario, scenario, Tampering::None)?;
+        }
     }
     for (name, scenario, tampering) in REFUSED {
         run_scenario(board, name, scenario, *tampering)?;
@@ -573,12 +602,13 @@ pub(crate) fn emulator(board: &Board, system: &Loaded) -> Result<Command> {
         loaded.push("-device".to_owned());
         loaded.push(format!("loader,file={}", path_str(program)?));
     }
-    let (list, place) = &system.list;
-    loaded.push("-device".to_owned());
-    loaded.push(format!(
-        "loader,file={},addr={place:#x},force-raw=on",
-        path_str(list)?
-    ));
+    for (bytes, place) in [&system.list].into_iter().chain(&system.received) {
+        loaded.push("-device".to_owned());
+        loaded.push(format!(
+            "loader,file={},addr={place:#x},force-raw=on",
+            path_str(bytes)?
+        ));
+    }
     // Counting instructions instead of real time makes the run repeatable.
     let emulation = [
         "-icount",

@@ -652,44 +652,48 @@ verification = ["test"]
 
 [[requirement]]
 id = "REQ-BOOT-001"
-title = "A system starts only if the list of its images is signed"
+title = "A place holds a system only if the list of its images is signed"
 text = """
 The first stage of a board is the program that runs at reset. It is built \
-with a key. Where the board keeps the list of the images of a system it \
-finds 644 bytes, the list, followed by as many bytes as a signature for \
-that key has. It starts the kernel only if those are a valid signature of \
-the list for the key (REQ-LMS-001). Otherwise it starts nothing and \
-reports a bad signature. Before the signature is found valid it uses no \
-byte of the list for anything else."""
+with a key. In each place that the board has for a system (REQ-BOOT-005) \
+it finds, where the place has them, 648 bytes, the list, followed by as \
+many bytes as a signature for that key has. The place holds a system only \
+if those are a valid signature of the list for the key (REQ-LMS-001). \
+Otherwise it holds none, and the reason is a bad signature. Before the \
+signature is found valid the first stage uses no byte of the list for \
+anything else."""
 verification = ["test"]
 
 [[requirement]]
 id = "REQ-BOOT-002"
-title = "A system starts only if every image is the one that its list names"
+title = "A place holds a system only if every image is the one that its list names"
 text = """
 A list begins with the number of images that it names, from one to \
-sixteen, in four bytes with the least significant first. For each image \
-40 bytes follow: the address at which the image starts and the number of \
-its bytes, each in four bytes with the least significant first, and the \
-SHA-256 of those bytes (REQ-SHA-001). Once the signature of the list is \
-found valid, the first stage computes the SHA-256 of every image that the \
-list names from the flash of the board. If the number of images is none \
-or more than sixteen, or if an image does not lie in the flash that the \
-board has for a system, it starts nothing and reports a bad list. If an \
-image is not the one that the list names, it starts nothing and reports a \
-bad image. Otherwise it starts the first image of the list, which is the \
-kernel, as the processor starts a program at reset."""
+sixteen, and the version of the system, each in four bytes with the least \
+significant first. For each image 40 bytes follow: the address at which \
+the image starts and the number of its bytes, each in four bytes with the \
+least significant first, and the SHA-256 of those bytes (REQ-SHA-001). \
+Once the signature of the list is found valid, the first stage computes \
+the SHA-256 of every image that the list names from the flash of the \
+place. If the number of images is none or more than sixteen, or if an \
+image does not lie in the place of its list, the place holds no system, \
+and the reason is a bad list. If an image is not the one that the list \
+names, the place holds no system, and the reason is a bad image. \
+Otherwise the place holds a system of the version that the list names. \
+To start it is to start the first image of the list, which is the kernel, \
+as the processor starts a program at reset."""
 verification = ["test"]
 
 [[requirement]]
 id = "REQ-BOOT-003"
-title = "The list of a system names the image of the kernel and that of every task"
+title = "The list of a system names its version, the image of the kernel and that of every task"
 text = """
-The build makes the list of a system (REQ-BOOT-002) from the images as \
-they are loaded (REQ-IMG-003): first the image of the kernel, then that \
-of every task, each with the address at which its code region starts. \
-The bytes of the list that follow the last image are zero. A system of \
-more than sixteen images has no list, and the build says so."""
+The build makes the list of a system (REQ-BOOT-002) from the version that \
+the description of the system gives, which is 1 if it gives none, and \
+from the images as they are loaded (REQ-IMG-003): first the image of the \
+kernel, then that of every task, each with the address at which its code \
+region starts. The bytes of the list that follow the last image are zero. \
+A system of more than sixteen images has no list, and the build says so."""
 verification = ["test"]
 
 [[requirement]]
@@ -705,6 +709,25 @@ until the first has ended. A key whose every leaf has signed signs \
 nothing more. The exception is a key that says of itself that it is \
 reused: it signs with the same leaf every time, gives the same signature \
 for the same list, and protects nothing; it is for emulated boards."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-BOOT-005"
+title = "The first stage starts the system that the decision names, and keeps what it must"
+text = """
+A board has two places for a system. At a start the first stage finds \
+what each holds (REQ-BOOT-001, REQ-BOOT-002). Which system starts, and \
+what the first stage keeps from then on, is decided from the versions of \
+the systems that the places hold, from the two versions that the first \
+stage keeps, and from the two versions that the system that ran has left \
+for it (REQ-UPD-001, REQ-UPD-002, REQ-UPD-003, REQ-UPD-004). Before it \
+starts a system, the first stage takes back what the system that ran has \
+left and leaves in its place the version that is on trial, or zero; only \
+then it replaces what it keeps. So a version is called good only by a \
+system that ran after the trial of that version began. If no system \
+starts, the first stage starts nothing and reports why, for the first \
+place and for the second: a bad signature, a bad list, a bad image, or an \
+old system where the place holds a system that is older than may start."""
 verification = ["test"]
 
 [[requirement]]

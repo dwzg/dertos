@@ -12,6 +12,10 @@
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
+#[allow(
+    dead_code,
+    reason = "shared with the build scripts of the tasks and of what they link"
+)]
 mod layout;
 
 fn main() {
@@ -21,7 +25,7 @@ fn main() {
     println!("cargo:rerun-if-changed=layout.rs");
 
     for scenario in layout::SCENARIOS {
-        let system = layout::system(machine, Path::new("systems"), scenario);
+        let system = layout::system(board, Path::new("systems"), scenario);
         // The kernel image includes the tables. The linker script of the
         // architecture includes `memory.x`: the kernel gets the flash and
         // the RAM that the tasks leave it, so nothing of it is linked into
@@ -33,9 +37,9 @@ fn main() {
             .expect("the memory layout can be written");
         println!("cargo:rustc-link-arg-bin={scenario}=-L{}", dir.display());
     }
-    // The first stage: where it is linked, and what it has to know. It
-    // reads the list of a system and the signature after it, and takes
-    // images from the flash that follows them.
+    // The first stage: where it is linked, and what it has to know. In
+    // each place it reads the list of a system and the signature after
+    // it, and takes images from that place only.
     let dir = out.join("first");
     fs::create_dir_all(&dir).expect("a directory can be created");
     fs::write(dir.join("memory.x"), board.first().to_string())
@@ -44,18 +48,18 @@ fn main() {
     println!("cargo:rerun-if-changed={}", layout::KEY);
     let key = fs::read_to_string(layout::KEY).expect("the key can be read");
     let (key, signature) = dertos_config::release::public(&key).expect("the key is a key");
-    let flash = machine.flash;
     let first = format!(
         "/// The key that the signature of a system is checked with.\n\
          const KEY: [u8; 56] = {key:?};\n\
          /// The length of a signature for that key.\n\
          const SIGNATURE: u32 = {signature};\n\
-         /// Where the list of the images of a system is.\n\
-         const LIST: u32 = {:#x};\n\
-         /// Where the flash ends.\n\
-         const END: u32 = {:#x};\n",
-        board.list(),
-        flash.base.saturating_add(flash.size),
+         /// The two places for a system: where the list of its images is,\n\
+         /// and where the place ends.\n\
+         const PLACES: [(u32, u32); 2] = {:#x?};\n\
+         /// Where the first stage keeps two words.\n\
+         const KEPT: usize = {:#x};\n",
+        [board.list(0), board.list(1)],
+        board.kept(),
     );
     fs::write(out.join("first.rs"), first).expect("a file can be written");
     // What the kernel image has to know of the machine.

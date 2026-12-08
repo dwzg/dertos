@@ -1,1 +1,1 @@
-bad image
+no system: bad image, bad signature

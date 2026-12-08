@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 dertos-qemu-uart = { path = "../uart" }
+dertos-qemu-update = { path = "../update" }
 dertos-user = { path = "../../../crates/dertos-user" }
 
 [build-dependencies]

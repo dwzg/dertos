@@ -30,6 +30,10 @@ const EXCEPTIONS: &[(&str, &str)] = &[
         "the registers of the UART, which a task that has it writes to",
     ),
     (
+        "boards/qemu/update/src/lib.rs",
+        "the words that a system leaves for the first stage, which a task that has them reads and writes",
+    ),
+    (
         "boards/qemu/tasks/src/bin/schedule-background.rs",
         "test: puts a known value into every register",
     ),

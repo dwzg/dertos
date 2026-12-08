@@ -31,17 +31,18 @@ use dertos_model::lms::Signer;
 use dertos_model::sha256::hash_of;
 use serde::Deserialize;
 
-/// The list of the images of a system, each with the address at which it
-/// is loaded. The first is the kernel.
+/// The list of the images of a system of version `version`, each with
+/// the address at which it is loaded. The first is the kernel.
 ///
 /// Returns the reason if there is no such list.
 // IMPLEMENTS: REQ-BOOT-003
-pub fn list(images: &[(u32, &[u8])]) -> Result<Vec<u8>, String> {
+pub fn list(version: u32, images: &[(u32, &[u8])]) -> Result<Vec<u8>, String> {
     let entries: Vec<[u8; ENTRY]> = images
         .iter()
         .map(|(start, image)| entry(*start, image))
         .collect();
-    let list = dertos_boot::list(&entries).ok_or("a system has more images than a list names")?;
+    let list = dertos_boot::list(version, &entries);
+    let list = list.ok_or("a system has more images than a list names")?;
     Ok(list.to_vec())
 }
 
@@ -313,15 +314,15 @@ mod tests {
     // TESTS: REQ-BOOT-003
     #[test]
     fn a_list_names_every_image_with_its_place_its_length_and_its_hash() {
-        let listed = list(&[(0x4000, b"kernel"), (0x8000, b"task")]).unwrap();
+        let listed = list(3, &[(0x4000, b"kernel"), (0x8000, b"task")]).unwrap();
         assert_eq!(listed.len(), dertos_boot::LIST);
-        assert_eq!(listed[..4], [2, 0, 0, 0]);
-        assert_eq!(listed[4..12], [0, 0x40, 0, 0, 6, 0, 0, 0]);
-        assert_eq!(listed[12..44], dertos_core::sha256::sha256(b"kernel"));
-        assert_eq!(listed[44..52], [0, 0x80, 0, 0, 4, 0, 0, 0]);
-        assert!(listed[84..].iter().all(|byte| *byte == 0));
+        assert_eq!(listed[..8], [2, 0, 0, 0, 3, 0, 0, 0]);
+        assert_eq!(listed[8..16], [0, 0x40, 0, 0, 6, 0, 0, 0]);
+        assert_eq!(listed[16..48], dertos_core::sha256::sha256(b"kernel"));
+        assert_eq!(listed[48..56], [0, 0x80, 0, 0, 4, 0, 0, 0]);
+        assert!(listed[88..].iter().all(|byte| *byte == 0));
         let many = [(0, &b"image"[..]); 17];
-        assert!(list(&many).is_err());
-        assert!(list(&many[..16]).is_ok());
+        assert!(list(1, &many).is_err());
+        assert!(list(1, &many[..16]).is_ok());
     }
 }

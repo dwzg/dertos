@@ -18,12 +18,12 @@ use std::{env, fs};
 mod layout;
 
 fn main() {
-    let machine = &layout::board().machine;
+    let board = layout::board();
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     println!("cargo:rerun-if-changed=../layout.rs");
 
     for scenario in layout::SCENARIOS {
-        let system = layout::system(machine, Path::new("../systems"), scenario);
+        let system = layout::system(board, Path::new("../systems"), scenario);
         // The number of each task under its name, for tasks that name
         // each other.
         let number = |(tid, name): (usize, &String)| {
@@ -46,5 +46,5 @@ fn main() {
     }
     println!("cargo:rustc-link-arg-bins=-Ttask.x");
     println!("cargo:rustc-link-arg-bins=--nmagic");
-    println!("cargo:rustc-env=CLOCK_HZ={}", machine.clock_hz);
+    println!("cargo:rustc-env=CLOCK_HZ={}", board.machine.clock_hz);
 }

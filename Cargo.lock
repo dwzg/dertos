@@ -70,6 +70,7 @@ dependencies = [
  "dertos-config",
  "dertos-kernel",
  "dertos-model",
+ "dertos-qemu-update",
  "dertos-semihosting",
 ]
 
@@ -118,11 +119,19 @@ version = "0.0.0"
 dependencies = [
  "dertos-config",
  "dertos-qemu-uart",
+ "dertos-qemu-update",
  "dertos-user",
 ]
 
 [[package]]
 name = "dertos-qemu-uart"
+version = "0.0.0"
+dependencies = [
+ "dertos-config",
+]
+
+[[package]]
+name = "dertos-qemu-update"
 version = "0.0.0"
 dependencies = [
  "dertos-config",

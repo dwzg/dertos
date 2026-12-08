@@ -740,16 +740,16 @@ TESTS = "crates/dertos-kernel/src/lib.rs: fn a_system_that_is_never_checked_agai
 TESTS = "crates/dertos-kernel/src/lib.rs: fn the_timer_is_set_for_the_next_check_or_for_a_task_that_is_due_before"
 
 [REQ-BOOT-001]
-requirement = "70dd5d47172eda55"
-IMPLEMENTS = "boards/qemu/src/bin/first.rs: fn dertos_init"
+requirement = "7da1bda5d2971227"
+IMPLEMENTS = "boards/qemu/src/bin/first.rs: fn found"
 IMPLEMENTS = "crates/dertos-boot/src/lib.rs: fn check"
 TESTS = "crates/dertos-boot/src/lib.rs: fn a_list_that_is_changed_after_it_was_signed_is_refused"
 TESTS = "crates/dertos-boot/src/lib.rs: fn a_signed_system_is_started_at_its_first_image"
 TESTS = "crates/dertos-boot/src/lib.rs: fn a_system_signed_with_another_key_is_refused"
 
 [REQ-BOOT-002]
-requirement = "dbb2d488b0689b8f"
-IMPLEMENTS = "boards/qemu/src/bin/first.rs: fn dertos_init"
+requirement = "1d765122047f1a5f"
+IMPLEMENTS = "boards/qemu/src/bin/first.rs: fn found"
 IMPLEMENTS = "crates/dertos-boot/src/lib.rs: fn check"
 TESTS = "crates/dertos-boot/src/lib.rs: fn a_byte_changed_in_any_image_keeps_the_system_from_starting"
 TESTS = "crates/dertos-boot/src/lib.rs: fn a_list_has_room_for_sixteen_images_and_no_more"
@@ -757,8 +757,9 @@ TESTS = "crates/dertos-boot/src/lib.rs: fn a_signed_list_that_makes_no_sense_is_
 TESTS = "crates/dertos-boot/src/lib.rs: fn a_signed_system_is_started_at_its_first_image"
 
 [REQ-BOOT-003]
-requirement = "2d5e279f3262a6f2"
+requirement = "0620807194806b89"
 IMPLEMENTS = "crates/dertos-config/src/release.rs: fn list"
+TESTS = "crates/dertos-config/src/lib.rs: fn the_version_of_a_system_is_the_described_one_or_the_first"
 TESTS = "crates/dertos-config/src/release.rs: fn a_list_names_every_image_with_its_place_its_length_and_its_hash"
 
 [REQ-BOOT-004]
@@ -770,12 +771,24 @@ TESTS = "crates/dertos-config/src/release.rs: fn every_signature_is_valid_and_us
 TESTS = "crates/dertos-config/src/release.rs: fn what_is_no_key_is_refused_with_the_reason"
 TESTS = "crates/dertos-config/src/release.rs: fn while_one_signature_is_made_no_other_is"
 
+[REQ-BOOT-005]
+requirement = "a8c92cc40932d981"
+IMPLEMENTS = "boards/qemu/src/bin/first.rs: fn dertos_init"
+IMPLEMENTS = "crates/dertos-boot/src/lib.rs: fn start"
+TESTS = "boards/qemu/tasks/src/bin/update-installer.rs: fn main"
+TESTS = "boards/qemu/tasks/src/bin/updated-judge.rs: fn main"
+TESTS = "crates/dertos-boot/src/lib.rs: fn an_update_is_tried_called_good_and_settled_on"
+TESTS = "crates/dertos-boot/src/lib.rs: fn an_update_that_is_not_called_good_is_left_for_the_system_before"
+TESTS = "crates/dertos-boot/src/lib.rs: fn what_the_system_left_is_taken_back_before_anything_is_kept"
+TESTS = "crates/dertos-boot/src/lib.rs: fn when_no_system_starts_each_place_has_its_reason"
+
 [REQ-UPD-001]
 requirement = "2fcdb3aba281624a"
 IMPLEMENTS = "crates/dertos-core/src/update.rs: fn start"
 PROVES = "proofs/DeRTOS/Proofs/Update.lean: theorem start_spec 8e80924fcad4ca41"
 MODEL-CHECKS = "crates/dertos-model/src/update.rs: fn start_agrees_with_model"
 TESTS = "boards/qemu/src/bin/selftest.rs: fn dertos_init"
+TESTS = "boards/qemu/tasks/src/bin/updated-judge.rs: fn main"
 TESTS = "crates/dertos-core/src/update.rs: fn a_system_older_than_what_may_start_does_not_start"
 TESTS = "crates/dertos-core/src/update.rs: fn whatever_is_kept_said_and_there_a_start_keeps_its_promises"
 TESTS = "crates/dertos-model/src/update.rs: fn core_agrees_with_model_on_every_small_case"
@@ -786,6 +799,7 @@ IMPLEMENTS = "crates/dertos-core/src/update.rs: fn start"
 PROVES = "proofs/DeRTOS/Proofs/Update.lean: theorem start_spec 8e80924fcad4ca41"
 MODEL-CHECKS = "crates/dertos-model/src/update.rs: fn start_agrees_with_model"
 TESTS = "boards/qemu/src/bin/selftest.rs: fn dertos_init"
+TESTS = "boards/qemu/tasks/src/bin/updated-judge.rs: fn main"
 TESTS = "crates/dertos-core/src/update.rs: fn a_system_older_than_what_may_start_does_not_start"
 TESTS = "crates/dertos-core/src/update.rs: fn a_trial_that_went_well_is_settled_on_and_the_older_system_starts_no_more"
 TESTS = "crates/dertos-core/src/update.rs: fn whatever_is_kept_said_and_there_a_start_keeps_its_promises"
@@ -798,6 +812,7 @@ PROVES = "proofs/DeRTOS/Proofs/Update.lean: theorem start_lasts f3d0a9df4420796c
 PROVES = "proofs/DeRTOS/Proofs/Update.lean: theorem start_spec 8e80924fcad4ca41"
 MODEL-CHECKS = "crates/dertos-model/src/update.rs: fn start_agrees_with_model"
 TESTS = "boards/qemu/src/bin/selftest.rs: fn dertos_init"
+TESTS = "boards/qemu/tasks/src/bin/updated-judge.rs: fn main"
 TESTS = "crates/dertos-core/src/update.rs: fn a_new_device_settles_on_the_system_that_it_has"
 TESTS = "crates/dertos-core/src/update.rs: fn the_system_that_was_settled_on_starts_whatever_else_is_there"
 TESTS = "crates/dertos-core/src/update.rs: fn whatever_is_kept_said_and_there_a_start_keeps_its_promises"
@@ -810,6 +825,8 @@ IMPLEMENTS = "crates/dertos-core/src/update.rs: fn start"
 PROVES = "proofs/DeRTOS/Proofs/Update.lean: theorem start_spec 8e80924fcad4ca41"
 MODEL-CHECKS = "crates/dertos-model/src/update.rs: fn start_agrees_with_model"
 TESTS = "boards/qemu/src/bin/selftest.rs: fn dertos_init"
+TESTS = "boards/qemu/tasks/src/bin/update-installer.rs: fn main"
+TESTS = "boards/qemu/tasks/src/bin/updated-judge.rs: fn main"
 TESTS = "crates/dertos-core/src/update.rs: fn a_newer_system_that_is_asked_for_starts_on_trial"
 TESTS = "crates/dertos-core/src/update.rs: fn a_system_is_good_only_if_it_was_on_trial"
 TESTS = "crates/dertos-core/src/update.rs: fn a_trial_can_be_asked_for_again_and_end_at_the_start_of_the_next"

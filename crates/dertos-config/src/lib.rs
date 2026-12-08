@@ -6,6 +6,9 @@
 //! [`Machine`]. The description lists the tasks:
 //!
 //! ```toml
+//! version = 3         # the version of the system, which is part of what
+//!                     # is signed: a newer release has a greater number;
+//!                     # 1 if left out
 //! check = 1000000     # the longest time from one check of the images and
 //!                     # of what the kernel keeps to the next, in
 //!                     # microseconds, or left out: then they are checked
@@ -155,6 +158,7 @@ pub struct Machine<'a> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Description {
+    version: Option<u32>,
     check: Option<u64>,
     #[serde(default, rename = "task")]
     tasks: Vec<TaskDescription>,
@@ -243,6 +247,9 @@ pub struct System {
     /// kernel keeps to the next, in clock ticks, if the system is checked
     /// again while it runs.
     pub check: Option<u64>,
+    /// The version of the system, which the list of its images carries
+    /// (ADR 0030).
+    pub version: u32,
     /// The name of each task.
     pub names: Vec<String>,
     /// What each task is linked into.
@@ -488,6 +495,7 @@ impl System {
             interrupts,
             sleeps: sleeps.iter().map(state).collect(),
             check,
+            version: description.version.unwrap_or(1),
             names: described.iter().map(|task| task.name.clone()).collect(),
             links: links
                 .map(|(flash, ram)| Link {
@@ -1368,6 +1376,20 @@ const CHECK: u64 = dertos_kernel::NEVER;
         assert_eq!(depths(both), [1, 3]);
         assert_eq!(depths(&(uart.to_owned() + "latency = 99\n")), [1, 3]);
         assert_eq!(depths(&(uart.to_owned() + "latency = 3000\n")), [2, 3]);
+    }
+
+    // TESTS: REQ-BOOT-003
+    #[test]
+    fn the_version_of_a_system_is_the_described_one_or_the_first() {
+        let described = |version: &str| {
+            let text = version.to_owned() + &task("only", 0, 0, 256);
+            laid_out(&text, RAM).map(|system| system.version)
+        };
+        assert_eq!(described(""), Ok(1));
+        assert_eq!(described("version = 7\n"), Ok(7));
+        assert_eq!(described("version = 4294967295\n"), Ok(u32::MAX));
+        assert!(described("version = 4294967296\n").is_err());
+        assert!(described("version = -1\n").is_err());
     }
 
     // TESTS: REQ-CFG-014

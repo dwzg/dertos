@@ -44,16 +44,31 @@ const FLIPS: usize = 25;
 /// One that ends takes a fraction of a second.
 const PATIENCE: Duration = Duration::from_secs(5);
 
-/// The lines with which a board halts because something is wrong.
+/// How the lines begin with which a board halts because something is
+/// wrong. After the first is why the first stage starts neither the
+/// system in the first place nor one in the second.
 const HALTS: &[&str] = &[
     "first stage fault",
-    "bad signature",
-    "bad list",
+    "no system: ",
     "bad image",
     "bad configuration",
     "kernel state corrupt",
     "kernel fault",
 ];
+
+/// What the first stage prints when an image of the system is not the one
+/// listed, and when the list is not signed. The scenarios have no system
+/// in the second place, which is no signed list either. A change in the
+/// trailer of an image, which no list covers, is for the kernel to find,
+/// and it prints the third.
+const BAD_IMAGE: &str = "no system: bad image, bad signature\n";
+const BAD_SIGNATURE: &str = "no system: bad signature, bad signature\n";
+const BAD_TRAILER: &str = "bad image\n";
+
+/// Whether a change in an image was refused before a task ran.
+fn refused(verdict: Verdict, printed: &str) -> bool {
+    verdict == Verdict::Halted && [BAD_IMAGE, BAD_TRAILER].contains(&printed)
+}
 
 /// Changes bits in every scenario of `SCENARIOS` on every board, or on the
 /// board of the given name, and reports what became of each. Fails if a
@@ -230,19 +245,12 @@ fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
         clean.waits,
         |verdict, _| matches!(verdict, Verdict::Halted | Verdict::Harmless),
     )?;
-    report(
-        "image of the kernel",
-        &flash(kernel)?,
-        0,
-        |verdict, printed| verdict == Verdict::Halted && printed == "bad image\n",
-    )?;
+    report("image of the kernel", &flash(kernel)?, 0, refused)?;
     let mut of_tasks = Vec::new();
     for task in tasks {
         of_tasks.extend(flash(task)?);
     }
-    report("images of the tasks", &of_tasks, 0, |verdict, printed| {
-        verdict == Verdict::Halted && printed == "bad image\n"
-    })?;
+    report("images of the tasks", &of_tasks, 0, refused)?;
     let (list, place) = &loaded.list;
     let signed = Span {
         base: *place,
@@ -252,7 +260,7 @@ fn campaign(board: &Board, scenario: &str) -> Result<Vec<String>> {
         "list of the images and its signature",
         &[signed],
         0,
-        |verdict, printed| verdict == Verdict::Halted && printed == "bad signature\n",
+        |verdict, printed| verdict == Verdict::Halted && printed == BAD_SIGNATURE,
     )?;
     // Stamped only to learn which bytes are its image.
     let first = stamp(board, &loaded.first)?;
@@ -278,7 +286,7 @@ fn verdict(expected: &str, run: &Run) -> Verdict {
     let halted_at_once = || {
         let mut lines: Vec<_> = run.printed.lines().collect();
         let last = lines.pop();
-        last.is_some_and(|last| HALTS.contains(&last))
+        last.is_some_and(|last| HALTS.iter().any(|halt| last.starts_with(halt)))
             && lines.iter().zip(expected.lines()).all(|(a, b)| *a == b)
             && lines.len() <= expected.lines().count()
     };

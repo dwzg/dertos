@@ -67,6 +67,7 @@ const PMP: &str = "crates/dertos-arch-riscv32/src/pmp.rs";
 const USER: &str = "crates/dertos-user/src/lib.rs";
 const CONFIG: &str = "crates/dertos-config/src/lib.rs";
 const BOOT: &str = "crates/dertos-boot/src/lib.rs";
+const FIRST_STAGE: &str = "boards/qemu/src/bin/first.rs";
 const CORTEX_M_TRAP: &str = "crates/dertos-arch-cortex-m/src/trap.rs";
 const CORTEX_M_CLOCK: &str = "crates/dertos-arch-cortex-m/src/systick/clock.rs";
 const RISCV_TRAP: &str = "crates/dertos-arch-riscv32/src/trap.rs";
@@ -92,6 +93,33 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
             file: BOOT,
             original: "|| !lms::verify(key, list, signature) {",
             seeded: "|| (!lms::verify(key, list, signature) && key.is_empty()) {",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
+            about: "The first stage takes the images of a system from outside its place",
+            file: FIRST_STAGE,
+            original: "        if start < list || start.checked_add(length)? > end {\n            return None;\n        }\n",
+            seeded: "",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "The first stage does not take back what a system has left for it",
+            file: "boards/qemu/update/src/lib.rs",
+            original: "    write(WANTED, 0);\n    write(GOOD, 0);\n",
+            seeded: "",
+        },
+        "mps2-an386",
+    ),
+    (
+        Fault {
+            about: "The first stage does not keep which version is on trial",
+            file: FIRST_STAGE,
+            original: "            kept.add(1).write_volatile(trial);\n",
+            seeded: "",
         },
         "riscv32-virt",
     ),

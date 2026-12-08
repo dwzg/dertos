@@ -1,0 +1,23 @@
+0 0
+version 1
+asks for version 2
+done after 89 kernel entries
+0 0
+version 2 on trial
+says nothing
+done after 98 kernel entries
+0 0
+version 1
+asks for version 2
+done after 89 kernel entries
+0 0
+version 2 on trial
+runs well
+done after 89 kernel entries
+0 0
+version 2
+asks for version 1
+done after 89 kernel entries
+0 0
+version 2
+done after 32 kernel entries

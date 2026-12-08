@@ -1,6 +1,6 @@
 # ADR 0029: A first stage starts only a signed system
 
-Date: 2026-12-08. Status: accepted and built, on the emulated boards. What protects the first stage itself waits for a real board.
+Date: 2026-12-08. Status: accepted and built, on the emulated boards. What protects the first stage itself waits for a real board. Changed by ADR 0030: a list also has the version of the system (648 bytes), a board has two places for a system with a layout of their own, and a refusal is one line that names the reason for each place.
 
 ## TL;DR
 

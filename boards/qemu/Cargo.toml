@@ -11,6 +11,7 @@ publish.workspace = true
 dertos-boot = { path = "../../crates/dertos-boot" }
 dertos-kernel = { path = "../../crates/dertos-kernel" }
 dertos-model = { path = "../../crates/dertos-model" }
+dertos-qemu-update = { path = "update" }
 dertos-semihosting = { path = "../../crates/dertos-semihosting" }
 
 [build-dependencies]

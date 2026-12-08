@@ -9,7 +9,8 @@
 #![forbid(unsafe_code)]
 #![cfg(any(target_arch = "arm", target_arch = "riscv32"))]
 
-use dertos_user::{Message, Received, receive_until, sleep_until, stop};
+use dertos_qemu_uart::{LINE, acknowledge, send};
+use dertos_user::{Message, Received, enable, receive, receive_until, sleep_until, stop};
 
 /// The tasks of the scenario `ipc`, as its system numbers them.
 pub mod ipc {
@@ -61,6 +62,13 @@ pub mod timeout {
     pub const BEAT: u32 = 0b1;
 }
 
+/// What the two systems of the scenario `update` share: the notification
+/// that the interrupt of the UART sets for the task that speaks.
+pub mod update {
+    /// The UART has sent a byte.
+    pub const SENT: u32 = 0b1;
+}
+
 /// The tasks of the scenario `notify`, as its system numbers them.
 pub mod notify {
     include!(concat!(env!("OUT_DIR"), "/notify.rs"));
@@ -107,6 +115,17 @@ pub fn survived() -> ! {
 pub fn check(holds: bool) {
     if !holds {
         survived()
+    }
+}
+
+/// Prints `text` through the UART, for a task that has it and is notified
+/// of its interrupt with `sent`.
+pub fn print(text: &str, sent: u32) {
+    for byte in text.bytes() {
+        send(byte);
+        check(matches!(receive(), Received::Notifications(bits) if bits == sent));
+        acknowledge();
+        enable(LINE);
     }
 }
 

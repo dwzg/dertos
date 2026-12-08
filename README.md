@@ -49,11 +49,13 @@ LMS signatures (RFC 8554), both proven against their standards. With
 them a first stage, the program that runs at reset, starts the kernel
 only if a list of the images of the system is signed and every image is
 the one listed; on the emulated boards its key is a public test key, and
-nothing protects the first stage itself yet. Which of two systems a
-first stage starts when a device is updated, so that an old one never
-comes back and a power failure never leaves a device that does not
-start, is decided by a proven function of the core that nothing calls
-yet. The same scenarios produce the same trace on all three
+nothing protects the first stage itself yet. A device has two places for
+a system, and a system has a version. Which of two systems the first
+stage starts when a device is updated, so that an old one never comes
+back and a power failure never leaves a device that does not start, is
+decided by a proven function of the core; on the emulated boards a new
+system is tried, given up, tried again and settled on in one run. The
+same scenarios produce the same trace on all three
 architectures. Requirements, code, proofs and tests are tied together by
 checks that fail when one changes without the others, and the checks are
 themselves tested with planted faults.
