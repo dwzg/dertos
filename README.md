@@ -12,7 +12,8 @@ checksum of every image at start-up, faults injected into running systems,
 a second copy of what the kernel keeps, a bound on the kernel's stack and
 checks that are repeated while the system runs; of Phase 6 (security) a
 first stage that starts only a signed system and, after an update, no
-older one; a real board and measurements come later.** DeRTOS boots on three emulated boards and schedules
+older one; of Phase 8 (assurance) a first proof audit, safety manual and
+assurance case; a real board and measurements come later.** DeRTOS boots on three emulated boards and schedules
 unprivileged tasks by priority and time, without a periodic tick. A system
 is generated from a description of its tasks; the check that the result
 keeps tasks apart is proven and runs again at boot, and memory protection
@@ -108,6 +109,7 @@ Targets: Arm Cortex-M33 (lead), Arm Cortex-M4 and RISC-V RV32IMAC.
 | `proofs/` | Lean 4 specifications and proofs |
 | `xtask/` | Project automation: every check is a `cargo xtask` command |
 | `ci/` | The container in which hosted CI runs the checks |
+| `docs/assurance-case.md` | Why DeRTOS should be believed, and how far: each claim with its evidence and what is open |
 | `docs/adr/` | Design decisions |
 | `docs/requirements/` | Numbered requirements |
 | `docs/safety/`, `docs/security/` | Safety manual (what a product must do itself), hazard analysis, threat model |
