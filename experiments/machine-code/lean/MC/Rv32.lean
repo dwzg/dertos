@@ -34,6 +34,44 @@ namespace State
     (s.set r v).get q = if q = r then (if q = 0 then 0 else v) else s.get q := by
   by_cases hr : r = 0 <;> by_cases hq : q = 0 <;> by_cases h : q = r <;> simp_all [get, set]
 
+theorem jump_reg (s : State) (p : Word) (q : Reg) : (s.jump p).reg q = s.reg q := rfl
+
+theorem set_reg (s : State) {r q : Reg} (v : Word) (h : q ≠ r) : (s.set r v).reg q = s.reg q := by
+  unfold set; split <;> simp [h]
+
+/-- A state that has the memory of `t`, and its registers but for those of
+`rs`, is `t` with those registers written and the program counter moved:
+what a piece of code without stores leaves, said without what it computed. -/
+theorem frame (rs : List Reg) {s t : State} (hzero : 0#5 ∉ rs)
+    (hreg : ∀ q, q ∉ rs → s.reg q = t.reg q) (hmem : s.mem = t.mem) :
+    s = (rs.foldl (fun u r => u.set r (s.get r)) t).jump s.pc := by
+  have fold : ∀ rs : List Reg, 0#5 ∉ rs → ∀ u : State,
+      (rs.foldl (fun u r => u.set r (s.get r)) u).mem = u.mem ∧
+      ∀ q, (rs.foldl (fun u r => u.set r (s.get r)) u).reg q = if q ∈ rs then s.reg q else u.reg q := by
+    intro rs
+    induction rs with
+    | nil => intro _ u; simp
+    | cons r rs ih =>
+      intro hz u
+      have hr : r ≠ 0#5 := fun h => hz (by subst h; exact List.mem_cons_self)
+      obtain ⟨hm, hq⟩ := ih (fun h => hz (List.mem_cons_of_mem _ h)) (u.set r (s.get r))
+      refine ⟨by rw [List.foldl_cons, hm, set_mem], fun q => ?_⟩
+      rw [List.foldl_cons, hq]
+      by_cases h1 : q ∈ rs
+      · simp [h1]
+      · by_cases h2 : q = r
+        · subst h2; simp [h1, set, get, hr]
+        · simp [h1, h2, set, hr]
+  obtain ⟨hm, hq⟩ := fold rs hzero t
+  have same : ∀ a b : State, a.pc = b.pc → a.reg = b.reg → a.mem = b.mem → a = b := by
+    intro a b; cases a; cases b; simp_all
+  refine same _ _ rfl (funext fun q => ?_) (hmem.trans hm.symm)
+  show s.reg q = (rs.foldl (fun u r => u.set r (s.get r)) t).reg q
+  rw [hq]
+  by_cases h : q ∈ rs
+  · simp only [h, ite_true]
+  · simp only [h, ite_false]; exact hreg q h
+
 /-! A state in order: the jump outermost, then one `set` for each register,
 the registers in ascending order. -/
 
@@ -861,6 +899,102 @@ def walkTo (stop : Option (BitVec 32)) : TacticM Unit := do
     if pc.isSome && pc == stop then break
     try evalTactic (← `(tactic| mstep)) catch _ => break
 
+/-- The word `b` is `n` steps of `c` ahead of the word `a`: what a loop that
+counts has before it. It is said with a word of its own, so that the
+arithmetic that decides other things does not look into it: with a
+multiple of a number that is no power of two next to `2 ^ 32`, `omega`
+does not end. -/
+def Steps (a b : Word) (c n : Nat) : Prop := (b - a).toNat = c * n
+
+theorem Steps.small {a b : Word} {c n : Nat} (h : Steps a b c (n + 1)) : c < 2 ^ 32 := by
+  have := (b - a).isLt
+  have : c ≤ c * (n + 1) := Nat.le_mul_of_pos_right c (by omega)
+  unfold Steps at h
+  omega
+
+/-- After a step there is one step less to go. -/
+theorem Steps.next {a b : Word} {c n : Nat} (h : Steps a b c (n + 1 + 1)) :
+    Steps (a + BitVec.ofNat 32 c) b c (n + 1) := by
+  have hs := h.small
+  unfold Steps at *
+  rw [Nat.mul_succ] at h
+  generalize c * (n + 1) = m at *
+  bv_omega
+
+/-- With one step to go, a step arrives. -/
+theorem Steps.last {a b : Word} {c : Nat} (h : Steps a b c (0 + 1)) :
+    (a + BitVec.ofNat 32 c = b) = True := by
+  have hs := h.small
+  unfold Steps at h
+  rw [Nat.zero_add, Nat.mul_one] at h
+  exact eq_true (by bv_omega)
+
+/-- With more than one step to go, a step does not arrive. -/
+theorem Steps.more {a b : Word} {c n : Nat} (h : Steps a b c (n + 1 + 1)) (hc : 0 < c) :
+    (a + BitVec.ofNat 32 c = b) = False := by
+  have hs := h.small
+  have : c ≤ c * (n + 1) := Nat.le_mul_of_pos_right c (by omega)
+  unfold Steps at h
+  rw [Nat.mul_succ] at h
+  generalize c * (n + 1) = m at *
+  exact eq_false (by bv_omega)
+
+theorem Steps.last' {a b : Word} {c : Nat} (h : Steps a b c (0 + 1)) :
+    (b = a + BitVec.ofNat 32 c) = True := eq_true (of_eq_true h.last).symm
+
+theorem Steps.more' {a b : Word} {c n : Nat} (h : Steps a b c (n + 1 + 1)) (hc : 0 < c) :
+    (b = a + BitVec.ofNat 32 c) = False :=
+  eq_false fun e => of_eq_false (h.more hc) e.symm
+
+/-- A branch that the facts at hand do not decide: both ways lead on. -/
+theorem Leads.branch {c : Prop} [Decidable c] {a b : State} {P : State → Prop}
+    (ha : c → Leads a P) (hb : ¬c → Leads b P) : Leads (if c then a else b) P := by
+  by_cases h : c
+  · rw [taken _ _ h]; exact ha h
+  · rw [passed _ _ h]; exact hb h
+
+open Lean Elab Tactic Meta in
+/-- Steps on every way until each is at one of `stops`, cannot go on, or
+`fuel` instructions have been taken on all ways together. Where a branch
+is not decided, both ways are gone, each with what decides it as a fact. -/
+partial def walkAll (stops : List (BitVec 32)) (fuel : IO.Ref Nat) : TacticM Unit := do
+  repeat
+    let (_, _, pc) ← running
+    if pc.any stops.contains then return
+    if (← fuel.get) == 0 then throwError "the walk does not end"
+    fuel.modify (· - 1)
+    try evalTactic (← `(tactic| mstep)) catch _ => break
+  let rest := (← getGoals).drop 1
+  try evalTactic (← `(tactic| refine Leads.branch (fun _ => ?_) (fun _ => ?_))) catch _ => return
+  let ways := (← getGoals).take ((← getGoals).length - rest.length)
+  let mut reached := []
+  for way in ways do
+    setGoals [way]
+    walkAll stops fuel
+    reached := reached ++ (← getGoals)
+  setGoals (reached ++ rest)
+
+open Lean Elab Tactic Meta in
+/-- As `walk_to`, with several addresses to stop at, and on both ways of
+every branch that is not decided. It gives up after 4000 instructions. -/
+elab "walk_all " stops:term,+ : tactic => do
+  let stops ← stops.getElems.toList.mapM fun a => do
+    let some ⟨32, stop⟩ ← getBitVecValue? (← Term.elabTerm a (some (mkConst ``Word)))
+      | throwError "the address is not a constant"
+    pure stop
+  walkAll stops (← IO.mkRef 4000)
+
+/-- The end of a way through code that stores nothing: the state reached is
+the state `t` that the code met, but for the registers `rs` and for where
+it is. Each of those registers is given the value that it has. -/
+macro "only_wrote " rs:term : tactic =>
+  `(tactic| (refine State.frame $rs (by decide) (fun q hq => ?_) ?_
+             · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hq
+               repeat (first
+                 | rw [State.jump_reg]
+                 | rw [State.set_reg _ _ (by simp only [hq, ne_eq, not_false_eq_true])])
+             · simp only [State.set_mem, State.jump_mem]))
+
 /-- Every instruction up to the end of the run, or up to a branch that the
 facts at hand do not decide. -/
 elab "walk" : tactic => walkTo none
@@ -919,6 +1053,26 @@ theorem fetch_at {s : State} {base : Word} {bytes : Array (BitVec 8)} {off : Nat
   · rename_i narrow
     simp only [narrow, ite_false]
     exact hdec
+
+/-- Of two runs of bytes that are loaded one after the other, the first is
+loaded. A long function is cut into such runs, so that what is checked for
+one instruction is checked against a few hundred bytes and not against all
+of them. -/
+theorem Loaded.left {mem : Word → BitVec 8} {base : Word} {a b : Array (BitVec 8)}
+    (h : Loaded mem base (a ++ b)) : Loaded mem base a := by
+  intro i hi
+  rw [h i (by simp; omega)]
+  simp [hi]
+
+/-- And the second is loaded behind the first. -/
+theorem Loaded.after {mem : Word → BitVec 8} {base : Word} {a b : Array (BitVec 8)} (off n : Nat)
+    (h : Loaded mem (base + BitVec.ofNat 32 off) (a ++ b)) (hn : a.size = n) :
+    Loaded mem (base + BitVec.ofNat 32 (off + n)) b := by
+  intro i hi
+  have := h (n + i) (by simp; omega)
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add, ← Nat.add_assoc] at this
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add, this]
+  simp [hn]
 
 /-- One step where bytes are loaded. -/
 theorem step_at {s : State} {base : Word} {bytes : Array (BitVec 8)} {off : Nat} {i : Instr}

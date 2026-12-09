@@ -1,6 +1,6 @@
 """compare.py <name> <Name> [<program>]: the decoder of the Lean machine
 against the disassembler."""
-import subprocess, sys, os, re
+import glob, subprocess, sys, os, re
 E = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 name, Name = sys.argv[1], sys.argv[2]
 reg = "zero ra sp gp tp t0 t1 t2 s0 s1 a0 a1 a2 a3 a4 a5 a6 a7 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 t3 t4 t5 t6".split()
@@ -23,7 +23,9 @@ def show(instr, c):
     if kind == "jalr": v, b = num(f[3]); return f"jalr {reg[num(f[1])[0]]},{sx(v, b)}({reg[num(f[2])[0]]})"
 ours = {}
 entry = None
-for l in open(f"{E}/lean/MC/Image/{Name}.lean"):
+# The lemmas of a long function are in a file for each of its pieces.
+files = [f"{E}/lean/MC/Image/{Name}.lean"] + sorted(glob.glob(f"{E}/lean/MC/Image/{Name}/*.lean"))
+for l in (l for file in files for l in open(file)):
     m = re.match(r"theorem step_(\d+) .*hpc : s.pc = 0x([0-9a-f]+)#32", l)
     if m: addr = int(m.group(2), 16)
     m = re.match(r"\s+step s = some \(exec \((.*)\) (\d)#32 s\)", l)

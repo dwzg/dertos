@@ -52,4 +52,9 @@ if [ -f "$KERNEL" ]; then
   # A function that calls it, and then `memcpy` or the board's `halt`.
   python3 tools/image.py kernel-saved KernelSaved "$KERNEL" 5savedCs
   python3 tools/compare.py kernel-saved KernelSaved "$KERNEL"
+  # The whole kernel entry, cut into pieces, and what a tool proves of
+  # its loops without a person.
+  python3 tools/image.py kernel-trap KernelTrap "$KERNEL" dertos_trap
+  python3 tools/compare.py kernel-trap KernelTrap "$KERNEL"
+  python3 tools/loops.py "$KERNEL" dertos_trap KernelTrap
 fi

@@ -9,7 +9,7 @@ back.
 
 ## TL;DR
 
-DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written. For one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification, and so is a function as it stands in a kernel image, with its loops and its stack frame. Two functions of the proven core are proven in that image against the models that Aeneas made of their sources, with the table of tasks in memory; one of them ends in a jump to the other, and its proof uses the theorem about the other's bytes. `memset`, which the compiler brings into every image, is proven too, with its three loops that store, and so is a function of the kernel outside the core that calls it, with the call taken by the theorem about `memset`; `memcmp` and, for areas that lie alike in a word, `memcpy` are proven as well, and with them a function that has a frame of its own and calls both, `Twice::get`, and its caller `saved`. The processor model under those proofs is still a small hand-written one. Code without a loop is walked through by a tactic; what holds each time round a loop, and how the data lies in memory, is written by hand.
+DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written. For one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification, and so is a function as it stands in a kernel image, with its loops and its stack frame. Two functions of the proven core are proven in that image against the models that Aeneas made of their sources, with the table of tasks in memory; one of them ends in a jump to the other, and its proof uses the theorem about the other's bytes. `memset`, which the compiler brings into every image, is proven too, with its three loops that store, and so is a function of the kernel outside the core that calls it, with the call taken by the theorem about `memset`; `memcmp` and, for areas that lie alike in a word, `memcpy` are proven as well, and with them a function that has a frame of its own and calls both, `Twice::get`, and its caller `saved`. The processor model under those proofs is still a small hand-written one. Code without a loop is walked through by a tactic; what holds each time round a loop, and how the data lies in memory, is written by hand. For the kernel's entry a tool now finds the loops in the image and writes a theorem and its proof for those that store nothing, 19 of 31: that the loop ends and changes only the registers named, not what it computes.
 
 ## ELI5
 
@@ -418,6 +418,30 @@ from the layout of the system; the statements of the loops from a tool
 or from the proofs of the source (a first tool reads from the image
 where the loops of a function are and what they write; the kernel's
 entry has 31 of them in 2081 instructions).
+
+#### Stage 4, begun: the kernel's entry, and its loops from a tool (2026-12-09)
+
+The kernel's entry, `dertos_trap`, is in Lean as data: 5972 bytes, cut
+into 24 pieces, because Lean's kernel pays for every byte of an array
+each time it reads one. 2068 of its 2081 instructions have their lemmas;
+the other 13 are instructions that the small machine does not have
+(writes to the registers of the memory protection, `ebreak`).
+
+A tool, `tools/loops.py`, finds the 31 loops in the image and writes a
+theorem with its proof for each one that stores nothing, calls nothing,
+has no loop inside and leaves to one place: the loop ends, and the state
+after it is the state before it but for the registers that the theorem
+names. 19 of the 31 have such a theorem, 12 by an induction that the
+tool writes and 7 by walking round. Lean checks them, within the three
+axioms, and refuses each of the 19 with a register left out. Nobody
+wrote an address or a line of proof for them, so a new build costs a
+run of the tool and no reading.
+
+What these theorems are not: they do not say what a loop computes; the
+twelve loops that store or call have none; and no proof goes through the
+entry yet, so nothing uses them. One of them is about the loop that
+reads the time, which in a machine whose memory changes only by stores
+says nothing about a timer.
 
 ## What this does not give
 

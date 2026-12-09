@@ -143,7 +143,11 @@ application. It comes after the phase with real hardware.
   which calls it (`experiments/machine-code/`). The processor model under those
   proofs is still a small hand-written one. Code without a loop is walked
   through by a tactic; what holds each time round a loop is written by
-  hand.
+  hand. For the kernel's entry (2081 instructions, 31 loops) a tool finds
+  the loops in the image and writes a theorem and its proof for the 19
+  that store nothing: the loop ends and changes only the registers named.
+  What a loop computes is in none of them, and nothing proves the entry
+  yet.
 
 ## The phase with real hardware (begun)
 

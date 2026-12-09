@@ -2,3 +2,4 @@ img/
 lean/build/
 rust/target/
 rust/Cargo.lock
+tools/__pycache__/

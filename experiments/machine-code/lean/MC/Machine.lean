@@ -65,7 +65,7 @@ inductive Shift | slli | srli | srai
   deriving DecidableEq, Repr
 inductive Op | add | sub | sll | sltu | xor | srl | or | and
   deriving DecidableEq, Repr
-inductive Cond | eq | ne | ltu | geu
+inductive Cond | eq | ne | lt | ge | ltu | geu
   deriving DecidableEq, Repr
 
 inductive Instr
@@ -119,6 +119,10 @@ def exec (i : Instr) (len : Word) (s : State) : State :=
   | .sh rs1 rs2 offset =>
     let a := s.get rs1 + offset.signExtend 32
     (next.store a ((s.get rs2).extractLsb 7 0)).store (a + 1) ((s.get rs2).extractLsb 15 8)
+  | .branch .lt rs1 rs2 offset =>
+    if (s.get rs1).slt (s.get rs2) then s.jump (s.pc + offset.signExtend 32) else next
+  | .branch .ge rs1 rs2 offset =>
+    if (s.get rs1).slt (s.get rs2) then next else s.jump (s.pc + offset.signExtend 32)
   | .branch .ltu rs1 rs2 offset =>
     if s.get rs1 < s.get rs2 then s.jump (s.pc + offset.signExtend 32) else next
   | .branch .geu rs1 rs2 offset =>
@@ -176,6 +180,8 @@ def decode32 (w : BitVec 32) : Option Instr :=
       w.extractLsb 31 31 ++ w.extractLsb 7 7 ++ w.extractLsb 30 25 ++ w.extractLsb 11 8 ++ 0#1
     if f3 = 0 then some (.branch .eq rs1 rs2 offset)
     else if f3 = 1 then some (.branch .ne rs1 rs2 offset)
+    else if f3 = 4 then some (.branch .lt rs1 rs2 offset)
+    else if f3 = 5 then some (.branch .ge rs1 rs2 offset)
     else if f3 = 6 then some (.branch .ltu rs1 rs2 offset)
     else if f3 = 7 then some (.branch .geu rs1 rs2 offset)
     else none
