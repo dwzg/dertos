@@ -1086,8 +1086,8 @@ tools try n wrong cases at once, each in a copy of what Lean made of the
 real files. Both tools first try a file with nothing changed, which must
 pass: Lean also rejects a file that it cannot check at all, and that is
 no evidence. With sixteen at once on a machine with 32 threads the
-three together take about four and a half minutes (276 seconds with
-the kernel's entry and the walk among the files).
+three together take about four minutes (248 seconds with the kernel's
+entry and the walk among the files).
 
 `build.sh` also reads the functions of the kernel
 of the system `check`, if `cargo xtask qemu riscv32-virt` has built it.
