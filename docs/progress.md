@@ -144,10 +144,11 @@ application. It comes after the phase with real hardware.
   proofs is still a small hand-written one. Code without a loop is walked
   through by a tactic; what holds each time round a loop is written by
   hand. For the kernel's entry (2081 instructions, 31 loops) a tool finds
-  the loops in the image and writes a theorem and its proof for the 19
-  that store nothing: the loop ends and changes only the registers named.
-  What a loop computes is in none of them, and nothing proves the entry
-  yet.
+  the loops in the image and writes a theorem and its proof for 23 of
+  them: the loop ends and changes only the registers and, for the four
+  that store, the bytes that the theorem names. A first walk by hand uses
+  them, through 124 instructions with five loops. What a loop computes is
+  in none of this, and nothing proves the entry yet.
 
 ## The phase with real hardware (begun)
 

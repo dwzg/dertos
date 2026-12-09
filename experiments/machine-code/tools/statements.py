@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Tries wrong statements of `started`, `get` and `saved` against their bytes.
+"""Tries wrong statements of `started`, `get`, `saved` and of the walk through
+a piece of `dertos_trap` against their bytes.
 
-What these three have to do is written by hand (lean/MC/Proof/KernelStarted.lean,
-KernelGet.lean, KernelSaved.lean). Each case changes one thing in such a
-statement, in every place of the file where it is written, and checks the
-file again. A proof that still passes does not depend on what was changed.
+What these have to do is written by hand (lean/MC/Proof/KernelStarted.lean,
+KernelGet.lean, KernelSaved.lean, KernelTrapWalk.lean). Each case changes one
+thing in such a statement, in every place of the file where it is written,
+and checks the file again. A proof that still passes does not depend on what
+was changed.
 
-Run after ./check.sh: `statements.py` for all, or with `started`, `get` or
-`saved`. One at a time it takes about twelve minutes for `started`, three for
-`get` and three for `saved`; `DERTOS_JOBS=n` tries n at once. The real files
-are not touched (`trial.py`).
+Run after ./check.sh: `statements.py` for all, or with `started`, `get`,
+`saved` or `walk`. One at a time it takes about twelve minutes for `started`,
+three for `get`, three for `saved` and one for `walk`; `DERTOS_JOBS=n` tries
+n at once. The real files are not touched (`trial.py`).
 """
 import sys
 
@@ -74,8 +76,21 @@ SAVED = [
      [("∀ x, 416 ≤ (x - (s.get 2#5 - 416#32)).toNat → 132", "∀ x, 144 ≤ (x - (s.get 2#5 - 144#32)).toNat → 132")]),
 ]
 
+WALK = [
+    ("the inner loop counts from `a6` -> from `a5`",
+     [("Steps (t.get 16#5) (t.get 12#5) 8 (k + 1)) :", "Steps (t.get 15#5) (t.get 12#5) 8 (k + 1)) :")]),
+    ("`a6` can differ afterwards -> `s2` can, and `a6` is as it was",
+     [(".set 16#5 j16)", ".set 18#5 j16)"), ("15#5, 16#5, 17#5] : List Reg) in", "15#5, 18#5, 17#5] : List Reg) in")]),
+    ("52 bytes of the frame can differ afterwards -> 48", [("52", "48")]),
+    ("the bytes that can differ begin at byte 12 of the frame -> at byte 16",
+     [("t.get 2#5 + 12#32", "t.get 2#5 + 16#32")]),
+    ("the machine comes out at one of two places -> at the first",
+     [("(p = 0x80004f72#32 ∨ p = 0x80005016#32)", "p = 0x80004f72#32"),
+      ("by first | exact Or.inl rfl | exact Or.inr rfl", "rfl")]),
+]
+
 PROOFS = {"started": ("KernelStarted", STARTED), "get": ("KernelGet", GET),
-          "saved": ("KernelSaved", SAVED)}
+          "saved": ("KernelSaved", SAVED), "walk": ("KernelTrapWalk", WALK)}
 
 
 def main():

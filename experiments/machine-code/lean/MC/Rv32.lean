@@ -416,6 +416,25 @@ theorem patch_put (s : State) (a : Word) (n : Nat) (f : Word → BitVec 8) (h : 
     show a + 2 = a + 1 + 1#32 by bv_omega, patch_store _ _ _ _ (by omega),
     show a + 1 = a + 1#32 from rfl, patch_store _ _ _ _ (by omega)]
 
+theorem put_reg (s : State) (a v : Word) : (s.put a v).reg = s.reg := rfl
+theorem store_reg (s : State) (a : Word) (b : BitVec 8) : (s.store a b).reg = s.reg := rfl
+theorem patch_reg (s : State) (a : Word) (n : Nat) (f : Word → BitVec 8) :
+    (s.patch a n f).reg = s.reg := rfl
+
+/-- As `frame`, for code that stores: a state that has the registers of `t`
+but for those of `rs`, and its memory but for the `n` bytes from `a` on, is
+`t` with those bytes rewritten and those registers written. -/
+theorem frame_in (rs : List Reg) (a : Word) (n : Nat) {s t : State} (hzero : 0#5 ∉ rs)
+    (hreg : ∀ q, q ∉ rs → s.reg q = t.reg q)
+    (hmem : ∀ x, n ≤ (x - a).toNat → s.mem x = t.mem x) :
+    s = (rs.foldl (fun u r => u.set r (s.get r)) (t.patch a n s.mem)).jump s.pc := by
+  refine frame rs hzero (fun q hq => by rw [patch_reg]; exact hreg q hq) ?_
+  funext x
+  rw [patch_mem]
+  split
+  · rfl
+  · exact hmem x (by omega)
+
 /-- A constant added to a register is written with the register first, as
 an address at a constant distance. -/
 theorem const_add_get (s : State) (n : Nat) (r : Reg) :
@@ -534,6 +553,15 @@ arithmetic finds easier than an address taken away from an address. -/
 theorem Apart.of_off {a b d : Word} {n m k : Nat} (h : Apart a n b m)
     (hd : d.toNat + k ≤ m) : Apart a n (b + d) k :=
   h.of_part (by bv_omega)
+
+/-- What is left of an area of so many steps, after one step into it. The
+length stays a product, as in `Steps`. -/
+theorem Apart.rest {a b : Word} {n c k : Nat} (h : Apart a n b (c * (k + 1 + 1))) :
+    Apart a n (b + BitVec.ofNat 32 c) (c * (k + 1)) := by
+  have h1 := h.after
+  have h2 := h.before
+  rw [Nat.mul_succ] at h1
+  refine ⟨?_, ?_⟩ <;> generalize c * (k + 1) = m at * <;> bv_omega
 
 /-- Smaller areas at the same places lie apart too. -/
 theorem Apart.less {a b : Word} {n m k l : Nat} (h : Apart a n b m) (hk : k ≤ n) (hl : l ≤ m) :
@@ -984,6 +1012,21 @@ elab "walk_all " stops:term,+ : tactic => do
     pure stop
   walkAll stops (← IO.mkRef 4000)
 
+open Lean Elab Tactic Meta in
+/-- `tac` on every way that is at the address `a`, and on no other: after
+a walk the ways are at different places, and what comes next depends on
+the place. -/
+elab "ways_at " a:term " => " tac:tacticSeq : tactic => do
+  let some ⟨32, place⟩ ← getBitVecValue? (← Term.elabTerm a (some (mkConst ``Word)))
+    | throwError "the address is not a constant"
+  let mut after := []
+  for goal in ← getGoals do
+    setGoals [goal]
+    let (_, _, pc) ← try running catch _ => pure (default, false, none)
+    if pc == some place then evalTactic tac
+    after := after ++ (← getGoals)
+  setGoals after
+
 /-- The end of a way through code that stores nothing: the state reached is
 the state `t` that the code met, but for the registers `rs` and for where
 it is. Each of those registers is given the value that it has. -/
@@ -994,6 +1037,24 @@ macro "only_wrote " rs:term : tactic =>
                  | rw [State.jump_reg]
                  | rw [State.set_reg _ _ (by simp only [hq, ne_eq, not_false_eq_true])])
              · simp only [State.set_mem, State.jump_mem]))
+
+/-- As `only_wrote`, for code that stores: the memory is that of `t` but
+for the `n` bytes from `a` on, which are given the values that they have. -/
+macro "only_wrote " rs:term " in " a:term ", " n:term : tactic =>
+  `(tactic| (refine State.frame_in $rs $a $n (by decide) (fun q hq => ?_) (fun x hx => ?_)
+             · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hq
+               repeat (first
+                 | rw [State.jump_reg]
+                 | rw [State.put_reg]
+                 | rw [State.store_reg]
+                 | rw [State.patch_reg]
+                 | rw [State.set_reg _ _ (by simp only [hq, ne_eq, not_false_eq_true])])
+             · repeat (first
+                 | rw [State.jump_mem]
+                 | rw [State.set_mem]
+                 | rw [State.put_mem_ne _ _ (by bv_omega)]
+                 | rw [State.store_mem_ne _ _ (by bv_omega)]
+                 | rw [State.patch_mem, passed _ _ (by bv_omega)])))
 
 /-- Every instruction up to the end of the run, or up to a branch that the
 facts at hand do not decide. -/
