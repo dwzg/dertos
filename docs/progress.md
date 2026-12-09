@@ -186,6 +186,14 @@ application. It comes after the phase with real hardware.
   proof about the compiler's bytes. Nothing writes the programs yet. The
   spike ended there: what is missing is lemmas, made for every type,
   about how it lies in memory.
+  Taken up again on 2026-12-09 with another question, after a survey: can
+  the proof be found again at every build, by a search that nobody has to
+  believe, from what the compiler writes down for a debugger? A first
+  count on the kernel's entry (`tools/hints.py`): the debug information
+  ties every loop of the core to its loop of the source, one to one, and
+  gives the layout of the data as the hand-written proofs have it; it
+  places 36 of the 79 variables that the 19 loops need, and all of them
+  for one loop.
 
 ## The phase with real hardware (begun)
 

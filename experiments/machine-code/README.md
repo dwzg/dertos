@@ -882,6 +882,81 @@ What it does not show, and what stopped it:
   how the bytes get into the chip, the chip, and all code not made this
   way.
 
+### What the compiler's own account says at the loops: a count
+
+The proofs above were written for each function. A method that is to run
+at every build has to get what a person supplied from somewhere else: which
+loop of the source a loop of the machine is, and where each variable of the
+source is. The compiler writes both down for a debugger. Nobody had counted
+how much of it is there in an optimised Rust build, so `tools/hints.py`
+counts it; nothing it reads would be believed, each claim would be a hint
+for a proof to check. For every loop that `tools/outline.py` finds in a
+function it asks the debug information:
+
+1. Which loop of the source is it? The line table gives each instruction
+   its place in the source through every inlined function; the loop of the
+   source is the innermost one that contains nearly all instructions of
+   the machine's loop. An instruction without a line counts for neither.
+2. Is it the only loop of the machine for that loop of the source, in that
+   inlined copy?
+3. Where, at the first instruction of the loop, is every variable that the
+   loop of the source names and that exists before it (the arguments of
+   the loop function that Aeneas makes, which keeps their names)?
+
+For the kernel's entry of the system `check` (`dertos_trap`, 2081
+instructions, the core inlined into it; Rust 1.100.0, the settings of
+every system):
+
+| | |
+|---|---|
+| Loops of the machine | 31 |
+| with one loop of the source in the proven core | 19 |
+| with one loop of the source in the shell | 4 |
+| with none: copies and comparisons of the library, called by the shell | 8 |
+| Loops of the source with more than one loop of the machine | 0 |
+| Variables that the 19 loops of the core need | 79 |
+| found at the first instruction | 36 |
+| Loops of the core with every variable found | 1 |
+
+By what the loop does with a variable, in the core: of 19 counters 5 are
+found, of 20 results (a flag, the best so far) 8, of 40 that are only read
+23. A variable that is found is in a register (23), in memory (6), in
+pieces (7) or a constant (2). Of those not found nearly all have no entry
+at all in that copy of the function; three are described at some other
+instruction of the loop. Of the 14 counters not found, 10 are in a loop
+with a register that one instruction moves by a constant. 131 of the 593
+instructions in loops have no line.
+
+So the two halves differ. The structure is all there: every loop of the
+core is tied to its loop of the source and to its inlined copy, one to
+one, and that is what the tools that search for such a correspondence
+fail on. The values are not: the counter and the result, which are what a
+statement about a loop is about, are what the optimiser rewrites and then
+no longer describes. Hints alone leave one loop in nineteen with nothing
+to search for. What is left to find is small and of one form, a relation
+between a named value of the model and a register at a known place, but
+it has to be found.
+
+Other functions of the same image: `images_intact` 1 loop of the core, 2
+of 2 variables; `kernel::fault` 1 loop, 3 of 3; `dertos_init` 3 loops, 4
+of 13.
+
+Two more things were looked at:
+
+- **The layout of the data.** For `Task`, `TaskState`, `OnFault` and
+  `Effect` the debug information gives the size, the place of every field,
+  the place and width of the tag and the number of every case. All of it
+  agrees with `lean/MC/Proof/Layout.lean`, which was read off the machine
+  code by hand and is known to be right because the proofs check.
+- **Debug information changes the code.** The same build without it
+  (`CARGO_PROFILE_RELEASE_DEBUG=false`) gives a `dertos_trap` of 5956
+  bytes instead of 5972, and other names for the crates. The systems are
+  built with it, so the hints are about the code that runs; but "the
+  debug information is only a description" is not true of this compiler.
+
+`python3 tools/hints.py <program> <symbol> [table.md]` repeats the count;
+it needs `llvm-dwarfdump` and `llvm-symbolizer` (Homebrew's LLVM).
+
 ## How
 
 - `lean/MC/Machine.lean`: a machine with a program counter, 32 registers
