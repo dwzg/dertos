@@ -5,7 +5,7 @@ compiler's known faults is repeated at every change of the compiler.
 
 ## TL;DR
 
-The proofs are about the program before the compiler makes machine code of it, and the compiler is not qualified. So the compiled core is compared with an independently written model, on each of the three kinds of processor, in more than three million cases. That finds a wrong translation of the proven code that shows in one of these cases. It does not show that the compiler is right. The compiler has 69 open reports of wrong code today. 64 concern other processors or things that the shipped code does not use. Five could concern any program, and one of those does produce wrong code with our compiler for our processors, though not with the settings that DeRTOS is built with. Those settings are now checked in every build. The compiler's own tests are run too: built from its source it passes them where they can run, and every test that fails for our targets or with our settings has a reason that is written down. The tests of its `core` library are run for the three targets under an emulator, 2789 for each, and pass with our settings. Built the default way one of them fails for RISC-V, and it led to a fault of the code generator that is there with our settings too: some multiplications wider than 32 bits by a constant give a wrong product. No program of DeRTOS has such a multiplication, and every build is now searched for one. In a kernel the scenarios take a quarter of the core's branches both ways; the comparison with the model takes four fifths both ways in its own image (counted for two of the three boards).
+The proofs are about the program before the compiler makes machine code of it, and the compiler is not qualified. So the compiled core is compared with an independently written model, on each of the three kinds of processor, in more than three million cases. That finds a wrong translation of the proven code that shows in one of these cases. It does not show that the compiler is right. The compiler has 69 open reports of wrong code today. 64 concern other processors or things that the shipped code does not use. Five could concern any program, and one of those does produce wrong code with our compiler for our processors, though not with the settings that DeRTOS is built with. Those settings are now checked in every build. The compiler's own tests are run too: built from its source it passes them where they can run, and every test that fails for our targets or with our settings has a reason that is written down. The tests of its `core` library are run for the three targets under an emulator, 2789 for each, and pass with our settings. Built the default way one of them fails for RISC-V, and it led to a fault of the code generator that is there with our settings too: some multiplications wider than 32 bits by a constant give a wrong product. No program of DeRTOS has such a multiplication, and every build is now searched for one. In a kernel the scenarios take a quarter of the core's branches both ways; the comparison with the model takes four fifths both ways in its own image.
 
 ## ELI5
 
@@ -129,10 +129,11 @@ image runs for about an hour) gives:
 | Board | Branches of the core | Both ways | One way | Not reached |
 |---|---|---|---|---|
 | mps2-an505 (Cortex-M33) | 286 | 235 | 45 | 6 |
+| mps2-an386 (Cortex-M4) | 274 | 226 | 42 | 6 |
 | riscv32-virt (RV32IMAC) | 364 | 287 | 68 | 9 |
 
-By line of the source 132 of 145 and 147 of 158 go both ways, and none is
-not reached. The Cortex-M4 board is not counted yet. So the comparison
+By line of the source 132 of 145, 132 of 144 and 147 of 158 go both ways,
+and none is not reached. So the comparison
 with the model comes near the measurement for its own translation of the
 core, and it says nothing about a kernel, which is a translation of its
 own. For the kernels the measurement shows what tests of behaviour reach,
