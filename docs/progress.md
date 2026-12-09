@@ -131,12 +131,18 @@ application. It comes after the phase with real hardware.
   compiler` builds the pinned compiler from its source and runs its own
   tests: all pass on the machine that builds; for the three targets and
   with the settings of the build 1203 fail, each with a written reason,
-  none a fault of the compiler that concerns the shipped code. No test
-  runs on a target. `cargo xtask branches` counts which way the branches
-  of the core go when the scenarios run: a quarter go both ways in a
-  kernel, two thirds of the lines of the source over all kernels. Open:
-  the tests of `core` run for the targets, tests per construct of the
-  language, the count for `selftest`.
+  none a fault of the compiler that concerns the shipped code. It then
+  runs the 2789 tests of the `core` library for a Linux twin of each
+  target under the emulator's user mode: all pass with the settings of
+  the build. Built the default way one fails for RISC-V, and it led to a
+  fault of the code generator (LLVM 23.1.5) that is there with our
+  settings too: some multiplications wider than 32 bits by a constant
+  give a wrong product on RV32. No program of DeRTOS has one;
+  `cargo xtask hoisted`, new in `ci`, searches every build, with a
+  planted fault in `deep`. `cargo xtask branches` counts which way the
+  branches of the core go when the scenarios run: a quarter go both ways
+  in a kernel, two thirds of the lines of the source over all kernels.
+  Open: tests per construct of the language; the cause of the fault.
 - Step 3, research, stopped for now on 2026-12-09: the bytes of an image proven against a
   specification, so that the compiler leaves the argument, for Rust, C and
   C++ alike. One small function is proven as five compilers made it, and

@@ -130,6 +130,7 @@ DeRTOS does not have these. Most wait for the hardware phase.
 | SM-R6 | The key in `boards/qemu/test-key.toml` is public. Nothing ships with it [ADR 0029] |
 | SM-R7 | A key is as large as the releases it must sign: a release is signed twice, once for each place, and a first stage trusts one key for good. A leaked or used-up key takes a new first stage [ADR 0029, ADR 0030] |
 | SM-R8 | A device is sent the build for the place it does not run from [ADR 0030] |
+| SM-R9 | The pinned compiler makes wrong code for RISC-V of some multiplications wider than 32 bits by a constant. `cargo xtask hoisted`, part of `ci`, refuses a build for the RISC-V board that has a multiplication of the form that goes wrong, in the kernel or in a task. Code for a RISC-V processor that is built another way is searched by its maker [`docs/verification/compiler.md`] |
 
 ## What the system does on a fault
 

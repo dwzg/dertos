@@ -14,6 +14,7 @@ mod compiler;
 mod deep;
 mod device;
 mod documents;
+mod hoisted;
 mod inject;
 #[path = "../../boards/qemu/layout.rs"]
 #[allow(
@@ -25,6 +26,7 @@ mod layout;
 mod stack;
 mod tasks;
 mod trace;
+mod twins;
 
 use device::{DEVICE, Listener, PROBE_ENDS};
 use std::error::Error;
@@ -98,6 +100,11 @@ const RUNS: &[Check] = &[
         "stack",
         "check that the kernel's stack has a bound that fits",
         || stack::check(None),
+    ),
+    (
+        "hoisted",
+        "check that no RISC-V program has a multiplication that the compiler gets wrong",
+        hoisted::check,
     ),
     (
         "reproducible",
@@ -392,8 +399,13 @@ fn build() -> Result {
 
 /// Builds the first stage and every program of every scenario for `board`.
 fn build_board(board: &Board) -> Result {
-    board.cargo(&["build", "--release"], &[])
+    board.cargo(&["build", "--release"], &["--config", EMIT])
 }
+
+/// Makes the build write LLVM's code of every program beside it, which
+/// `hoisted` reads. It is added to the flags of the build, which stay as
+/// they are.
+const EMIT: &str = "target.'cfg(target_os = \"none\")'.rustflags=[\"--emit=llvm-ir\"]";
 
 fn test() -> Result {
     run(
@@ -998,6 +1010,23 @@ fn tools_dir() -> PathBuf {
             .expect("home directory is known")
             .join(".local/share/dertos-tools"),
     }
+}
+
+/// Adds to `found` the files of `dir`, and of the directories in it, whose
+/// names end in one of `ends`.
+fn files(dir: &Path, ends: &[&str], found: &mut Vec<PathBuf>) -> Result {
+    for entry in fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            files(&path, ends, found)?;
+        } else if ends
+            .iter()
+            .any(|end| path_str(&path).is_ok_and(|p| p.ends_with(end)))
+        {
+            found.push(path);
+        }
+    }
+    Ok(())
 }
 
 fn path_str(path: &Path) -> Result<&str> {

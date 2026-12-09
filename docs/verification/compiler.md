@@ -1,15 +1,15 @@
 # Why the compiler is trusted as far as it is
 
-Status: first version, 2026-12-08, for Rust 1.100.0. The review of the
+Status: 2026-12-09, for Rust 1.100.0. The review of the
 compiler's known faults is repeated at every change of the compiler.
 
 ## TL;DR
 
-The proofs are about the program before the compiler makes machine code of it, and the compiler is not qualified. So the compiled core is compared with an independently written model, on each of the three kinds of processor, in more than three million cases. That finds a wrong translation of the proven code that shows in one of these cases. It does not show that the compiler is right. The compiler has 69 open reports of wrong code today. 64 concern other processors or things that the shipped code does not use. Five could concern any program, and one of those does produce wrong code with our compiler for our processors, though not with the settings that DeRTOS is built with. Those settings are now checked in every build. The compiler's own tests are run too: built from its source it passes them where they can run, and every test that fails for our targets or with our settings has a reason that is written down; but none of them runs code on one of our processors. In a kernel the scenarios take a quarter of the core's branches both ways.
+The proofs are about the program before the compiler makes machine code of it, and the compiler is not qualified. So the compiled core is compared with an independently written model, on each of the three kinds of processor, in more than three million cases. That finds a wrong translation of the proven code that shows in one of these cases. It does not show that the compiler is right. The compiler has 69 open reports of wrong code today. 64 concern other processors or things that the shipped code does not use. Five could concern any program, and one of those does produce wrong code with our compiler for our processors, though not with the settings that DeRTOS is built with. Those settings are now checked in every build. The compiler's own tests are run too: built from its source it passes them where they can run, and every test that fails for our targets or with our settings has a reason that is written down. The tests of its `core` library are run for the three targets under an emulator, 2789 for each, and pass with our settings. Built the default way one of them fails for RISC-V, and it led to a fault of the code generator that is there with our settings too: some multiplications wider than 32 bits by a constant give a wrong product. No program of DeRTOS has such a multiplication, and every build is now searched for one. In a kernel the scenarios take a quarter of the core's branches both ways; the comparison with the model takes four fifths both ways in its own image (counted for two of the three boards).
 
 ## ELI5
 
-We wrote a recipe and proved that the recipe is right. But a cook, the compiler, turns the recipe into the meal, and cooks make mistakes. We cannot prove that the cook is perfect. So we taste the meal: three million bites, each compared with what a second, simpler recipe says it should taste like. And we read the list of mistakes that this cook is known to make, and check that none of them is in our kitchen. We also let the cook sit the cooking school's own exam again, in our kitchen, and ask about every question that goes wrong.
+We wrote a recipe and proved that the recipe is right. But a cook, the compiler, turns the recipe into the meal, and cooks make mistakes. We cannot prove that the cook is perfect. So we taste the meal: three million bites, each compared with what a second, simpler recipe says it should taste like. And we read the list of mistakes that this cook is known to make, and check that none of them is in our kitchen. We also let the cook sit the cooking school's own exam again, in our kitchen, and ask about every question that goes wrong. One question showed a real mistake: on one of our three stoves this cook gets a certain kind of multiplication wrong. Our recipe has none of that kind, and every meal is now checked for it.
 
 ## The gap
 
@@ -122,10 +122,19 @@ every number of a task against the length of its table, and the shell
 never passes a wrong one. The lists, by line and by instruction, are in
 `target/branches/`.
 
-What would meet the measurement: the same count for the `selftest` image,
-whose cases are enumerated; it is not made yet, because with the
-emulator's log that image runs for more than a quarter of an hour. It
-would still say nothing about a kernel, which is a translation of its
+For the `selftest` image, whose cases are enumerated, the same count
+(`cargo xtask branches <board> selftest`; with the emulator's log the
+image runs for about an hour) gives:
+
+| Board | Branches of the core | Both ways | One way | Not reached |
+|---|---|---|---|---|
+| mps2-an505 (Cortex-M33) | 286 | 235 | 45 | 6 |
+| riscv32-virt (RV32IMAC) | 364 | 287 | 68 | 9 |
+
+By line of the source 132 of 145 and 147 of 158 go both ways, and none is
+not reached. The Cortex-M4 board is not counted yet. So the comparison
+with the model comes near the measurement for its own translation of the
+core, and it says nothing about a kernel, which is a translation of its
 own. For the kernels the measurement shows what tests of behaviour reach,
 and that is the reason for step 3 of ADR 0031.
 
@@ -136,7 +145,8 @@ without a branch is not seen. The tasks and the shell are not counted.
 
 `cargo xtask compiler` builds the pinned compiler from the source of its
 release (LLVM included; the source must be of the commit that the
-installed compiler names), and runs its test suites three times. On
+installed compiler names), runs its test suites three times, and then the
+tests of the `core` library for the three targets (next section). On
 2026-12-09, for 1.100.0, on Linux for x86-64:
 
 | Run | Suites | Passed | Failed |
@@ -147,8 +157,8 @@ installed compiler names), and runs its test suites three times. On
 | | optimisation of the intermediate code | 2 | 378 |
 | The tests of the language, with the settings of the build | language | 21 841 | 37 |
 
-The command fails if a test fails that `xtask/src/compiler.rs` has no
-reason for, and its report (`target/compiler-tests/report.md`) names
+The command fails if a test fails that `xtask/src/compiler.rs` or
+`xtask/src/twins.rs` has no reason for, and its report (`target/compiler-tests/report.md`) names
 every failing test under its reason:
 
 - **1161 need the standard library**, which the three targets do not
@@ -179,15 +189,12 @@ what it writes for the three targets is as some five hundred tests expect.
 
 What it does not show:
 
-- **No test is run on a target.** The compiler's project has no way to
-  run its suites on a processor without an operating system, and tests
-  none of the three targets by running code. Tests that run are run for
-  x86-64, whose back end DeRTOS does not use; they exercise the front end
-  and the optimiser that all targets share.
-- **The tests of the `core` library are not run** for the targets. They
-  need the standard library and a test runner. A way is known (a twin of
-  each target that has Linux as its system, run in an emulator of
-  programs) and is not built.
+- **None of these suites is run on a target.** The compiler's project has
+  no way to run its suites on a processor without an operating system,
+  and tests none of the three targets by running code. Tests that run are
+  run for x86-64, whose back end DeRTOS does not use; they exercise the
+  front end and the optimiser that all targets share. The tests of the
+  `core` library, below, are what runs code made for the targets.
 - **The compiler that was tested is not the compiler that is installed.**
   It is built from the same source, by another compiler, on another
   machine; whether the two are the same program is not compared.
@@ -197,6 +204,54 @@ What it does not show:
   prints one number; the scenarios of DeRTOS do more on the same
   emulator, so it is not run.
 - **No test of our own per construct of the language** yet.
+
+## The tests of the `core` library, for the targets
+
+The library `core` is the part of the compiler's libraries that DeRTOS
+links, and it has 2794 tests of its own. They need what the targets do
+not have: a harness, a heap, a way to print. So each target gets a twin.
+A twin's description is the compiler's own description of the target with
+Linux and the C library musl added; nothing is changed that decides which
+instructions are made. The compiler that was built from source builds
+`core`, the standard library and the tests for the twin, and the user
+mode of QEMU runs them. Each test runs in a process of its own, because a
+test that fails stops the program, as it does on a device. On 2026-12-09:
+
+| Target | Built | Tests | Left out by the tests themselves | Passed | Failed |
+|---|---|---|---|---|---|
+| thumbv8m.main-none-eabi | as DeRTOS is | 2794 | 5 | 2789 | 0 |
+| | the default way | 2794 | 5 | 2789 | 0 |
+| thumbv7em-none-eabi | as DeRTOS is | 2794 | 5 | 2789 | 0 |
+| | the default way | 2794 | 5 | 2789 | 0 |
+| riscv32imac-unknown-none-elf | as DeRTOS is | 2794 | 5 | 2789 | 0 |
+| | the default way | 2794 | 5 | 2788 | 1 |
+
+"As DeRTOS is" means optimisation for size, one unit, overflow checks and
+no jump tables, for the tests and for the libraries under them. "The
+default way" is a release build as cargo makes it, at level 3; the `core`
+that comes with the compiler, which the images link, was built at that
+level.
+
+The one failure is a fault of the compiler; "The compiler's known faults"
+below has it.
+
+What the twins are not:
+
+- **For Arm the emulated processor is not an M-profile one.** Linux keeps
+  a pointer for each thread in a register that Cortex-M does not have, so
+  the user mode of the emulator runs an A-profile processor, and the C
+  library is ARMv7-A code. The code under test is the Thumb-2 code that
+  the compiler makes for the M-profile target; an A-profile processor
+  runs those instructions as they are. An instruction that only M-profile
+  has would stop a test; none did. For RISC-V the emulated processor has
+  the instructions of RV32IMAC and no others.
+- **A twin is another target for the compiler's front end.** Code that
+  asks which system it is built for is built for Linux. `core` asks that
+  in few places; the standard library and the harness, which are not what
+  is tested, ask it everywhere.
+- **Variables of a thread exist on the twin** and not on the target; the
+  harness and the standard library use them.
+- **An emulator, as everywhere here.**
 
 ## What this does not show
 
@@ -247,8 +302,9 @@ The five:
 
 What follows from this:
 
-- The pinned compiler has at least one known fault that turns correct,
-  safe Rust into wrong code for our processors. That it does not show
+- The pinned compiler has at least two faults that turn correct, safe
+  Rust into wrong code for our processors: this one, and the one found
+  here (next section). That it does not show
   with our settings is an observation about one example, not a property
   of the settings. This is the case that the comparison on the targets
   is for, and it is why the settings are checked.
@@ -258,6 +314,44 @@ What follows from this:
   argument.
 - Two of the five could not be tried. For them there is the comparison
   on the targets and nothing else.
+
+### A fault that the tests of `core` found
+
+Found on 2026-12-09, by the one failing test above. Not found among the
+reports of LLVM or of the compiler in one search. Not reported.
+
+- **What.** For RV32, LLVM 23.1.5 makes wrong code of some
+  multiplications wider than 32 bits by a constant: part of the constant
+  is lost. `x * (2^63 + 2^11)` on 64 bits comes out as `x * 2^11`.
+- **When.** The multiplication must reach the code generator as one by a
+  constant, and the pass "constant hoisting" must move the constant out
+  of its place, which it was seen to do when the constant is used twice.
+  Constants of two set bits and `2^63 + 3` were seen to go wrong; one
+  without such a shape was right. With hoisting switched off all cases
+  are right. The code generator is wrong at its levels 1 to 3 and right
+  at 0. The cause inside LLVM is not found.
+- **Where not.** The same code for Arm is right. A multiplication that is
+  checked for overflow, which is what `*` is in a build of DeRTOS, has
+  another form and was right; `wrapping_mul` has the form that goes wrong.
+- **It is there with the settings of DeRTOS.** With such a multiplication
+  planted in the function that prints numbers, the scenarios print 2048
+  on the RISC-V board where the Cortex-M33 board prints
+  9 223 372 036 854 777 856.
+- **DeRTOS has no such multiplication.** `cargo xtask hoisted`, part of
+  `cargo xtask ci`, asks the code generator for the code of every program
+  and library for the RISC-V board after that pass, and fails on a
+  multiplication wider than 32 bits by a constant that the pass moved: 73
+  files, none. The search is wider than the fault as it was seen, because
+  the cause is not known; for the same reason it may be too narrow. A
+  planted multiplication must make it fail (`cargo xtask deep`).
+- **The `core` that the images link was built upstream** at level 3, so
+  its code is not what this build made. What of it the images take is
+  optimised again with the whole program and is among the 73 files; the
+  routines for division and for copying memory are not.
+
+The case, 17 lines of LLVM's code, is in `xtask/src/hoisted.rs`. This is
+the kind of fault that the comparison on the targets is for, and it would
+have found it only in a case that it enumerates.
 
 ## Changing the compiler
 
@@ -272,12 +366,15 @@ What follows from this:
    fourth group name.
 4. A setting of `SETTINGS` in `xtask/src/assurance.rs` changes only with
    this review repeated for the new value.
-5. `cargo xtask compiler`, on a machine with a C++ compiler, CMake,
-   Ninja, Python and clang, and 15 GiB of disk; a quarter of an hour the
-   first time. A test that fails and has no reason in
-   `xtask/src/compiler.rs` is looked at, and gets a reason or stops the
-   change. Replace the table above.
-6. `cargo xtask branches`, and replace its table.
+5. `cargo xtask compiler`, on a Linux machine with a C++ compiler, CMake,
+   Ninja, Python, clang and the headers of GLib, and 20 GiB of disk; half
+   an hour the first time. A test that fails and has no reason in
+   `xtask/src/compiler.rs` or `xtask/src/twins.rs` is looked at, and gets
+   a reason or stops the change. Replace the two tables above.
+6. Try the case of `xtask/src/hoisted.rs` with the new code generator.
+   While it goes wrong the search stays; when it is right, the search,
+   its seeded fault and the reason for the failing test go.
+7. `cargo xtask branches`, and replace its table.
 
 A new version of Charon or Kani brings a new front end; for them the
 check is that the proofs and the model checks still pass.
@@ -297,9 +394,9 @@ stays worth running.
 
 ADR 0031: DeRTOS qualifies its tools for its own use. This document
 is part of a qualification plan and a tool manual (step 1). Of step 2
-the compiler's own tests and the count of branches are here; open are the
-tests of the `core` library run for the three targets, tests of our own
+the compiler's own tests, the tests of the `core` library for the three
+targets and the count of branches are here; open are tests of our own
 for each construct of the language that the shipped code uses, and the
-count of branches for `selftest`. For the proven core the machine code
+cause of the fault found. For the proven core the machine code
 itself is to be checked, so that the compiler need not be believed (step
 3, research; stopped for now).

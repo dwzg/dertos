@@ -39,10 +39,17 @@ the compiler that `compiler.md` rests on is changed: optimisation for size,
 the program as one unit, overflow checks on (`[profile.release]` in
 `Cargo.toml`) and no jump tables (`.cargo/config.toml`).
 
-`cargo xtask compiler` (the compiler's own tests, `compiler.md`) is not
-part of `ci`. It needs a C++ compiler, CMake, Ninja, Python 3, clang and
-`llvm-ar`, in no particular version: they build the compiler that is
-tested, not anything that ships.
+`cargo xtask compiler` (the compiler's own tests and those of `core`,
+`compiler.md`) is not part of `ci`, and runs on Linux only. It needs a C++
+compiler, CMake, Ninja, Make, Python 3, clang with `llvm-ar`, the headers
+of GLib, `curl` and `sha256sum`, in no particular version: they build the
+compiler that is tested and what its tests run on, not anything that
+ships. It fetches by itself, and compares with a SHA-256 in
+`xtask/src/twins.rs`, the source of QEMU in the version of the table,
+whose user mode it builds, and of the C library musl 1.2.5.
+
+`cargo xtask hoisted` uses `llc`, which comes with the pinned Rust
+(`llvm-tools`).
 
 ## Installation (macOS with Homebrew)
 

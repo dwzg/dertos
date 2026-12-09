@@ -5,11 +5,12 @@
 //! test suites are run three times: as they are for the machine that
 //! builds; the suites that only compile, for the three targets; and the
 //! tests of the language with the settings that DeRTOS is built with.
-//! Every test that fails must be one that this file explains, or the
-//! command fails. What it says about the compiler, and what it does not,
+//! Then the tests of the `core` library are run for the targets
+//! (`twins.rs`). Every test that fails must be one that is explained here
+//! or there, or the command fails. What it says about the compiler, and what it does not,
 //! is in `docs/verification/compiler.md`.
 
-use crate::{BOARDS, capture, root, tools_dir};
+use crate::{BOARDS, capture, root, tools_dir, twins};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs::{self, File};
@@ -31,7 +32,7 @@ const LANGUAGE: &str = "tests/ui";
 /// the language can be compiled with. Not among them: optimisation of the
 /// whole program at link time, which a test with a library of its own
 /// does not take.
-const SETTINGS: &[&str] = &[
+pub const SETTINGS: &[&str] = &[
     "-Copt-level=s",
     "-Ccodegen-units=1",
     "-Coverflow-checks=on",
@@ -266,6 +267,13 @@ fn logged(dir: &Path, program: &str, args: &[&str], log: &Path) -> crate::Result
 /// failing test with its reason. Fails if a test fails without a reason
 /// here, or if a suite did not run.
 pub fn check() -> crate::Result {
+    if !cfg!(target_os = "linux") {
+        return Err(
+            "the tests of `core` run under the emulator's user mode, which is for \
+                    Linux only"
+                .into(),
+        );
+    }
     let (version, commit) = pinned()?;
     let dir = tools_dir().join("rustc-src");
     let name = format!("rustc-{version}-src");
@@ -399,6 +407,14 @@ pub fn check() -> crate::Result {
                 .push(format!("{run}: {test}"));
         }
     }
+    twins::check(
+        &source,
+        &host,
+        &out,
+        &mut report,
+        &mut reasons,
+        &mut problems,
+    )?;
     report.push_str("\n## Every failing test, by its reason\n");
     for (reason, tests) in reasons {
         write!(report, "\n### {} tests: {reason}\n\n", tests.len())?;

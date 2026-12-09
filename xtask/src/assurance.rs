@@ -7,7 +7,9 @@ use std::fs;
 use std::path::Path;
 
 use crate::{BOARDS, DEVICE_CRATES, EXTRACTED_DIR, FIRST, Result, SCENARIOS, VERIFIED_CRATE};
-use crate::{build_board, capture, images, llvm_tool, privileged, root, run, run_with, tools_dir};
+use crate::{
+    EMIT, build_board, capture, images, llvm_tool, privileged, root, run, run_with, tools_dir,
+};
 
 /// The most flash (code and constant data) the kernel image of a scenario
 /// or the first stage may take, in bytes. The limit catches a step change,
@@ -169,7 +171,10 @@ pub fn reproducible() -> Result {
         let args = [
             &["build", "--release"],
             DEVICE_CRATES,
-            &["--target", board.target],
+            // The same command as the first build: with the flag that
+            // writes LLVM's code the instructions are the same, and the
+            // file differs in what is not loaded.
+            &["--target", board.target, "--config", EMIT],
         ]
         .concat();
         run_with(

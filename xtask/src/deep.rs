@@ -645,6 +645,20 @@ const INJECTED_FAULTS: &[(Fault, &str)] = &[
     ),
 ];
 
+/// A fault that the pinned compiler makes wrong code of for RISC-V, and
+/// `cargo xtask hoisted` must fail: on that board the scenarios then print
+/// 2048 where the others print 9223372036854777856.
+const HOISTED_FAULTS: &[(Fault, &str)] = &[(
+    Fault {
+        about: "A multiplication that the compiler gets wrong for RISC-V",
+        file: "crates/dertos-semihosting/src/lib.rs",
+        original: "let mut rest = number;",
+        seeded: "let mut rest = number.wrapping_mul(0x8000_0000_0000_0800) \
+                 ^ (number >> 7).wrapping_mul(0x8000_0000_0000_0800);",
+    },
+    "riscv32-virt",
+)];
+
 /// Faults that take the bound from the kernel's stack: each with a board,
 /// and `cargo xtask stack` must fail.
 const STACK_FAULTS: &[(Fault, &str)] = &[
@@ -793,6 +807,7 @@ fn seeded_shell_faults() -> Result {
     })?;
     caught_all(SHELL_FAULTS, "qemu", "the scenarios")?;
     caught_all(STACK_FAULTS, "stack", "the stack bound")?;
+    caught_all(HOISTED_FAULTS, "hoisted", "the search for it")?;
     caught_all(INJECTED_FAULTS, "inject", "the injected faults")
 }
 
@@ -911,7 +926,7 @@ pub fn apply() -> Result {
     let proofs = root().join("proofs");
     let in_proofs = PROOF_FAULTS.iter().map(|(fault, _)| (&proofs, fault));
     let workspace = root();
-    let in_shell = [SHELL_FAULTS, STACK_FAULTS, INJECTED_FAULTS];
+    let in_shell = [SHELL_FAULTS, STACK_FAULTS, HOISTED_FAULTS, INJECTED_FAULTS];
     let in_shell = in_shell.into_iter().flatten();
     let in_shell = in_shell.map(|(fault, _)| (&workspace, fault));
     let stale: Vec<_> = in_proofs

@@ -62,11 +62,11 @@ about a real device.
 
 | | |
 |---|---|
-| Argument | The compiler is not qualified. The compiled core is compared with a separately written model on each target, the settings are fixed, builds repeat, and the compiler's known faults were reviewed against what the code uses |
+| Argument | The compiler is not qualified. The compiled core is compared with a separately written model on each target, the settings are fixed, builds repeat, and the compiler's known faults were reviewed against what the code uses. The compiler's own tests and those of its `core` library are run, the second for the targets |
 | Evidence | REQ-PORT-001; 3 046 710 cases agree on each of three emulated processors, and on a real Cortex-M33 when run by hand (REQ-PORT-002, ADR 0032); `docs/verification/compiler.md` |
-| Check | `cargo xtask qemu` (scenario `selftest`), `cargo xtask kani`, `cargo xtask test`, `cargo xtask reproducible`, `cargo xtask tools` |
+| Check | `cargo xtask qemu` (scenario `selftest`), `cargo xtask kani`, `cargo xtask test`, `cargo xtask reproducible`, `cargo xtask tools`, `cargo xtask hoisted` |
 | Rests on | The cases that run. The model being wrong in the same way is unlikely, not excluded |
-| Open | One known fault of the pinned compiler gives wrong code for the targets with other settings. The core inside a kernel image is translated separately from the core inside `selftest`. A product that needs a qualified compiler has a step of its own (SM-R3). Planned: the project qualifies its tools itself, and for the core checks the machine code (ADR 0031) |
+| Open | One known fault of the pinned compiler gives wrong code for the targets with other settings. A second, found by this project on 2026-12-09, gives wrong code for RISC-V with these settings, for multiplications of a form that no program of DeRTOS has; every build is searched for the form (`cargo xtask hoisted`, SM-R9), and its cause is not known. The core inside a kernel image is translated separately from the core inside `selftest`. A product that needs a qualified compiler has a step of its own (SM-R3). Planned: the project qualifies its tools itself, and for the core checks the machine code (ADR 0031) |
 
 ### C4. The shell carries out what the core decides
 
