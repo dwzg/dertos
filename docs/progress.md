@@ -195,8 +195,12 @@ application. It comes after the phase with real hardware.
   places 36 of the 79 variables that the 19 loops need, and all of them
   for one loop. What is left to search for is small (`tools/carried.py`):
   in 13 of the 14 loops with a counter or a result to place, 2 to 20 ways
-  to give each a register that the loop carries, 90 in all. Whether one
-  of them proves is not tried.
+  to give each a register that the loop carries, 90 in all. For six loops of
+  one shape a tool tries every way and Lean keeps the one that proves
+  (`tools/find.py`, `lean/MC/Find/`): the machine's loop against the loop
+  that Aeneas made of the source, by one theorem proven once and one proof
+  script for all six. The descriptions of the loops are still typed in,
+  and thirteen loops of other shapes are not tried.
 
 ## The phase with real hardware (begun)
 

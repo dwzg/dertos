@@ -1013,6 +1013,70 @@ here. That, and not the search, is the open question now.
 <system> [table.md]` repeats it; `table.json` is written by `hints.py`
 beside its table, and the emulator is `qemu-system-riscv32`.
 
+### Six loops found: the checker picks the placement
+
+The question that the two counts left: does one of the candidates prove,
+and without text written for that loop? For six loops of the kernel's
+entry it does.
+
+`lean/MC/Find/Loop.lean` has what is proven once. `loop_leads` ties a loop
+of the machine to a loop of a model: if in every round of the model the
+machine goes from a state that a relation `R` ties to the model's values
+to a state that `R` ties to the next ones, or that `Q` ties to the result,
+then where the model's loop returns a value the machine arrives in a state
+that `Q` ties to it. What is left for one loop is one round. Beside it are
+a few facts about steps, bits and the model's numbers, none about a
+function.
+
+`tools/find.py` has a description of each loop, of the kind the other
+tools print: where it begins and leaves, the model's loop and its values,
+the registers that it carries, the size of an entry and where the entries
+end, and where the fields of an entry are, seen from the moving register.
+What it does not have is which carried register holds the result and
+which one moves through the entries. It writes every way out as a Lean
+file from one template, the statement and one proof script for all, and
+keeps the file that Lean accepts.
+
+| Loop | Of the source | Ways | Proven | Refused |
+|---|---|---|---|---|
+| 0x800058de | `idle::bound`: the least depth that a waiting task allows | 2 | 1 | 1 |
+| 0x80005972 | the same, a second time in the code | 2 | 1 | 1 |
+| 0x80004ef8 | `kernel::attentive`: no waiting task has a notification | 2 | 1 | 1 |
+| 0x80004ec6 | `kernel::permitted`: a channel between two tasks | 2 | 1 | 1 |
+| 0x80005586 | the same, with other registers | 2 | 1 | 1 |
+| 0x80005516 | `kernel::allowed`: a signal lets a task set notifications | 2 | 1 | 1 |
+
+Each theorem says: from a state at the first instruction in which the
+table lies in memory as described and the registers hold the model's
+values, if the loop that Aeneas made of the source returns a value, the
+machine arrives behind the loop with that value in the register. Three
+axioms of Lean, no solver; the twelve checks take two and a half minutes
+with six at once. In four of the six the result is one that the debug
+information does not place, and in all six the counter is.
+
+What had to be written while the six were done went into the part that is
+proven once: a closer for values that are a choice between words, and one
+fact about bits for `allowed`. The template did not change between the
+third loop and the sixth.
+
+What this does not show:
+
+- **The descriptions were typed in**, from the tables of `outline.py`,
+  `carried.py` and the layout of the debug information. Nothing in them
+  is believed, but no tool writes them yet.
+- **One shape of loop.** A register that moves through the entries of a
+  slice to an end, one value carried, nothing stored. Thirteen of the 19
+  loops of the core in this kernel are of other shapes: unrolled for the
+  two tasks of the system, with a result of two words, with a store, with
+  a loop or a call inside. None of those was tried.
+- **The loop alone.** The state before the loop is assumed; that the code
+  before it makes that state, and what the code after it does with the
+  result, is the walk of the sections above, which is still by hand.
+- **Memory.** The theorems say where the machine arrives and what the
+  result is, not that memory is unchanged.
+
+`DERTOS_JOBS=6 python3 tools/find.py` repeats it.
+
 ## How
 
 - `lean/MC/Machine.lean`: a machine with a program counter, 32 registers

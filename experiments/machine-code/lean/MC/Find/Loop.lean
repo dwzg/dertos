@@ -1,0 +1,113 @@
+import MC.Rv32
+import MC.Gen.Model
+
+/-!
+# A loop of the machine against a loop of a model
+
+Proven once, for every loop: if each round of the model that returns a
+value is matched by the machine going from a state that `R` ties to the
+model's values to a state that `R` ties to the next ones, or that `Q` ties
+to the result, then where the model's loop returns a value the machine
+arrives in a state that `Q` ties to it. What is left for one loop is one
+round.
+-/
+
+open Aeneas Aeneas.Std Result ControlFlow MC
+
+namespace MC.Find
+
+/-- Where the machine gets to in a round: to a state for the next round,
+or to one for the result. -/
+def Goes {α β : Type} (R : α → State → Prop) (Q : β → State → Prop) (s : State) :
+    ControlFlow α β → Prop
+  | .cont y => Leads s (R y)
+  | .done r => Leads s (Q r)
+
+theorem loop_leads {α β : Type} (mbody : α → Result (ControlFlow α β))
+    (R : α → State → Prop) (Q : β → State → Prop)
+    (round : ∀ x s, R x s → Gen.Returns (mbody x) (Goes R Q s)) :
+    ∀ x s, R x s → Gen.Returns (loop mbody x) fun r => Leads s (Q r) := by
+  refine loop.fixpoint_induct mbody
+    (fun f => ∀ x s, R x s → Gen.Returns (f x) fun r => Leads s (Q r)) ?_ ?_
+  · exact Lean.Order.admissible_pi _ fun x => Lean.Order.admissible_pi _ fun s =>
+      Lean.Order.admissible_pi _ fun _ =>
+        Lean.Order.admissible_apply (fun _ m => Gen.Returns m _) x (Gen.Returns.admissible _)
+  · intro f ih x s hR
+    refine Gen.Returns.bind (round x s hR) fun c hc => ?_
+    cases c with
+    | cont y =>
+      obtain ⟨n, t, hrun, hR'⟩ := hc
+      exact (ih y t hR').imp fun r h => Leads.then ⟨n, t, hrun, rfl⟩ fun u hu => hu ▸ h
+    | done r => exact Gen.Returns.ok_iff.mpr hc
+
+#print axioms loop_leads
+
+/-- A checked addition of the model that returns a value returns the sum. -/
+theorem add_returns {ty} (x y : UScalar ty) : Gen.Returns (x + y) fun z => z.val = x.val + y.val := by
+  refine Gen.Returns.iff.mpr fun z h => ?_
+  have := UScalar.add_equiv x y
+  rw [h] at this
+  exact this.2.1
+
+/-- Reading an entry of a slice that returns a value returns that entry. -/
+theorem index_returns {α : Type} (v : Slice α) (i : Usize) :
+    Gen.Returns (Slice.index_usize v i) fun x => ∃ h : i.val < v.val.length, x = v.val[i.val] :=
+  Gen.Returns.iff.mpr fun _ h => Gen.index_ok h
+
+/-- A step that arrives was the last one. -/
+theorem Steps.one {a b : Word} {c n : Nat} (h : Steps a b c n) (hn : 0 < n) (hc : 0 < c)
+    (e : a + BitVec.ofNat 32 c = b) : n = 1 := by
+  obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+  cases n with
+  | zero => rfl
+  | succ n => exact absurd e (of_eq_false (h.more hc))
+
+/-- A step that does not arrive leaves one step less, and at least one. -/
+theorem Steps.step {a b : Word} {c n : Nat} (h : Steps a b c n) (hn : 0 < n)
+    (e : ¬a + BitVec.ofNat 32 c = b) : Steps (a + BitVec.ofNat 32 c) b c (n - 1) ∧ 1 < n := by
+  obtain ⟨n, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by omega⟩
+  cases n with
+  | zero => exact absurd (of_eq_true h.last) e
+  | succ n => exact ⟨h.next, by omega⟩
+
+theorem Steps.of_eq {a b a' b' : Word} {c n n' : Nat} (h : Steps a b c n) (ea : a' = a)
+    (eb : b' = b) (en : n' = n) : Steps a' b' c n' := by subst ea eb en; exact h
+
+theorem ones_or (v : Word) : 4294967295#32 ||| v = 4294967295#32 := by
+  show BitVec.allOnes 32 ||| v = BitVec.allOnes 32
+  first | exact BitVec.allOnes_or | (ext i hi; simp)
+
+theorem lt_one (v : Word) : v < 1#32 ↔ v = 0#32 := by
+  constructor <;> intro h <;> bv_omega
+
+theorem zero_u32 : (0#u32).bv = 0#32 := rfl
+
+/-- The bits `b` without those of `x` are none: every bit of `b` is one of `x`. -/
+theorem andn_zero (x b : Word) : (x ^^^ 4294967295#32) &&& b = 0#32 ↔ b &&& x = b := by
+  rw [show (4294967295#32 : Word) = BitVec.allOnes 32 from rfl, BitVec.xor_allOnes]
+  constructor
+  · intro h; ext i hi; have := congrArg (fun v : Word => v[i]) h
+    simp only [BitVec.getElem_and, BitVec.getElem_not, BitVec.getElem_zero] at this ⊢
+    cases hb : b[i] <;> cases hx : x[i] <;> simp_all
+  · intro h; ext i hi; have := congrArg (fun v : Word => v[i]) h
+    simp only [BitVec.getElem_and, BitVec.getElem_not, BitVec.getElem_zero] at this ⊢
+    cases hb : b[i] <;> cases hx : x[i] <;> simp_all
+
+/-- Closes a goal about a value that is a choice between words, by taking
+every choice apart; where a choice cannot be, by what the words are as
+bits, and then as numbers. -/
+macro "choices" : tactic => `(tactic|
+  (simp only [lt_one, zero_u32, BitVec.or_eq_zero_iff, BitVec.xor_eq_zero_iff, andn_zero] at *
+   repeat' split
+   all_goals first
+     | rfl
+     | contradiction
+     | (simp_all; done)
+     | (exfalso
+        simp only [UScalar.eq_equiv_bv_eq, UScalar.bv_and] at *
+        simp_all; done)
+     | (exfalso
+        simp only [← BitVec.toNat_inj, UScalar.bv_toNat, UScalar.eq_equiv, not_and] at *
+        first | (simp_all; done) | omega)))
+
+end MC.Find
