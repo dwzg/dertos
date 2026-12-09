@@ -160,8 +160,12 @@ application. It comes after the phase with real hardware.
   hand. A spike in the other direction has begun
   (`experiments/machine-code/lean/MC/Gen/`): code made from the model
   that Aeneas gives of a function, with a proof whose steps are routine,
-  and nothing trusted that makes it. One function of the core has it so
-  far, without memory, and its program is still written by hand.
+  and nothing trusted that makes it. Two functions of the core have it:
+  one that only computes, whose proof is routine, and one that writes
+  the table of tasks, whose proof needed as much work by hand as the
+  proof about the compiler's bytes. Nothing writes the programs yet. The
+  spike ended there: what is missing is lemmas, made for every type,
+  about how it lies in memory.
 
 ## The phase with real hardware (begun)
 

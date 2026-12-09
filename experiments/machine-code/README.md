@@ -810,9 +810,9 @@ Two layers. The first is proven once:
 
 - `Gen/Returns.lean`: `Returns m p`, "if the model `m` returns a value, `p`
   holds of it", with a rule for loops that needs no measure of progress.
-- `Gen/Asm.lean`: programs made of instructions, sequence, choice and loop
-  (`Stmt`), what they mean as a function on states (`denote`), and their
-  translation to instructions (`compile`). `compile_correct`: where the
+- `Gen/Asm.lean`: programs made of instructions (with loads and stores of
+  a word), sequence, choice and loop (`Stmt`), what they mean as a function
+  on states (`denote`), and their translation to instructions (`compile`). `compile_correct`: where the
   instructions are in memory and `denote` returns a state, the machine
   comes to that state behind the last of them.
 - `Gen/Model.lean`: what each checked operation of a model says of the
@@ -821,29 +821,66 @@ Two layers. The first is proven once:
 - `Gen/Bytes.lean`: an encoder that proposes bytes. It is not trusted:
   the proof asks the machine's decoder what the bytes are.
 
-The second is per function, and is what a generator would write:
-`Gen/Checksum.lean` for `checksum::with`. `checksum_bytes`: where the 68
-bytes are in memory and the machine is at the first with `sum` in `a0`
-and `byte` in `a1`, if the model returns a value the machine comes to
-the address in `ra` with that value in `a0`, and has changed no memory
-and no register but `a0` and five temporary ones. Three axioms, four
-seconds.
+The second is per function. Two functions of the core have it:
 
-What it shows and what not:
+- `Gen/Checksum.lean`, `checksum::with`: one loop, no memory.
+  `checksum_bytes`: where the 68 bytes are in memory and the machine is at
+  the first with `sum` in `a0` and `byte` in `a1`, if the model returns a
+  value the machine comes to the address in `ra` with that value in `a0`,
+  and has changed no memory and no register but `a0` and five temporary
+  ones.
+- `Gen/Set.lean`, `kernel::set`: reads and writes a table of tasks and
+  writes an effect, laid out as the compiler lays them out for the rest of
+  the kernel (`MC.Layout`). `set_bytes` has the conclusion of `set_agrees`
+  above, for 84 bytes of our own: the table and the effect that the model
+  returns are in memory, nothing else has changed. A program names the
+  areas that it may write, a store outside them is a failure of its
+  meaning, and `compile_correct` wants the code outside them.
 
-- The proof of the function has no idea of its own. Its parts are the
-  program, which register holds which variable of the model each time
-  round (`Round`), and a fixed sequence of tactics.
-- Those parts are still written by hand here. The generator that writes
-  them from the model does not exist yet.
-- 17 instructions and 68 bytes, where rustc has 14 instructions and 38
-  bytes for the same function: no compressed instructions, constants
-  loaded outside the loop, one jump too many in a choice.
-- No memory yet: `Stmt` has no load and no store.
-- The theorem says nothing if the model fails or does not end; that the
-  model returns a value is what the proofs of the core show.
+Both rest on three axioms and take four and nine seconds to check.
+
+| | rustc | here |
+|---|---|---|
+| `checksum::with` | 14 instructions, 38 bytes | 17 instructions, 68 bytes |
+| `kernel::set` | 36 instructions, 94 bytes | 21 instructions, 84 bytes |
+
+The code here uses no compressed instructions. `kernel::set` is shorter
+because it has no path for a failure: the theorem is about the case in
+which the model returns a value, and that it does is what the proofs of
+the core show.
+
+What the spike shows:
+
+- Lean checks everything; the encoder, and whatever writes a program and
+  its proof, need no trust. The theorem is about bytes at any address, so
+  it does not change with the image or with the compiler's version, which
+  the proofs above do.
+- For a function that only computes, the proof has no idea of its own:
+  the program, which register holds which variable of the model each time
+  round a loop, and a fixed sequence of tactics (`follow`, `loop_follows`).
+
+What it does not show, and what stopped it:
+
+- **Nothing writes the programs and proofs yet.** Both are by hand here.
+  For `checksum::with` what is left is ordinary compiler work. No
+  generator was built.
+- **Data in memory needed a proof by hand.** `Gen/Set.lean` is 267 lines,
+  about as many as the proof about rustc's bytes (`Proof/KernelSet.lean`,
+  258). Following the model and running the program are routine; that the
+  table in memory is the model's table after the stores is argued case by
+  case, with lemmas about one type's layout that were written by hand
+  before. To make that routine, the lemmas about how a type lies in memory
+  and how a store to a field changes it would have to be generated for
+  every type. That is the open piece, and the condition for going on was
+  that no function needs a proof of its own.
+- The table has two tasks, as in the proofs above.
+- No calls, no stack, no second processor.
+- Code made this way has to be linked into a system whose other code a
+  compiler made, with its conventions. Not tried.
+- The theorem says nothing if the model fails or does not end.
 - What stays trusted: Lean's kernel, the statement, the processor model,
-  how the bytes get into the chip, the chip.
+  how the bytes get into the chip, the chip, and all code not made this
+  way.
 
 ## How
 

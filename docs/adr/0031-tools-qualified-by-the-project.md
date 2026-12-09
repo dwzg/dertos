@@ -608,6 +608,19 @@ loads addresses from the kernel's state, of which a walk from the first
 instruction has to know or assume something: the theorem that a walk
 passes `memcpy` by says where it writes and not what.
 
+What these stages cost was weighed on 2026-12-09. The proofs are about
+one image and largely by hand; those that say what code computes cover
+about a tenth of the kernel's entry. Stage 4 is not continued in this
+form. A spike tried the other direction (`lean/MC/Gen/` in the
+experiment): code made from the model that Aeneas gives, in a form whose
+translation to instructions is proven once, with nothing trusted that
+makes it. For a function that only computes the proof is routine. For a
+function that writes the table of tasks it needed as much work by hand
+as the proof about the compiler's bytes, and no generator was built. The
+spike ended there. What would have to exist first is lemmas, made for
+every type, about how it lies in memory. Whether step 3 goes on, and in
+which direction, is open.
+
 ## What this does not give
 
 - **A certificate.** The evidence is ours. An assessor of a product

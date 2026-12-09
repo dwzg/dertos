@@ -22,13 +22,15 @@ namespace MC.Gen
 
 open MC
 
-/-- The instructions that go on at the next one and read no address. -/
+/-- The instructions that go on at the next one. -/
 inductive Basic
   | lui (rd : Reg) (value : BitVec 20)
   | imm (f : Imm) (rd rs1 : Reg) (value : BitVec 12)
   | shift (f : Shift) (rd rs1 : Reg) (amount : BitVec 5)
   | op (f : Op) (rd rs1 rs2 : Reg)
   | mul (rd rs1 rs2 : Reg)
+  | lw (rd rs1 : Reg) (offset : BitVec 12)
+  | sw (rs1 rs2 : Reg) (offset : BitVec 12)
   deriving DecidableEq, Repr
 
 def Basic.instr : Basic → Instr
@@ -37,9 +39,30 @@ def Basic.instr : Basic → Instr
   | .shift f rd rs1 amount => .shift f rd rs1 amount
   | .op f rd rs1 rs2 => .op f rd rs1 rs2
   | .mul rd rs1 rs2 => .mul rd rs1 rs2
+  | .lw rd rs1 offset => .lw rd rs1 offset
+  | .sw rs1 rs2 offset => .sw rs1 rs2 offset
 
 /-- What an instruction does to a state, the place in the code left as it is. -/
 def Basic.run (b : Basic) (s : State) : State := (exec b.instr 4#32 s).jump s.pc
+
+/-- The bytes that a program may write: some areas, each so many bytes
+from an address on. -/
+abbrev Area := List (Word × Nat)
+
+/-- Whether an instruction stays inside the area with what it writes. -/
+def Basic.safe (w : Area) (b : Basic) (s : State) : Bool :=
+  match b with
+  | .sw rs1 _ offset => w.any fun a => decide ((s.get rs1 + offset.signExtend 32 - a.1).toNat + 4 ≤ a.2)
+  | _ => true
+
+/-- Two memories that are the same outside the area. -/
+def Outside (w : Area) (m m' : Word → BitVec 8) : Prop :=
+  ∀ x, (∀ a ∈ w, a.2 ≤ (x - a.1).toNat) → m x = m' x
+
+theorem Outside.refl (w : Area) (m : Word → BitVec 8) : Outside w m m := fun _ _ => rfl
+
+theorem Outside.trans {w : Area} {a b c : Word → BitVec 8} (h1 : Outside w a b) (h2 : Outside w b c) :
+    Outside w a c := fun x hx => (h1 x hx).trans (h2 x hx)
 
 inductive Stmt
   | basic (b : Basic)
@@ -69,15 +92,16 @@ def whileBody (c : Cond) (r1 r2 : Reg) (body : State → Result State) (s : Stat
     ok (cont t)
   else ok (done s)
 
-/-- The meaning of a program: the state that it leaves. -/
-def denote : Stmt → State → Result State
-  | .basic b, s => ok (b.run s)
+/-- The meaning of a program that may write the area `w`: the state that
+it leaves. A write outside the area is a failure. -/
+def denote (w : Area) : Stmt → State → Result State
+  | .basic b, s => if b.safe w s then ok (b.run s) else fail .panic
   | .skip, s => ok s
   | .seq first second, s => do
-    let t ← denote first s
-    denote second t
-  | .ite c r1 r2 yes no, s => if holds c (s.get r1) (s.get r2) then denote yes s else denote no s
-  | .while c r1 r2 body, s => loop (whileBody c r1 r2 (denote body)) s
+    let t ← denote w first s
+    denote w second t
+  | .ite c r1 r2 yes no, s => if holds c (s.get r1) (s.get r2) then denote w yes s else denote w no s
+  | .while c r1 r2 body, s => loop (whileBody c r1 r2 (denote w body)) s
 
 /-- The address `n` instructions on from zero. -/
 def far (n : Nat) : Word := BitVec.ofNat 32 (4 * n)
@@ -126,6 +150,28 @@ theorem At.head {mem : Word → BitVec 8} {a : Word} {i : Instr} {x : List Instr
 theorem At.tail {mem : Word → BitVec 8} {a : Word} {i : Instr} {x : List Instr} (h : At mem a (i :: x)) :
     At mem (a + 4#32) x := At.right (x := [i]) h
 
+/-- Instructions that are in every memory that is `mem` outside the area:
+no write of the program reaches them. -/
+def Code (w : Area) (mem : Word → BitVec 8) (a : Word) (is : List Instr) : Prop :=
+  ∀ m, Outside w m mem → At m a is
+
+theorem Code.left {w : Area} {mem : Word → BitVec 8} {a : Word} {x y : List Instr}
+    (h : Code w mem a (x ++ y)) : Code w mem a x := fun m hm => (h m hm).left
+
+theorem Code.right {w : Area} {mem : Word → BitVec 8} {a : Word} {x y : List Instr}
+    (h : Code w mem a (x ++ y)) : Code w mem (a + far x.length) y := fun m hm => (h m hm).right
+
+theorem Code.tail {w : Area} {mem : Word → BitVec 8} {a : Word} {i : Instr} {x : List Instr}
+    (h : Code w mem a (i :: x)) : Code w mem (a + 4#32) x := fun m hm => (h m hm).tail
+
+theorem Code.head {w : Area} {mem : Word → BitVec 8} {a : Word} {i : Instr} {x : List Instr}
+    (h : Code w mem a (i :: x)) (s : State) (hm : Outside w s.mem mem) (hp : s.pc = a) :
+    step s = some (exec i 4#32 s) := (h s.mem hm).head s rfl hp
+
+theorem Code.move {w : Area} {mem mem' : Word → BitVec 8} {a : Word} {is : List Instr}
+    (h : Code w mem a is) (hm : Outside w mem' mem) : Code w mem' a is :=
+  fun m h' => h m (h'.trans hm)
+
 /-- An instruction that goes on, on the machine: what it does to the state,
 at the next place. -/
 theorem written (s : State) (p : Word) (rd : Reg) (v : Word) :
@@ -144,14 +190,27 @@ theorem Basic.exec_eq (b : Basic) (s : State) (p : Word) :
   | op f rd rs1 rs2 =>
     cases f <;> simp only [Basic.run, Basic.instr, exec, State.jump_pc, State.jump_get, written]
   | mul rd rs1 rs2 => simp only [Basic.run, Basic.instr, exec, State.jump_pc, State.jump_get, written]
+  | lw rd rs1 offset =>
+    simp only [Basic.run, Basic.instr, exec, State.jump_pc, State.jump_get, State.jump_word, written]
+  | sw rs1 rs2 offset =>
+    simp only [Basic.run, Basic.instr, exec, State.jump_pc, State.jump_get, State.put_jump, State.jump_jump]
 
-theorem Basic.run_mem (b : Basic) (s : State) : (b.run s).mem = s.mem := by
+theorem Basic.run_outside (w : Area) (b : Basic) (s : State) (h : b.safe w s = true) :
+    Outside w (b.run s).mem s.mem := by
   cases b with
-  | lui rd value => simp [Basic.run, Basic.instr, exec]
-  | imm f rd rs1 value => cases f <;> simp [Basic.run, Basic.instr, exec]
-  | shift f rd rs1 amount => cases f <;> simp [Basic.run, Basic.instr, exec]
-  | op f rd rs1 rs2 => cases f <;> simp [Basic.run, Basic.instr, exec]
-  | mul rd rs1 rs2 => simp [Basic.run, Basic.instr, exec]
+  | lui rd value => intro x _; simp [Basic.run, Basic.instr, exec]
+  | imm f rd rs1 value => intro x _; cases f <;> simp [Basic.run, Basic.instr, exec]
+  | shift f rd rs1 amount => intro x _; cases f <;> simp [Basic.run, Basic.instr, exec]
+  | op f rd rs1 rs2 => intro x _; cases f <;> simp [Basic.run, Basic.instr, exec]
+  | mul rd rs1 rs2 => intro x _; simp [Basic.run, Basic.instr, exec]
+  | lw rd rs1 offset => intro x _; simp [Basic.run, Basic.instr, exec]
+  | sw rs1 rs2 offset =>
+    intro x hx
+    simp only [Basic.safe, List.any_eq_true, decide_eq_true_eq] at h
+    obtain ⟨a, ha, h⟩ := h
+    have hx := hx a ha
+    simp only [Basic.run, Basic.instr, exec, State.jump_mem, State.put_jump]
+    exact State.put_mem_ne _ _ (by clear * - h hx; bv_omega)
 
 /-- What is behind a register after a write. -/
 theorem reg_set (s : State) (r q : Reg) (v : Word) :
@@ -178,7 +237,9 @@ theorem Basic.run_eq (b : Basic) (s : State) :
       | .op .srl rd rs1 rs2 => s.set rd (s.get rs1 >>> ((s.get rs2).toNat % 32))
       | .op .or rd rs1 rs2 => s.set rd (s.get rs1 ||| s.get rs2)
       | .op .and rd rs1 rs2 => s.set rd (s.get rs1 &&& s.get rs2)
-      | .mul rd rs1 rs2 => s.set rd (s.get rs1 * s.get rs2) := by
+      | .mul rd rs1 rs2 => s.set rd (s.get rs1 * s.get rs2)
+      | .lw rd rs1 offset => s.set rd (s.word (s.get rs1 + offset.signExtend 32))
+      | .sw rs1 rs2 offset => s.put (s.get rs1 + offset.signExtend 32) (s.get rs2) := by
   have back : ∀ (rd : Reg) (v : Word), ((s.jump (s.pc + 4#32)).set rd v).jump s.pc = s.set rd v := by
     intro rd v
     cases s
@@ -189,6 +250,8 @@ theorem Basic.run_eq (b : Basic) (s : State) :
   | shift f rd rs1 amount => cases f <;> simp only [Basic.run, Basic.instr, exec, back]
   | op f rd rs1 rs2 => cases f <;> simp only [Basic.run, Basic.instr, exec, back]
   | mul rd rs1 rs2 => simp only [Basic.run, Basic.instr, exec, back]
+  | lw rd rs1 offset => simp only [Basic.run, Basic.instr, exec, back]
+  | sw rs1 rs2 offset => cases s; rfl
 
 /-- A branch, by whether its comparison holds. -/
 theorem exec_branch (c : Cond) (r1 r2 : Reg) (offset : BitVec 13) (s : State) :
@@ -224,27 +287,31 @@ theorem backward_jump (n : Nat) (h : n ≤ 1000) :
   (repeat' split) <;> omega
 
 /-- The translation is right: where the instructions of a program are in
-memory, the machine comes from the first of them to the place behind the
-last, in the state that the meaning of the program returns. -/
-theorem compile_correct (c : Stmt) : ∀ (s : State) (p : Word), (compile c).length ≤ 1000 →
-    At s.mem p (compile c) →
-    Returns (denote c s) fun t =>
-      t.mem = s.mem ∧ Leads (s.jump p) (· = t.jump (p + far (compile c).length)) := by
+memory, outside the area that it may write, the machine comes from the
+first of them to the place behind the last, in the state that the meaning
+of the program returns; and memory outside the area is as it was. -/
+theorem compile_correct (w : Area) (c : Stmt) : ∀ (s : State) (p : Word), (compile c).length ≤ 1000 →
+    Code w s.mem p (compile c) →
+    Returns (denote w c s) fun t =>
+      Outside w t.mem s.mem ∧ Leads (s.jump p) (· = t.jump (p + far (compile c).length)) := by
   induction c with
   | basic b =>
     intro s p _ hat
-    refine Returns.ok_iff.mpr ⟨b.run_mem s, ?_⟩
-    refine Leads.step (hat.head (s.jump p) (by simp) (by simp)) (Leads.here ?_)
-    simp [b.exec_eq, compile]
+    simp only [denote]
+    split
+    · rename_i hsafe
+      refine Returns.ok_iff.mpr ⟨b.run_outside w s hsafe, ?_⟩
+      refine Leads.step (hat.head (s.jump p) (by simpa using Outside.refl w s.mem) (by simp)) (Leads.here ?_)
+      simp [b.exec_eq, compile]
+    · rw [Result.fail_eq_vis]; exact Returns.vis
   | skip =>
     intro s p _ _
-    exact Returns.ok_iff.mpr ⟨rfl, Leads.here (by simp [compile])⟩
+    exact Returns.ok_iff.mpr ⟨Outside.refl w _, Leads.here (by simp [compile])⟩
   | seq first second ih1 ih2 =>
     intro s p hlen hat
     simp only [compile, List.length_append] at hlen hat ⊢
     refine Returns.bind (ih1 s p (by omega) hat.left) fun t ⟨hm, hl⟩ => ?_
-    have hat2 : At t.mem (p + far (compile first).length) (compile second) := hm ▸ hat.right
-    refine (ih2 t _ (by omega) hat2).imp fun u ⟨hm2, hl2⟩ => ⟨hm2.trans hm, ?_⟩
+    refine (ih2 t _ (by omega) (hat.right.move hm)).imp fun u ⟨hm2, hl2⟩ => ⟨hm2.trans hm, ?_⟩
     refine hl.then fun v hv => ?_
     subst hv
     rw [far_add, ← BitVec.add_assoc]
@@ -252,7 +319,7 @@ theorem compile_correct (c : Stmt) : ∀ (s : State) (p : Word), (compile c).len
   | ite c r1 r2 yes no ih1 ih2 =>
     intro s p hlen hat
     simp only [compile, List.length_cons, List.length_append] at hlen hat ⊢
-    have hstep := hat.head (s.jump p) (by simp) (by simp)
+    have hstep := hat.head (s.jump p) (by simpa using Outside.refl w s.mem) (by simp)
     rw [exec_branch, holds_opposite] at hstep
     simp only [State.jump_get, State.jump_pc, State.jump_jump] at hstep
     simp only [denote]
@@ -263,7 +330,7 @@ theorem compile_correct (c : Stmt) : ∀ (s : State) (p : Word), (compile c).len
       refine (ih1 s (p + 4#32) (by omega) hrest.left).imp fun t ⟨hm, hl⟩ => ⟨hm, ?_⟩
       refine Leads.step hstep (hl.then fun v hv => ?_)
       subst hv
-      have hjal := (hrest.right).head (t.jump (p + 4#32 + far (compile yes).length)) (by simp [hm])
+      have hjal := (hrest.right).head (t.jump (p + 4#32 + far (compile yes).length)) (by simpa using hm)
         (by simp)
       refine Leads.step hjal (Leads.here ?_)
       simp only [exec, State.jump_pc, State.jump_jump, State.set_zero, forward_jump _ (show (compile no).length + 1 ≤ 1000 by omega)]
@@ -272,7 +339,7 @@ theorem compile_correct (c : Stmt) : ∀ (s : State) (p : Word), (compile c).len
       bv_omega
     · rename_i hc
       simp only [hc, Bool.not_false, ite_true, forward_branch _ (show (compile yes).length + 2 ≤ 1000 by omega)] at hstep
-      have hno : At s.mem (p + far ((compile yes).length + 2)) (compile no) := by
+      have hno : Code w s.mem (p + far ((compile yes).length + 2)) (compile no) := by
         have := (hrest.right).tail
         rwa [show p + 4#32 + far (compile yes).length + 4#32 = p + far ((compile yes).length + 2) by
           simp only [far_add, show far 2 = 8#32 from rfl]; bv_omega] at this
@@ -287,11 +354,11 @@ theorem compile_correct (c : Stmt) : ∀ (s : State) (p : Word), (compile c).len
     intro s p hlen hat
     simp only [compile, List.length_cons, List.length_append, List.length_nil] at hlen hat ⊢
     simp only [denote]
-    refine (Returns.loop _ (fun x : State => x.mem = s.mem ∧ Leads (s.jump p) (· = x.jump p))
-      (fun r : State => r.mem = s.mem ∧ Leads (s.jump p) (· = r.jump (p + far ((compile body).length + 1 + 1)))) ?_ s
-      ⟨rfl, Leads.here rfl⟩)
+    refine (Returns.loop _ (fun x : State => Outside w x.mem s.mem ∧ Leads (s.jump p) (· = x.jump p))
+      (fun r : State => Outside w r.mem s.mem ∧ Leads (s.jump p) (· = r.jump (p + far ((compile body).length + 1 + 1)))) ?_ s
+      ⟨Outside.refl w _, Leads.here rfl⟩)
     intro x ⟨hxm, hxl⟩
-    have hstep := hat.head (x.jump p) (by simp [hxm]) (by simp)
+    have hstep := hat.head (x.jump p) (by simpa using hxm) (by simp)
     rw [exec_branch, holds_opposite] at hstep
     simp only [State.jump_get, State.jump_pc, State.jump_jump] at hstep
     have hrest := hat.tail
@@ -299,14 +366,14 @@ theorem compile_correct (c : Stmt) : ∀ (s : State) (p : Word), (compile c).len
     split
     · rename_i hc
       simp only [hc, Bool.not_true, Bool.false_eq_true, ite_false] at hstep
-      refine Returns.bind (ih x (p + 4#32) (by omega) (hxm ▸ hrest.left)) fun t ⟨hm, hl⟩ =>
+      refine Returns.bind (ih x (p + 4#32) (by omega) (hrest.left.move hxm)) fun t ⟨hm, hl⟩ =>
         Returns.ok_iff.mpr ⟨hm.trans hxm, ?_⟩
       refine hxl.then fun v hv => ?_
       subst hv
       refine Leads.step hstep (hl.then fun v hv => ?_)
       subst hv
       have hjal := (hrest.right).head (t.jump (p + 4#32 + far (compile body).length))
-        (by simp [hm, hxm]) (by simp)
+        (by simpa using hm.trans hxm) (by simp)
       refine Leads.step hjal (Leads.here ?_)
       simp only [exec, State.jump_pc, State.jump_jump, State.set_zero,
         backward_jump _ (show (compile body).length + 1 ≤ 1000 by omega)]

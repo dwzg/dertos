@@ -37,6 +37,9 @@ def encode (i : Instr) : BitVec 32 :=
     word [(n >>> 20, 31), (n >>> 1 &&& 0x3ff, 21), (n >>> 11 &&& 1, 20), (n >>> 12 &&& 0xff, 12),
       (rd.toNat, 7), (0b1101111, 0)]
   | .jalr rd rs1 o => word [(o.toNat, 20), (rs1.toNat, 15), (rd.toNat, 7), (0b1100111, 0)]
+  | .lw rd rs1 o => word [(o.toNat, 20), (rs1.toNat, 15), (2, 12), (rd.toNat, 7), (0b0000011, 0)]
+  | .sw rs1 rs2 o =>
+    word [(o.toNat >>> 5, 25), (rs2.toNat, 20), (rs1.toNat, 15), (2, 12), (o.toNat &&& 0x1f, 7), (0b0100011, 0)]
   | _ => 0
 
 /-- The bytes proposed for a program. -/
@@ -51,5 +54,16 @@ theorem At.of_loaded {mem : Word → BitVec 8} {base : Word} {image : Array (Bit
     (hdec : ∀ k (h : k < is.length), decodeAt image (4 * k) = some (is[k], 4#32)) : At mem base is := by
   intro k h s hm hpc
   exact fetch_at (hm ▸ hload) hpc (hdec k h) (by simp; omega)
+
+/-- The same of a program that writes: its bytes lie outside the area. -/
+theorem Code.of_loaded {w : Area} {mem : Word → BitVec 8} {base : Word} {image : Array (BitVec 8)}
+    {is : List Instr} (hload : Loaded mem base image) (hsize : 4 * is.length ≤ image.size)
+    (hdec : ∀ k (h : k < is.length), decodeAt image (4 * k) = some (is[k], 4#32))
+    (hout : ∀ i, i < image.size → ∀ a ∈ w, a.2 ≤ (base + BitVec.ofNat 32 i - a.1).toNat) :
+    Code w mem base is :=
+  fun _ hm => At.of_loaded (fun i hi => (hm _ (hout i hi)).trans (hload i hi)) hsize hdec
+
+/-- No byte: the area of a program that writes nothing. -/
+def nowhere : Area := []
 
 end MC.Gen

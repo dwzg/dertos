@@ -54,6 +54,26 @@ theorem lt_slt {ty} (x y : IScalar ty) : x < y ↔ x.bv.slt y.bv = true := by
   rw [IScalar.lt_equiv, BitVec.slt_iff_toInt_lt]
   rfl
 
+theorem index_ok {α : Type} {v : Slice α} {i : Usize} {x : α} (h : Slice.index_usize v i = ok x) :
+    ∃ hi : i.val < v.val.length, x = v.val[i.val] := by
+  unfold Slice.index_usize at h
+  split at h
+  · exact absurd h.symm (by rw [Result.fail_eq_vis]; exact ok_ne_vis)
+  · rename_i y hy
+    cases Result.ok_injective h
+    have : v.val[i.val]? = some x := hy
+    obtain ⟨hi, hx⟩ := List.getElem?_eq_some_iff.mp this
+    exact ⟨hi, hx.symm⟩
+
+theorem index_mut_ok {α : Type} {v : Slice α} {i : Usize} {r : α × (α → Slice α)}
+    (h : Slice.index_mut_usize v i = ok r) :
+    ∃ hi : i.val < v.val.length, r.1 = v.val[i.val] ∧ r.2 = Slice.set v i := by
+  unfold Slice.index_mut_usize at h
+  obtain ⟨x, hx, h⟩ := bind_eq_ok h
+  cases Result.ok_injective h
+  obtain ⟨hi, hx⟩ := index_ok hx
+  exact ⟨hi, hx, rfl⟩
+
 theorem add_returns {ty} (x y : IScalar ty) : Returns (x + y) fun z => z.bv = x.bv + y.bv :=
   Returns.iff.mpr fun _ h => add_ok h
 
