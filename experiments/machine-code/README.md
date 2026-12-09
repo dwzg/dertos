@@ -5,7 +5,7 @@ nothing in a shipped image depends on it.
 
 ## TL;DR
 
-One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. A fifth is a function of the kernel outside the proven core, `started`, which prepares the registers of a task, contains unsafe code of the board, and calls `memset`: Lean proves that its 62 instructions return what its source says, and the proof takes the call with the theorem about `memset` and goes on after the return. Two more functions of the compiler's library are proven as well: `memcmp`, and `memcpy`, which the kernel calls in 41 places, for two areas that lie alike in a word or are shorter than sixteen bytes. A sixth subject is the function with which the kernel reads what it keeps twice, `Twice::get`: 50 instructions with a frame of 272 bytes, a loop and three calls of those two. Lean proves that it returns the value exactly if every byte of the second copy is the byte of the first, inverted, and that it changes nothing but its frame and its result. The function that calls it, `saved`, is proven with that theorem: it gives the registers of a task, or halts the system if their two copies do not fit. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and seventeen of its thirty-one forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand. A first tool takes a part of that: for the kernel's entry, 2081 instructions with 31 loops, it finds the loops in the image and writes for 27 of them a theorem and its proof that the loop ends and changes nothing but the registers it names and, for the seven of them that store, the bytes it names; among them a loop with a loop inside and two that leave to two places. These are all the loops that call nothing and that the machine has every instruction of; on the kernel of a second system the tool reaches 22 of 27, and one loop there is beyond it. Lean checks them, and refuses the same statements with a register, some bytes, a place to leave to or an assumption left out. A first walk uses these theorems: through 124 instructions of the entry with five loops, it shows where the machine comes out and what it can have changed. What the loops compute, and the four others, are still a person's.
+One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. A fifth is a function of the kernel outside the proven core, `started`, which prepares the registers of a task, contains unsafe code of the board, and calls `memset`: Lean proves that its 62 instructions return what its source says, and the proof takes the call with the theorem about `memset` and goes on after the return. Two more functions of the compiler's library are proven as well: `memcmp`, and `memcpy`, which the kernel calls in 41 places, for two areas that lie alike in a word or are shorter than sixteen bytes. A sixth subject is the function with which the kernel reads what it keeps twice, `Twice::get`: 50 instructions with a frame of 272 bytes, a loop and three calls of those two. Lean proves that it returns the value exactly if every byte of the second copy is the byte of the first, inverted, and that it changes nothing but its frame and its result. The function that calls it, `saved`, is proven with that theorem: it gives the registers of a task, or halts the system if their two copies do not fit. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and seventeen of its thirty-one forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand. A first tool takes a part of that: for the kernel's entry, 2081 instructions with 31 loops, it finds the loops in the image and writes for 30 of them a theorem and its proof that the loop ends and changes nothing but the registers it names and, for the ten of them that store, the bytes it names; among them a loop with a loop inside, three that leave to two places, and three that call functions, which the proof passes by a theorem of each function. The one loop left prints, which the machine has no instruction for; on the kernel of a second system the tool reaches 22 of 27: its three loops that call have no theorem, because the functions' theorems are about the bytes of the first kernel, and one loop there is beyond the tool. Lean checks them, and refuses the same statements with a register, some bytes, a place to leave to or an assumption left out. A walk uses these theorems and those of the functions: through 325 instructions of the entry with seven loops and four calls, it shows where the machine comes out and what it can have changed. What the loops compute is still a person's.
 
 ## ELI5
 
@@ -484,8 +484,9 @@ protection, four `ebreak` with which the board prints, three `c.nop`. A
 walk stops in front of them.
 
 **The tool.** `tools/loops.py` reads the loops from the image, and for
-each one that calls nothing and has no instruction that the machine
-lacks, it writes a theorem and its proof. The statement has one form:
+each one that has no instruction that the machine lacks, and calls no
+function but one that has a theorem of the same form, it writes a
+theorem and its proof. The statement has one form:
 
 > If the function is loaded and the machine is at the loop, it comes to
 > the place after the loop, or to one of several if the loop leaves to
@@ -535,7 +536,31 @@ or Lean refuses it:
   assumes that the code is none of them. The straight code before the
   loop may store too, and then the theorem begins further back: the
   loop at `0x80005e7e` runs up to a 2 that is set fifteen instructions
-  before it, with nine stores into the frame between.
+  before it, with nine stores into the frame between. The tool goes
+  round the loop with the machine as long as constants decide its
+  branches, so it sees that a loop which goes round twice on a flag
+  stores through one register the first time and another the second.
+
+  *Call.* Three loops of the entry call functions: `memcpy`;
+  `Twice::get`; and `Kept::new` with `memcpy` behind it. Each of these
+  functions has a theorem in the loops' own form
+  (`lean/MC/Proof/KernelCalls.lean`): from its first instruction the
+  machine comes to the return address, in the state in which it began
+  but for these registers and these bytes. The walk stops where the
+  function begins and goes on behind it by that theorem, and the
+  registers and bytes of the function are among those of the loop. What
+  the function's theorem assumes, the loop's theorem assumes of the
+  registers at its own start, for every time that the function is
+  called: that the function's code is loaded and is none of the bytes
+  left open, and what the function needs of its arguments. Where that
+  is arithmetic, nothing is assumed. `Twice::get` needs its frame of
+  272 bytes below the stack pointer apart from its result, which the
+  loop puts at byte 216 above the stack pointer: that holds wherever
+  the stack is. That the result is apart from the table that the
+  function reads is assumed, because the table is at an address in
+  another register. Before the tool uses a function's theorem it
+  compares the bytes of the program at that address with the bytes that
+  the theorem is about.
 - **By rounds.** A walk that goes round goes every way through the
   second round once for every way through the first. The loop at
   `0x8000578c` has twenty ways through a round, so four hundred through
@@ -566,20 +591,25 @@ every round.
 |---|---|
 | a theorem, counted (steps of 1, 4, 8, 12 and 80), of a loop that stores nothing | 12 |
 | a theorem, counted, of a loop that stores | 4 |
-| a theorem, unrolled (one of them stores and leaves to two places, one has a loop inside) | 9 |
+| a theorem, unrolled, of a loop that calls nothing (one of them stores and leaves to two places, one has a loop inside) | 9 |
+| a theorem, unrolled, of a loop that calls (all three store, one leaves to two places) | 3 |
 | a theorem, by rounds (both store, one leaves to two places) | 2 |
-| nothing stated: it calls a function | 3 |
 | nothing stated: it has an instruction that the machine does not have | 1 |
 
-Lean also accepts a statement that says nothing, so for each of the 27
-the tool states the same with one register left out that the loop writes
-on every way through it. For each of the seven that store it also leaves
-bytes out: those of one round, or the last byte of an area. For each of
-the two that leave to two places it leaves one place out, and for the
-one with a loop inside what it assumes of that loop's count. Lean
-refuses all 37. The 27 theorems rest on the three axioms. Nobody wrote
+Lean also accepts a statement that says nothing, so for each theorem the
+tool states the same with something left out. For 29 of the 30 that is a
+register which the loop writes on every way through it; the other loop
+can leave before it has written one. For each of the ten that store it
+is bytes: those of one round, or the last byte of an area. For each of
+the three that leave to two places it is one place, for the one with a
+loop inside what it assumes of that loop's count, and for each of the
+three that call the first thing that it assumes for a function. Lean
+refuses all 46. The 30 theorems rest on the three axioms. Nobody wrote
 an address, a register or a line of proof for them:
-`lean/MC/Proof/KernelTrapLoops.lean`, about 550 lines, is the tool's.
+`lean/MC/Proof/KernelTrapLoops.lean`, about 590 lines, is the tool's.
+What a person wrote for the three loops that call is the theorem of each
+function, and an entry in a table of the tool that says of each theorem
+which registers it speaks of, what it leaves open and what it assumes.
 
 Writing the data takes two and a quarter minutes, and the tool ten
 minutes with six proofs tried at once. Most of that is the two loops
@@ -606,6 +636,14 @@ that register and another, and the tool follows a register through
 copies and constants only. The other four without a theorem call a
 function (three) or print (one).
 
+The step with calls left that count as it was. The three loops that call
+have no theorem there: the functions lie at other addresses in that
+kernel, the tool compares the bytes and finds none of the theorems to be
+about them. What a second build needs for its calls is the functions'
+theorems again, for its bytes; `memcpy` and `memcmp` come with the
+compiler and may well be the same bytes at another address, which no
+theorem here allows for.
+
 So the forms are not fitted to one image, but they were found on one,
 and a build with other tables showed at once what was missing. That
 result is not kept in the repository; `image.py` and `loops.py` with the
@@ -613,22 +651,28 @@ other program give it again.
 
 The tool needs a disassembler for RISC-V, which the container of the
 checks does not have. So the wrong statements are tried where the tool
-runs; what every run of `check.sh` checks is the 27 theorems.
+runs; what every run of `check.sh` checks is the 30 theorems.
 
 What this is not:
 
-- **It is not a proof about the entry.** One walk uses five of the
-  theorems (the next section); it covers 124 of the 2081 instructions.
+- **It is not a proof about the entry.** A walk uses seven of the
+  theorems (the next section); it covers 325 of the 2081 instructions.
   Whoever uses a counted one has to show its assumption, that the bound
   is a whole number of steps ahead.
-- **One of the 27 says less than it seems to.** The loop at `0x80004bac`
+- **One of the 30 says less than it seems to.** The loop at `0x80004bac`
   reads the two halves of the machine's time until two readings of the
   upper half agree. In this machine memory changes only when the code
   stores, so the loop leaves in its first round. The theorem is true of
   the bytes on this machine and says nothing about a timer that counts.
-- **Four loops have nothing.** Three call a function, and the tool does
-  not use what is proven of a function that a loop calls. One prints
-  with `ebreak`, which the machine does not have.
+- **One loop has nothing.** It prints with `ebreak`, which the machine
+  does not have.
+- **A loop that calls is proven with the functions of this build.** A
+  function's theorem is about its bytes at its address in this kernel.
+  In another build the function lies elsewhere and may be other code;
+  the tool then finds no theorem for it, and the loop has none. And a
+  loop's theorem carries what the function's theorem lacks: `memcpy` is
+  proven for two areas that lie alike in a word, so the loop that copies
+  into the kernel's state assumes that of the stack pointer.
 - **Of a loop that stores, the theorem says where, and not what.** What
   is in those bytes afterwards is what the loop is for. And where is an
   upper bound: for a loop that is not counted, the bytes named are all
@@ -691,10 +735,62 @@ written by hand at first. A wrong statement of it was accepted then, and
 rightly: it had assumed that its flag is clear when the loop is met, and
 holds without that. The tool's theorem does not assume it.
 
+**A longer walk, with calls.** A second theorem of the file, `entered`,
+begins further up, at `0x80004bba`, and goes on by the first where that
+begins:
+
+> If the entry, `memcpy` and `Kernel::read` are loaded and are none of
+> the bytes of five areas; the machine is at `0x80004bba`; the 1104
+> bytes from the stack pointer on do not run past the end of the memory;
+> the stack pointer and the address in `a1` are multiples of four; the
+> 96 bytes at that address are none of the 96 bytes from byte 928 of
+> the frame on; and `s2` is less than 2 ^ 29: then the machine comes to
+> `0x80004f72`, or to one of four places where the kernel gives up; in
+> the state in which it began but for 23 registers and the five areas,
+> which are 72 and 317 bytes of the frame, the 96 bytes from byte 928
+> on, 40 bytes at the address in `s1`, and 52 at the address in `s4`.
+
+That is 325 instructions of the entry with seven loops, and four calls
+on the way. One call, of `memcpy`, is in a loop that goes round twice;
+the walk passes that loop by the tool's theorem. Three stand between the
+loops: `memcpy` twice, and `Kernel::read`, which is given two words and
+their mirror and returns after six instructions if they fit, and calls
+the board's `halt` if not.
+The walk goes on behind each by the function's theorem. For
+`Kernel::read` that gives two places, the return address and the place
+in the function from where it halts, and the second is one of the four
+places where the walk ends.
+
+What a call costs to pass: for `memcpy`, that its area does not wrap
+round the end of the memory, and that the two areas lie apart and lie
+alike in a word. From the frame into the frame both are arithmetic, once
+the frame is assumed not to wrap. For the copy from the address in `a1`
+they are assumptions of the theorem, because the walk knows nothing of
+`a1`: it begins in the middle of the function.
+
+The proof is forty lines, and Lean checks the file in half a minute.
+Five wrong statements of it are refused as well: a register said to be
+as it was, one byte fewer of the frame, the place in `Kernel::read` left
+out, a frame of 1024 bytes that does not wrap in place of 1104, and an
+address in `a1` that is a multiple of two only. A sixth, with four bytes
+fewer at the address in `s1`, was refused only when its time was up,
+after fifteen minutes: there the arithmetic that has to say no is about
+one byte and five areas that may each wrap, and it does not say no
+quickly. That case is not among the nine that are run.
+
 What this is not: the walk does not say what the piece computes, so not
 that the kernel halts exactly when its state is not consistent. It
-begins behind a call, in the middle of the function, with nothing known
-of the registers; and it ends before the next call.
+begins in the middle of the function, with nothing known of the
+registers, and it ends before the next call. In front of it are two
+calls of functions that have no theorem a walk can pass (`mirror`, which
+is not proven, and `memcmp`), and the loop that reads the time. The walk
+begins behind that loop and not in front of it for a reason that is a
+limit of the loops' theorems: the theorem of that loop begins with the
+straight code before it, which also puts two addresses of the frame into
+`s4` and `s5`, and of a register that it writes a theorem says only that
+it holds some value. The walk needs those addresses later. Behind the
+walk the next call is of `images_intact`, which is proven, but not in
+the form that a walk passes.
 
 ## How
 
@@ -784,6 +880,19 @@ of the registers; and it ends before the next call.
   in [(a, n), …]` says the same with the `n` bytes from `a` on
   rewritten, for each area of the list (`State.frame_in`), and `ways_at`
   takes the ways of a walk that stand at one address.
+- A function is passed like a loop, by a theorem that gives the state
+  behind it as the state in front of it with some registers written and
+  some bytes rewritten, at the return address. For `memcpy` and
+  `Twice::get` that theorem follows from the one that says what the
+  function does; that no run of the machine changes what is behind `x0`
+  (`run_reg_zero`) is needed for it, because the older theorem speaks of
+  the registers that a function keeps, and `x0` is none of them. For a
+  function without a loop it is a walk on every way to the return
+  (`walk_out`). Where a walk uses such a theorem, `side` shows what the
+  theorem asks for: it is at hand, or it is arithmetic on two addresses
+  at constant distances from one register, or it follows from areas at
+  hand; and `settle` brings the state behind the call into order, with
+  the place to go on at worked out from the return address.
 
 ## What it does not show
 
@@ -887,10 +996,10 @@ of the registers; and it ends before the next call.
   the three of `memset` and the one of `started` it gives the registers,
   the stores and the ways out that the statements written by hand name.
   A second step is `tools/loops.py`, which writes that frame as a
-  theorem with its proof for 27 of the 31 loops of the kernel's entry.
+  theorem with its proof for 30 of the 31 loops of the kernel's entry.
   What a loop computes or stores is in none of them. A walk that uses
-  them is still written by hand, and a loop that calls a function has
-  no theorem.
+  them is still written by hand, and so is the theorem of a function
+  that a loop calls.
 - Nothing traps and no interrupt arrives: the functions do none of
   that. The machine has no privilege levels.
 
@@ -1061,6 +1170,26 @@ of the registers; and it ends before the next call.
   needed was a place where the ways meet again: the head of the loop,
   with a theorem for what follows from there. That is the form by
   rounds above.
+- **To compare by definition does not end.** Three times in the step
+  with calls a tactic asked Lean whether two things are the same by what
+  they are defined to be, and Lean began to compute with 32-bit numbers
+  as unary ones. `assumption` compared the goal with a fact about other
+  addresses; it now compares as written. `subst_vars` works out both
+  sides of an equation that names nothing, and met `2 < v - 2` for a
+  signed comparison of an unknown word, which `blt` had left among the
+  facts; the walk now has a substitution of its own that takes an
+  equation as it is written (`unname`). And a lemma for "a part of an
+  area at a constant distance" was tried on an area that begins at a
+  constant address, `0x80100098`, which Lean then tried to see as a sum.
+  Each time the error was "maximum recursion depth", which the `first`
+  and `try` of a tactic do not catch: the alternative after it is never
+  tried.
+- **A state has to be in order before a walk goes on.** Behind a loop
+  whose theorem leaves bytes open, the area is written with the state in
+  front of the loop, which is the whole walk so far. A walk that went on
+  from there did not end in ten minutes: every question about that area
+  had the walk inside it. With the state brought into order first
+  (`settle`) the same walk takes twenty seconds.
 - **The same name in two places.** The tactic that closes a loop's end
   was first called `framed`, as a tactic inside the proof of `started`
   is. Lean took the new one there, and that proof failed. Checking the
@@ -1073,7 +1202,7 @@ of the registers; and it ends before the next call.
 ./check.sh                        # checks every proof here; four minutes with six files at once
 ./build.sh                        # compiles and links again, writes the Lean data again
 python3 tools/layouts.py          # tries wrong layouts against the proofs, twenty minutes
-python3 tools/statements.py       # tries wrong statements of three functions and of the walk, nineteen minutes
+python3 tools/statements.py       # tries wrong statements of three functions and of the two walks, twenty-five minutes
 python3 tools/outline.py ../../target/riscv32imac-unknown-none-elf/release/check images_intact
                                   # the loops of a function of an image
 python3 tools/loops.py ../../target/riscv32imac-unknown-none-elf/release/check dertos_trap KernelTrap

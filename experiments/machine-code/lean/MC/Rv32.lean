@@ -839,8 +839,12 @@ elab "apart_base" : tactic => withMainContext do
     if t.isAppOfArity ``Apart 4 && t.getArg! 0 == goal.getArg! 0 then
       let h ← Term.exprToSyntax d.toExpr
       -- A part of an area at hand, at constant distances: no arithmetic over the context.
+      -- An address that is a constant itself is not tried as a distance from an address:
+      -- to see a number as such a sum does not end.
+      let constant := (← Meta.getBitVecValue? (t.getArg! 2)).isSome || (← Meta.getBitVecValue? (goal.getArg! 2)).isSome
       try
-        evalTactic (← `(tactic| first
+        if constant then evalTactic (← `(tactic| exact Apart.of_part $h (by decide_closed)))
+        else evalTactic (← `(tactic| first
           | exact Apart.of_offs $h (by decide_closed)
           | exact Apart.of_off $h (by decide_closed)
           | exact Apart.less $h (Nat.le_refl _) (by decide_closed)))
@@ -939,6 +943,38 @@ def running : TacticM (Expr × Bool × Option (BitVec 32)) := withMainContext do
   | _ => return (state, leads, none)
 
 open Lean Elab Tactic Meta in
+/-- What a `Leads` says of the state that is reached gets a name, so that
+no rule rewrites it while the state that runs is brought into order. -/
+def namePost : TacticM Unit := withMainContext do
+  let goal ← getMainGoal
+  let post := (← instantiateMVars (← goal.getType)).cleanupAnnotations.appArg!
+  unless post.isFVar do
+    let (_, goal) ← goal.generalize
+      #[{ expr := post, xName? := ← mkFreshUserName `post, hName? := ← mkFreshUserName `hpost }]
+    replaceMainGoal [goal]
+
+open Lean Elab Tactic in
+/-- The state that runs brought into order, where a theorem was used and
+no instruction taken: behind a call, the place to go on at is what the
+return address works out to. -/
+elab "settle" : tactic => do
+  namePost
+  evalTactic (← `(tactic| tidy))
+
+/-- What a theorem asks for where a walk uses it: it is at hand; or it is
+arithmetic on addresses at constant distances from one register, which
+needs nothing at hand; or it follows from areas at hand. What is at hand
+is compared as it is written: to compare two addresses by what they are
+defined to be does not end. -/
+macro "side" : tactic =>
+  `(tactic| first
+      | (tidy; done)
+      | (tidy; first
+          | with_reducible assumption
+          | (clear * -; first | bv_omega | (refine ⟨?_, ?_⟩ <;> bv_omega))
+          | apart_base))
+
+open Lean Elab Tactic Meta in
 /-- One instruction, found by where the machine is: the lemma for the
 instruction at `entry + k` is `step_k`, of the image that the proof has
 opened. What a `Leads` says of the state that is reached gets a name
@@ -948,13 +984,7 @@ elab "mstep" : tactic => do
   let entry ← realizeGlobalConstNoOverloadWithInfo (mkIdent `entry)
   let some ⟨32, entry⟩ ← getBitVecValue? (← getConstInfo entry).value!
     | throwError "the entry is not a constant"
-  if leads then withMainContext do
-    let goal ← getMainGoal
-    let post := (← instantiateMVars (← goal.getType)).cleanupAnnotations.appArg!
-    unless post.isFVar do
-      let (_, goal) ← goal.generalize
-        #[{ expr := post, xName? := ← mkFreshUserName `post, hName? := ← mkFreshUserName `hpost }]
-      replaceMainGoal [goal]
+  if leads then namePost
   let step := mkIdent (Name.mkSimple s!"step_{(pc - entry).toNat}")
   evalTactic (← `(tactic| minstr $step:ident))
 
@@ -1016,6 +1046,39 @@ theorem Steps.more' {a b : Word} {c n : Nat} (h : Steps a b c (n + 1 + 1)) (hc :
   eq_false fun e => of_eq_false (h.more hc) e.symm
 
 /-- A branch that the facts at hand do not decide: both ways lead on. -/
+theorem State.set_reg_zero (s : State) (r : Reg) (v : Word) : (s.set r v).reg 0#5 = s.reg 0#5 := by
+  unfold State.set
+  split
+  · rfl
+  · next h => exact ite_eq_right_of_eq_false _ _ (eq_false fun e => h e.symm)
+
+/-- No instruction changes what the state has behind `x0`: a write to that
+register leaves the state as it is. A statement that gives the state after
+some code as the state before it, with some registers written, needs it. -/
+theorem exec_reg_zero (i : Instr) (len : Word) (s : State) : (exec i len s).reg 0#5 = s.reg 0#5 := by
+  cases i <;> (try rename_i f _ _ _; cases f) <;> simp only [exec] <;> (try split) <;>
+    simp only [State.set_reg_zero, State.jump_reg, State.put_reg, State.store_reg]
+
+theorem step_reg_zero {s t : State} (h : step s = some t) : t.reg 0#5 = s.reg 0#5 := by
+  unfold step at h
+  cases hf : fetch s with
+  | none => rw [hf] at h; cases h
+  | some i => rw [hf] at h; cases h; exact exec_reg_zero _ _ _
+
+theorem run_reg_zero : ∀ (n : Nat) (s u : State), run n s = some u → u.reg 0#5 = s.reg 0#5
+  | 0, s, u, h => by cases h; rfl
+  | n + 1, s, u, h => by
+    cases hs : step s with
+    | none => rw [run_succ, hs] at h; cases h
+    | some t =>
+      rw [run_step hs] at h
+      rw [run_reg_zero n t u h, step_reg_zero hs]
+
+theorem Leads.zero {s : State} {P : State → Prop} (l : Leads s P) :
+    Leads s fun u => P u ∧ u.reg 0#5 = s.reg 0#5 := by
+  obtain ⟨n, u, hrun, hu⟩ := l
+  exact ⟨n, u, hrun, hu, run_reg_zero n s u hrun⟩
+
 theorem Leads.branch {c : Prop} [Decidable c] {a b : State} {P : State → Prop}
     (ha : c → Leads a P) (hb : ¬c → Leads b P) : Leads (if c then a else b) P := by
   by_cases h : c
@@ -1052,6 +1115,10 @@ elab "walk_all " stops:term,+ : tactic => do
       | throwError "the address is not a constant"
     pure stop
   walkAll stops (← IO.mkRef 1500)
+
+/-- As `walk`, on both ways of every branch that is not decided: to the
+end of the run on every way, as far as 1500 instructions. -/
+elab "walk_out" : tactic => do walkAll [] (← IO.mkRef 1500)
 
 open Lean Elab Tactic Meta in
 /-- `tac` on every way that is at the address `a`, and on no other: after
@@ -1110,10 +1177,33 @@ elab "walk_to " a:term : tactic => do
     | throwError "the address is not a constant"
   walkTo (some stop)
 
+open Lean Elab Tactic Meta in
+/-- Every name that stands for a value is replaced by that value. As
+`subst_vars`, but an equation is taken as it is written: `subst_vars`
+first works out by their definitions the two sides of an equation that
+names nothing, which does not end for a comparison of a word that is not
+known (`blt` leaves one among the facts). -/
+elab "unname" : tactic => do
+  let rec go : Nat → TacticM Unit
+    | 0 => pure ()
+    | fuel + 1 => do
+      let found ← withMainContext do
+        for d in ← getLCtx do
+          if d.isImplementationDetail then continue
+          let some (_, a, b) := (← instantiateMVars d.type).eq? | continue
+          if a.isFVar || b.isFVar then
+            try
+              replaceMainGoal [← subst (← getMainGoal) d.fvarId]
+              return true
+            catch _ => continue
+        return false
+      if found then go fuel
+  go 10000
+
 /-- The end of a run: the state that was reached, and what the statement
 says of it, with its registers looked up. -/
 macro "arrive" : tactic =>
-  `(tactic| (subst_vars;
+  `(tactic| (unname;
              first | refine ⟨_, run_zero _, ?_⟩ | refine Leads.here ?_;
              (try (simp only [State.set_get, State.jump_get, State.get_zero, State.set_pc,
                State.jump_pc, State.set_mem, State.jump_mem, State.store_get, State.put_get,

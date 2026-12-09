@@ -76,15 +76,31 @@ SAVED = [
      [("∀ x, 416 ≤ (x - (s.get 2#5 - 416#32)).toNat → 132", "∀ x, 144 ≤ (x - (s.get 2#5 - 144#32)).toNat → 132")]),
 ]
 
+# Of the walk's two theorems: `checked`, then `entered`, which uses it.
 WALK = [
-    ("`a6` can differ afterwards -> `s2` can, and `a6` is as it was",
-     [(".set 16#5 j16)", ".set 18#5 j16)"), ("15#5, 16#5, 17#5] : List Reg) in", "15#5, 18#5, 17#5] : List Reg) in")]),
-    ("52 bytes of the frame can differ afterwards -> 48", [("52", "48")]),
-    ("the bytes that can differ begin at byte 12 of the frame -> at byte 16",
-     [("t.get 2#5 + 12#32", "t.get 2#5 + 16#32")]),
-    ("the machine comes out at one of two places -> at the first",
-     [("(p = 0x80004f72#32 ∨ p = 0x80005016#32)", "p = 0x80004f72#32"),
+    ("`checked`: `a6` can differ afterwards -> `s2` can, and `a6` is as it was",
+     [(".set 16#5 j16).set 17#5 j17).jump p", ".set 18#5 j16).set 17#5 j17).jump p"),
+      ("15#5, 16#5, 17#5] : List Reg) in", "15#5, 18#5, 17#5] : List Reg) in")]),
+    ("`checked`: 52 bytes of the frame can differ afterwards -> 48",
+     [("(t.get 2#5 + 12#32) 52", "(t.get 2#5 + 12#32) 48"), ("(t.get 2#5 + 12#32, 52)", "(t.get 2#5 + 12#32, 48)")]),
+    ("`checked`: the bytes that can differ begin at byte 12 of the frame -> at byte 16",
+     [("(t.get 2#5 + 12#32) 52", "(t.get 2#5 + 16#32) 52"), ("(t.get 2#5 + 12#32, 52)", "(t.get 2#5 + 16#32, 52)")]),
+    ("`checked`: the machine comes out at one of two places -> at the first",
+     [("(p = 0x80004f72#32 ∨ p = 0x80005016#32) := by", "p = 0x80004f72#32 := by"),
       ("by first | exact Or.inl rfl | exact Or.inr rfl", "rfl")]),
+    ("`entered`: `s3` can differ afterwards -> `s2` can, and `s3` is as it was",
+     [(".set 19#5 j19)", ".set 18#5 j19)"), ("17#5, 19#5, 22#5", "17#5, 18#5, 22#5")]),
+    ("`entered`: 317 bytes of the frame can differ afterwards -> 316",
+     [(".patch (t.get 2#5 + 216#32) 317", ".patch (t.get 2#5 + 216#32) 316"),
+      ("(t.get 2#5 + 216#32, 317)", "(t.get 2#5 + 216#32, 316)")]),
+    ("`entered`: the machine comes out at one of five places -> not at the one in `Kernel::read`",
+     [("∨ p = 0x8000617c#32 ∨ p = 0x8000431e#32)", "∨ p = 0x8000617c#32)"),
+      ("exact Or.inr (Or.inr (Or.inr (Or.inl rfl))) | exact Or.inr (Or.inr (Or.inr (Or.inr rfl)))",
+       "exact Or.inr (Or.inr (Or.inr rfl))")]),
+    ("`entered`: 1104 bytes from the stack pointer on do not run past the end of the memory -> 1024",
+     [("(t.get 2#5).toNat + 1104 ≤ 2 ^ 32", "(t.get 2#5).toNat + 1024 ≤ 2 ^ 32")]),
+    ("`entered`: the address in `a1` is a multiple of four -> of two",
+     [("(t.get 11#5).toNat % 4 = 0", "(t.get 11#5).toNat % 2 = 0")]),
 ]
 
 PROOFS = {"started": ("KernelStarted", STARTED), "get": ("KernelGet", GET),

@@ -2,12 +2,13 @@
 """loops.py <program> <symbol> <Name>: theorems about the loops of a function,
 stated and proven without a person.
 
-For every loop of the function `symbol` in `program` that calls nothing,
-the tool tries to write a theorem: from the loop the machine comes to a
-place after it, with every register and every byte of memory as it was,
-but for the registers that the loop writes and the bytes that it can store
-to. What those hold is not said: that is what a person adds who needs it.
-The theorem is what lets a walk through the function go on behind the loop.
+For every loop of the function `symbol` in `program` the tool tries to
+write a theorem: from the loop the machine comes to a place after it, with
+every register and every byte of memory as it was, but for the registers
+that the loop writes and the bytes that it can store to. What those hold
+is not said: that is what a person adds who needs it. The theorem is what
+lets a walk through the function go on behind the loop. A loop may call
+functions, if each has such a theorem itself (`CALLEES`).
 
 A proof is tried in one of three forms, the second and the third from up to
 three places, until Lean accepts one. Each loop has a file of its own for that,
@@ -38,7 +39,22 @@ unrolled  The walk goes round as often as the values it meets say. That
           tool finds for every store a register of the state at the start
           that it goes through at a constant distance; the bytes left
           open are then those that lie between the stores through one
-          register.
+          register. Where the stores go is traced round the loop as far
+          as constants say which way the machine goes: a loop that goes
+          round on a flag twice stores through other registers the
+          second time.
+          Such a loop may call functions that have a theorem of this
+          kind in `KernelCalls.lean`, if the bytes of the program there
+          are the bytes that the theorem is about: the walk stops where
+          the function begins and goes on behind it by that theorem. The
+          registers and bytes that the function may write are then among
+          those of the loop. What the function's theorem assumes of
+          where its registers point, the loop's theorem assumes of the
+          registers at its start, each time that the function is
+          called, unless it is arithmetic: two addresses at constant
+          distances from one register lie apart, or alike, without an
+          assumption. It also assumes that the code of the function is
+          loaded and is none of the bytes left open.
 rounds    A walk that goes round goes every way through the second round
           once for every way through the first: twenty ways are four
           hundred. So here every round has a theorem of its own, which
@@ -67,12 +83,14 @@ tool tries wrong ones as well: the same with one register left out that
 the loop writes on every way through it; for a loop that stores, with the
 bytes of one round or the last byte of an area left out; for one that
 leaves to several places, with one place left out; for one with a loop
-inside that counts, with nothing assumed of what that loop counts. Lean
+inside that counts, with nothing assumed of what that loop counts; for one
+that calls, without the first thing that it assumes for a function. Lean
 must refuse each.
 """
 import re
 import subprocess
 import sys
+import tempfile
 
 import outline
 from trial import Trial, each, HERE
@@ -86,8 +104,59 @@ PLACE = re.compile(r"\w+,(-?\d+)\((\w+)\)")
 SECONDS = 600
 # How many values a register may be known to hold at one place, one for each way there.
 SEVERAL = 4
-# How many rounds of a loop get a theorem each.
+# How many rounds of a loop get a theorem each, and how many times round the tool tells apart.
 MOST = 4
+# The functions that a walk can pass by, by their images: the theorem of each in
+# `KernelCalls.lean`; the images that it wants loaded; the register whose constant
+# is the count that it takes, if it takes one; how many things it assumes; the
+# registers that it speaks of; those that it says the function may write; the
+# bytes that it says the function may write, each from a register and a constant
+# added, and so many (`None`: the count); and what it assumes of where the
+# registers point, which a theorem that uses it has to assume in its turn unless
+# it is arithmetic: `{0}` is the first address, `{nat[0]}` the number that it is.
+CALLEES = {
+    "KernelMemcpy": {
+        "theorem": "memcpy_passed", "loaded": ["KernelMemcpy"], "count": "a2", "sides": 5,
+        "reads": ["a0", "a1", "a2"], "writes": [5, 6, 11, 12, 13, 14, 15, 16, 17],
+        "areas": [("a0", 0, None)],
+        "needs": [([("a0", 0)], "{nat[0]} + {n} < 2 ^ 32"),
+                  ([("a0", 0), ("a1", 0)], "Apart ({0}) {n} ({1}) {n}"),
+                  ([("a0", 0), ("a1", 0)], "{n} < 16 ∨ {nat[0]} % 4 = {nat[1]} % 4")],
+    },
+    "KernelGet": {
+        "theorem": "get_passed", "loaded": ["KernelGet", "KernelMemcpy", "KernelMemcmp"], "count": None, "sides": 11,
+        "reads": ["sp", "a0", "a1"], "writes": [1, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 28, 29, 30, 31],
+        "areas": [("sp", -272, 272), ("a0", 0, 132)],
+        "needs": [([("sp", -272), ("a1", 0)], "Apart ({0}) 272 ({1}) 256"),
+                  ([("sp", -272), ("a0", 0)], "Apart ({0}) 272 ({1}) 132"),
+                  ([("a0", 0), ("a1", 0)], "Apart ({0}) 132 ({1}) 256"),
+                  ([("sp", 0)], "272 ≤ {nat[0]}"),
+                  ([("a0", 0)], "{nat[0]} + 132 < 2 ^ 32"),
+                  ([("a0", 0), ("a1", 0)], "{nat[0]} % 4 = {nat[1]} % 4")],
+    },
+    "KernelNew": {
+        "theorem": "new_passed", "loaded": ["KernelNew"], "count": None, "sides": 1,
+        "reads": ["a0"], "writes": [5, 6, 11, 17], "areas": [("a0", 0, 33)], "needs": [],
+    },
+}
+
+
+def callees(program):
+    """The functions of `CALLEES` that `program` has: by where each begins,
+    if the bytes there are the bytes that its theorem is about."""
+    sections = subprocess.run(["riscv64-elf-objdump", "-h", program], capture_output=True, text=True, check=True).stdout
+    base = next(int(l.split()[3], 16) for l in sections.splitlines() if l.split()[1:2] == [".text"])
+    with tempfile.NamedTemporaryFile() as out:
+        subprocess.run(["riscv64-elf-objcopy", "-O", "binary", "-j", ".text", program, out.name], check=True)
+        text = out.read()
+    found = {}
+    for image, callee in CALLEES.items():
+        lean = (HERE / f"lean/MC/Image/{image}Bytes.lean").read_text()
+        entry = int(re.search(r"def entry : Word := 0x([0-9a-f]+)#32", lean).group(1), 16)
+        code = bytes(int(b, 16) for b in re.findall(r"0x([0-9a-f]{2})\b", lean.split("def code")[1]))
+        if text[entry - base:entry - base + len(code)] == code:
+            found[entry] = {**callee, "entry": entry}
+    return found
 
 
 class Function:
@@ -96,6 +165,7 @@ class Function:
 
     def __init__(self, program, symbol):
         self.name, self.code = outline.function(program, symbol)
+        self.callees = callees(program)
         self.succ = outline.flow(self.code)
         self.dom, self.pred = outline.dominators(self.code[0][0], self.succ)
         self.at = {a: (op, args) for a, op, args in self.code}
@@ -107,6 +177,8 @@ class Function:
             for a in sorted(body):
                 if (r := outline.written(*self.at[a])):
                     writes.setdefault(r, []).append(a)
+                for r in (self.callee(a) or {}).get("writes", []):
+                    writes.setdefault(REG[r], []).append(a)
             self.loops[head] = {
                 "head": head,
                 "body": body,
@@ -124,6 +196,11 @@ class Function:
     def calls(self, a):
         op, args = self.at[a]
         return op in ("jal", "jalr") and outline.written(op, args) == "ra"
+
+    def callee(self, a):
+        """The function that the instruction at `a` calls, if it calls one
+        that a walk can pass by."""
+        return self.callees.get(outline.target(self.at[a][1])) if self.calls(a) else None
 
     def jumps(self, a):
         op, args = self.at.get(a, ("", ""))
@@ -145,8 +222,8 @@ class Function:
 
 def why_not(f, loop):
     """Why the tool tries nothing for a loop, if it does not."""
-    if loop["calls"]:
-        return "it calls a function"
+    if any(not f.callee(a) for a in loop["calls"]):
+        return "it calls a function that has no theorem by which a walk passes it"
     if loop["unknown"]:
         return "it has an instruction that the machine does not have"
     if loop["ends"]:
@@ -239,43 +316,89 @@ def before(f, loop, stores):
     return run
 
 
-def values(f, start, region, cut=(), given={}):
+def values(f, start, region, cut=(), given={}, back=()):
     """What every register holds where the machine comes to an instruction
     of `region` from `start`, as far as the tool can say it: one of a few
     registers of the state at `start`, or zero, and a constant added. A
-    value that it cannot say is `None`. The ways in `cut` are not gone;
-    the registers of `given` hold those constants at `start`."""
-    def after(held, op, args):
+    value that it cannot say is `None`. The ways in `cut` are not gone,
+    nor is the way of a branch that two constants decide otherwise; the
+    registers of `given` hold those constants at `start`.
+
+    What is said of an instruction is said for each time that the machine
+    is there, counted by the ways in `back` that it has gone: the branches
+    by which a loop goes round. So the tool goes round a loop with the
+    machine as long as constants say how; the last of `MOST` times stands
+    for every time after it. The result is by instruction and time."""
+    def fixed(v):
+        return next(iter(v))[1] if v is not None and len(v) == 1 and next(iter(v))[0] == "zero" else None
+
+    def after(held, a):
+        op, args = f.at[a]
+        held = {**held, **{REG[r]: None for r in (f.callee(a) or {}).get("writes", [])}}
         r = outline.written(op, args)
         if not r:
             return held
-        fields, new = args.split(","), None
+        # Without what the disassembler adds behind an instruction: the address that it makes.
+        fields, new = args.split(" #")[0].split(","), None
         if op == "mv":
             new = held[fields[1]]
         elif op == "li":
-            new = frozenset({("zero", int(fields[1], 0))})
+            new = {("zero", int(fields[1], 0))}
+        elif op == "lui":
+            new = {("zero", int(fields[1], 0) << 12)}
         elif op in ("addi", "addi4spn", "addi16sp") and held[fields[-2]] is not None:
-            new = frozenset((root, c + int(fields[-1], 0)) for root, c in held[fields[-2]])
-        return {**held, r: new}
+            new = {(root, c + int(fields[-1], 0)) for root, c in held[fields[-2]]}
+        elif op in ("andi", "slli") and (c := fixed(held[fields[-2]])) is not None:
+            n = int(fields[-1], 0)
+            new = {("zero", c & n % 2 ** 32 if op == "andi" else c << n)}
+        elif op == "add" and None not in (pair := [held[x] for x in ([r] + fields)[-2:]]):
+            sums = {(p if q == "zero" else q, c + d) for p, c in pair[0] for q, d in pair[1] if "zero" in (p, q)}
+            new = sums if len(sums) == len(pair[0]) * len(pair[1]) else None
+        if new is not None:
+            new = frozenset((root, c % 2 ** 32 if root == "zero" else c) for root, c in new)
+        return {**held, r: new if new is None or len(new) <= SEVERAL else None}
+
+    def onward(held, a):
+        """Where the machine goes on to: for a branch on two constants, one place only."""
+        op, args = f.at[a]
+        if op not in outline.BRANCH:
+            return f.succ[a]
+        fields = args.split(",")
+        x, y = fixed(held[fields[0]]), fixed(held["zero" if op in ("beqz", "bnez") else fields[1]])
+        if x is None or y is None:
+            return f.succ[a]
+        signed = lambda c: c - 2 ** 32 if c >= 2 ** 31 else c
+        taken = {"beq": x == y, "beqz": x == y, "bne": x != y, "bnez": x != y, "bltu": x < y, "bgeu": x >= y,
+                 "blt": signed(x) < signed(y), "bge": signed(x) >= signed(y)}[op]
+        return [outline.target(args)] if taken else f.succ[a][:1]
 
     def both(a, b):
         if a is None or b is None or len(a | b) > SEVERAL:
             return None
         return a | b
 
-    known = {start: {r: frozenset({("zero", given[r]) if r in given else (r, 0)}) for r in REG}}
-    todo = [start]
+    known = {(start, 0): {r: frozenset({("zero", given[r]) if r in given else (r, 0)}) for r in REG}}
+    todo = [(start, 0)]
     while todo:
-        a = todo.pop()
-        out = after(known[a], *f.at[a])
-        for n in f.succ[a]:
+        a, time = todo.pop()
+        out = after(known[a, time], a)
+        for n in onward(known[a, time], a):
             if n not in region or (a, n) in cut:
                 continue
-            new = out if n not in known else {r: both(known[n][r], out[r]) for r in REG}
-            if new != known.get(n):
-                known[n] = new
-                todo.append(n)
+            key = (n, min(time + ((a, n) in back), MOST - 1))
+            new = out if key not in known else {r: both(known[key][r], out[r]) for r in REG}
+            if new != known.get(key):
+                known[key] = new
+                todo.append(key)
     return known
+
+
+def at(known, a):
+    """What `values` says of an instruction for whichever time the machine
+    is there; `None` if it does not come there."""
+    found = [held for (b, _), held in known.items() if b == a]
+    return {r: None if any(held[r] is None for held in found) or len(v := frozenset().union(*(held[r] for held in found))) > SEVERAL
+            else v for r in REG} if found else None
 
 
 def word(value):
@@ -298,10 +421,10 @@ def round_by_round(f, loop, run):
     time, and so on: up to `MOST` rounds, or until a round knows what the
     round before it knew, after which no round can be told from the next."""
     head, body = loop["head"], loop["body"]
-    rounds = [constants(values(f, run[0], set(run) | {head})[head]) if run else {}]
+    rounds = [constants(at(values(f, run[0], set(run) | {head}), head)) if run else {}]
     while len(rounds) < MOST:
-        at = values(f, head, body, {(back, head) for back in loop["round"]}, rounds[-1])
-        ends = [constants(at[back]) for back in loop["round"] if back in at]
+        known = values(f, head, body, {(back, head) for back in loop["round"]}, rounds[-1])
+        ends = [constants(held) for back in loop["round"] if (held := at(known, back))]
         known = {r: c for r, c in ends[0].items() if all(end.get(r) == c for end in ends)} if ends else {}
         if known == rounds[-1]:
             break
@@ -309,24 +432,73 @@ def round_by_round(f, loop, run):
     return rounds
 
 
-def areas(f, region, known):
-    """The bytes that the stores of `region` can go to: for every register
-    of the state at the start that a store goes through, from the first
-    byte to the last of all the stores through it. `None` if the tool
-    cannot say of a store through what it goes."""
+def called(f, known):
+    """The calls that the machine comes to, each with its function, where
+    the registers point that the theorem of the function speaks of, and
+    the count that it takes. `None` if the tool cannot say one of these."""
+    found = []
+    for (a, _), held in sorted(known.items()):
+        callee = f.callee(a)
+        if not callee:
+            continue
+        if any(held[r] is None or len(held[r]) != 1 for r in callee["reads"]):
+            return None
+        point = {r: next(iter(held[r])) for r in callee["reads"]}
+        if callee["count"] and point[callee["count"]][0] != "zero":
+            return None
+        found.append((callee, point, callee["count"] and point[callee["count"]][1]))
+    return found
+
+
+def areas(f, known, calls):
+    """The bytes that the machine can write where `values` says it comes:
+    for every register of the state at the start that a store goes
+    through, from the first byte to the last of all the stores through it;
+    and the bytes that the theorem of a function called there leaves open,
+    with such an area if they touch one, else as an area of their own.
+    `None` if the tool cannot say of a store through what it goes."""
     span = {}
-    for a in sorted(region):
-        if f.at[a][0] not in outline.STORE or a not in known:
+    for (a, _), held in sorted(known.items()):
+        if f.at[a][0] not in outline.STORE:
             continue
         place = PLACE.fullmatch(f.at[a][1])
-        held = known[a][place.group(2)] if place else None
-        if held is None:
+        if not place or held[place.group(2)] is None:
             return None
-        for root, c in held:
+        for root, c in held[place.group(2)]:
             first = c + int(place.group(1))
             low, high = span.get(root, (first, first))
             span[root] = (min(low, first), max(high, first + WIDTH[f.at[a][0]]))
-    return [(word((root, low)), str(high - low)) for root, (low, high) in sorted(span.items())]
+    spans = [[root, low, high] for root, (low, high) in sorted(span.items())]
+    for callee, point, count in calls:
+        for register, offset, size in callee["areas"]:
+            root, low = point[register][0], point[register][1] + offset
+            high = low + (count if size is None else size)
+            for s in spans:
+                if s[0] == root and low <= s[2] and s[1] <= high:
+                    s[1:] = min(s[1], low), max(s[2], high)
+                    break
+            else:
+                spans.append([root, low, high])
+    return [(word((root, low)), str(high - low)) for root, low, high in spans]
+
+
+def needed(calls):
+    """What the theorems of the functions called assume of where registers
+    point, said of the state at the start, and not arithmetic: of
+    addresses that are not at constant distances from one register."""
+    said = []
+    for callee, point, count in calls:
+        for registers, need in callee["needs"]:
+            roots = {point[r][0] for r, _ in registers}
+            if roots == {"zero"} or (len(registers) > 1 and len(roots) == 1):
+                continue
+            words = [word((point[r][0], point[r][1] + c)) for r, c in registers]
+            # The number that an address is, as a walk has it: of a constant, the constant.
+            numbers = [w[:-3] if w[0].isdigit() else f"({w}).toNat" for w in words]
+            text = need.format(*words, nat=numbers, n=count)
+            if text not in said:
+                said.append(text)
+    return said
 
 
 def state(registers, areas):
@@ -399,11 +571,11 @@ def guards(f, inner, region, known):
     said = []
     for b in sorted(region & f.dom[inner["head"]]):
         op, args = f.at[b]
-        if op not in ("beq", "bne", "beqz", "bnez") or b in inner["body"] or b not in known:
+        if op not in ("beq", "bne", "beqz", "bnez") or b in inner["body"] or not at(known, b):
             continue
         fields = args.split(",")
         pair = [fields[0], fields[1] if op in ("beq", "bne") else "zero"]
-        held = [known[b][r] for r in pair]
+        held = [at(known, b)[r] for r in pair]
         if any(v is None or len(v) != 1 for v in held) or all(next(iter(v))[0] == "zero" for v in held):
             continue
         on = [n for n in f.succ[b] if n in f.dom[inner["head"]]]
@@ -433,7 +605,7 @@ def passing(f, loop, start, region, proven, cut, loose):
         if theorem["form"] == "counted":
             moved, fixed, step = theorem["counter"]
             known = values(f, start, region, cut | {(back, h) for back in inner["round"]})
-            held = [known.get(h, {}).get(r) for r in (moved, fixed)]
+            held = [(at(known, h) or {}).get(r) for r in (moved, fixed)]
             if any(v is None or len(v) != 1 for v in held):
                 return None
             steps = f"Steps ({word(next(iter(held[0])))}) ({word(next(iter(held[1])))}) {step} (k{h:x} + 1)"
@@ -443,18 +615,39 @@ def passing(f, loop, start, region, proven, cut, loose):
             use = (f"loop_{h:x} k{h:x} _ (by is_loaded) (by tidy)"
                    f" (by first | (tidy; done) | (tidy; exact {given}))")
         stops.append(theorem["at"])
-        passes.append((theorem["at"], use, took(theorem["registers"], inner["leaves"], [])))
+        passes.append((theorem["at"], use, [took(theorem["registers"], inner["leaves"], [])]))
     return None if loose and not assumed else (stops, passes, assumed)
 
 
+def passed(calls):
+    """How a walk passes the functions called: where it stops, and by what
+    it goes on from each stop. `None` if one function is called with
+    different counts: the tool has one way on from a stop."""
+    stops, passes = [], []
+    for callee in {callee["entry"]: callee for callee, _, _ in calls}.values():
+        counts = {count for other, _, count in calls if other is callee}
+        if len(counts) != 1:
+            return None
+        count = counts.pop()
+        use = (f"KernelCalls.{callee['theorem']} _" + (f" {count}" if callee["count"] else "")
+               + " (by is_loaded)" * len(callee["loaded"]) + " (by simp only [State.jump_pc]; rfl)"
+               + " (by side)" * callee["sides"])
+        names = [f"g{i}" for i in range(len(callee["areas"]))] + [f"i{r}" for r in callee["writes"]]
+        stops.append(callee["entry"])
+        passes.append((callee["entry"], use, [f"rintro u ⟨{', '.join(names + ['rfl'])}⟩", "settle"]))
+    return stops, passes
+
+
 def walked(stops, passes, pad):
-    """The walk to one of `stops` on every way, past the loops inside."""
+    """The walk to one of `stops` on every way, past the loops inside and
+    the functions called."""
     halt = ", ".join(f"0x{a:08x}#32" for a in stops)
     text = f"{pad}walk_all {halt}\n"
     if passes:
         text += f"{pad}iterate 8 (\n" + "".join(
-            f"{pad}  ways_at 0x{a:08x}#32 => (\n{pad}    refine Leads.then ({use}) ?_\n{pad}    {taken}\n"
-            f"{pad}    walk_all {halt})\n" for a, use, taken in passes).rstrip("\n") + ")\n"
+            f"{pad}  ways_at 0x{a:08x}#32 => (\n{pad}    refine Leads.then ({use}) ?_\n"
+            + "".join(f"{pad}    {line}\n" for line in then) + f"{pad}    walk_all {halt})\n"
+            for a, use, then in passes).rstrip("\n") + ")\n"
     return text
 
 
@@ -467,7 +660,7 @@ def counted(f, loop, proven, without=None, short=False, loose=False):
     store = through(f, loop) if loop["stores"] else None
     head, leaves = loop["head"], loop["leaves"]
     inside = found and passing(f, loop, head, loop["body"], proven, {(back, head) for back in loop["round"]}, loose)
-    if not found or not inside or (loop["stores"] and not store):
+    if not found or not inside or (loop["stores"] and not store) or loop["calls"]:
         return None
     stops, passes, assumed = inside
     # What is assumed of a loop inside has to hold in every round: of registers that the loop leaves alone.
@@ -516,22 +709,35 @@ theorem loop_{head:x} (k : Nat){counts} : ∀ t : State, Loaded t.mem entry code
             "plain": not store and not loop["inside"], "counter": found}
 
 
-def unrolled(f, loop, run, proven, without=None, short=False, fewer=False, loose=False):
+def unrolled(f, loop, run, proven, without=None, short=False, fewer=False, loose=False, bare=False):
     """The theorem by a walk that begins with the straight code `run`
     before the loop, and passes the loops inside by their theorems in
-    `proven`; as a wrong statement, with the register `without` left out,
-    with the last byte of the first area left out (`short`), with the
-    last place to leave to left out (`fewer`), or with nothing assumed of
-    what the loops inside count (`loose`)."""
+    `proven` and the functions called by theirs; as a wrong statement,
+    with the register `without` left out, with the last byte of the first
+    area left out (`short`), with the last place to leave to left out
+    (`fewer`), with nothing assumed of what the loops inside count
+    (`loose`), or without the first thing that the theorem of a function
+    called assumes (`bare`)."""
     head, leaves = loop["head"], loop["leaves"]
     start = run[0] if run else head
     region = set(run) | loop["body"]
-    places = areas(f, region, values(f, start, region))
+    known = values(f, start, region, back={(back, head) for back in loop["round"]})
+    calls = called(f, known)
+    places = areas(f, known, calls) if calls is not None else None
     inside = passing(f, loop, start, region, proven, set(), loose)
-    if places is None or not inside or (short and not places) or (fewer and len(leaves) == 1):
+    beside = passed(calls or [])
+    needs = needed(calls or [])
+    if (places is None or not inside or not beside or (short and not places) or (fewer and len(leaves) == 1)
+            or (bare and not needs)):
         return None
     stops, passes, assumed = inside
-    hypotheses = [f" (hcode{i} : Apart entry code.size ({base}) {size})" for i, (base, size) in enumerate(places)]
+    images = list(dict.fromkeys(image for callee, _, _ in calls for image in callee["loaded"]))
+    code = lambda image: f"Image.{image}.entry Image.{image}.code"
+    hypotheses = [f" (h{image} : Loaded t.mem {code(image)})" for image in images]
+    hypotheses += [f" (hcode{i} : Apart entry code.size ({base}) {size})" for i, (base, size) in enumerate(places)]
+    hypotheses += [f" (h{image}{i} : Apart {code(image)}.size ({base}) {size})"
+                   for image in images for i, (base, size) in enumerate(places)]
+    hypotheses += [f" (hneed{i} : {need})" for i, need in enumerate(needs)][bare:]
     hypotheses += [f" ({count} : Nat) ({name} : {what})" for count, name, what in assumed]
     if short:
         places[0] = (places[0][0], str(int(places[0][1]) - 1))
@@ -542,10 +748,10 @@ def unrolled(f, loop, run, proven, without=None, short=False, fewer=False, loose
     text = f"""/-- The loop at 0x{head:x}, {len(loop["body"])} instructions, {where}. -/
 theorem loop_{head:x} (t : State) (hload : Loaded t.mem entry code) (hpc : t.pc = 0x{start:08x}#32){"".join(hypotheses)} :
     Leads t fun u => {post(registers, stated, places)} := by
-{walked(leaves + stops, passes, "  ")}  all_goals (arrive; {close(registers, stated, places)})
+{walked(leaves + stops + beside[0], passes + beside[1], "  ")}  all_goals (arrive; {close(registers, stated, places)})
 """
     return {"form": "unrolled", "text": text, "at": start, "registers": registers, "stores": bool(places),
-            "plain": not places and len(leaves) == 1 and not loop["inside"], "run": run}
+            "plain": not places and len(leaves) == 1 and not loop["inside"] and not calls, "run": run}
 
 
 def rounds(f, loop, run, count, without=None, short=False, fewer=False):
@@ -559,8 +765,8 @@ def rounds(f, loop, run, count, without=None, short=False, fewer=False):
     known = round_by_round(f, loop, run)
     start = run[0] if run else head
     region = set(run) | body
-    places = areas(f, region, values(f, start, region))
-    if (loop["inside"] or len(known) < count or places is None or (short and not places)
+    places = areas(f, values(f, start, region), [])
+    if (loop["inside"] or loop["calls"] or len(known) < count or places is None or (short and not places)
             or (fewer and len(leaves) == 1)):
         return None
     apart = lambda places: "".join(
@@ -570,7 +776,7 @@ def rounds(f, loop, run, count, without=None, short=False, fewer=False):
     text, on, use = "", "", ""
     for number in range(count, 0, -1):
         given = sorted((REG.index(r), c % 2 ** 32) for r, c in known[number - 1].items())
-        within = areas(f, body, values(f, head, body, given=known[number - 1]))
+        within = areas(f, values(f, head, body, given=known[number - 1]), [])
         if within is None:
             return None
         assumed = "".join(f" (h{r} : t.get {r}#5 = {c}#32)" for r, c in given)
@@ -625,15 +831,15 @@ def wrong(f, loop, theorem, proven):
     else:
         form = (lambda **how: unrolled(f, loop, theorem["run"], proven, **how)) if theorem["form"] == "unrolled" \
             else (lambda **how: rounds(f, loop, theorem["run"], theorem["count"], **how))
-        tries = [without and form(without=without), form(short=True), form(fewer=True),
-                 theorem["form"] == "unrolled" and form(loose=True)]
+        tries = [without and form(without=without), form(short=True), form(fewer=True)]
+        tries += [form(loose=True), form(bare=True)] if theorem["form"] == "unrolled" else []
     return [t for t in tries if t]
 
 
 def main():
     program, symbol, Name = sys.argv[1:4]
     f = Function(program, symbol)
-    head_of_file = f"""import MC.Image.{Name}
+    head_of_file = f"""import MC.Image.{Name}{chr(10) + "import MC.Proof.KernelCalls" if f.callees else ""}
 
 /-! Generated by `tools/loops.py`: the loops of `{symbol}` for which the
 tool has a form of theorem that Lean accepts. Each theorem says that the
@@ -690,6 +896,7 @@ namespace MC.Proof.{Name}Loops
             said += ", it stores" * theorem["stores"]
             said += f", to {len(loop['leaves'])} places" * (len(loop["leaves"]) > 1)
             said += ", with a loop inside" * bool(loop["inside"])
+            said += ", it calls" * bool(loop["calls"])
         elif loop["why"]:
             said = "nothing stated: " + loop["why"]
         elif not tried[head]:

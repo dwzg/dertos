@@ -52,6 +52,12 @@ if [ -f "$KERNEL" ]; then
   # A function that calls it, and then `memcpy` or the board's `halt`.
   python3 tools/image.py kernel-saved KernelSaved "$KERNEL" 5savedCs
   python3 tools/compare.py kernel-saved KernelSaved "$KERNEL"
+  # A function without a loop that the kernel entry calls in a loop.
+  python3 tools/image.py kernel-new KernelNew "$KERNEL" 4Kept3new
+  python3 tools/compare.py kernel-new KernelNew "$KERNEL"
+  # One that the entry calls between its loops: it returns, or calls the board's `halt`.
+  python3 tools/image.py kernel-read KernelRead "$KERNEL" 4readyE
+  python3 tools/compare.py kernel-read KernelRead "$KERNEL"
   # The whole kernel entry, cut into pieces, and what a tool proves of
   # its loops without a person.
   python3 tools/image.py kernel-trap KernelTrap "$KERNEL" dertos_trap
