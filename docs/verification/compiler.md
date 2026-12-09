@@ -83,6 +83,37 @@ on every run the compiled `lms::verify` and `sha256` check a real
 signature and hash every image, and the compiled `validate`, `checksum`
 and `step` do their work in the images that would ship.
 
+## Which way the branches of the core go in the systems that run
+
+The comparison above is of the `selftest` image. For the first stage and
+the kernels, `cargo xtask branches` measures how far the scenarios go
+(step 2 of ADR 0031). The emulator logs where each block of instructions
+begins that it runs; a block ends at a branch, so two blocks one after the
+other say which way the branch between them went. The compiler's line
+table says which branches come from the source of the core. Counted are
+lines of the core that have a branch on a condition in the first stage or
+a kernel, over fourteen scenarios (all but `selftest`), on 2026-12-09:
+
+| Board | Lines with a branch | Both ways | One way | Not reached |
+|---|---|---|---|---|
+| mps2-an505 (Cortex-M33) | 137 | 88 | 46 | 3 |
+| mps2-an386 (Cortex-M4) | 128 | 82 | 43 | 3 |
+| riscv32-virt (RV32IMAC) | 146 | 99 | 46 | 1 |
+
+So the scenarios take about two thirds of the core's branches both ways
+in the images that would ship, and the measurement that step 2 asks for
+is not met yet. Most of the lines that went one way were never taken. A
+branch that is never taken is either a failure that the proofs exclude (a
+check for overflow or for an index), or a case that no scenario has. The
+lists are in `target/branches/`; sorting them, and scenarios for the
+second kind, are the next work.
+
+What the count is not: it is by line of the source, so a line whose
+branches together went both ways counts as both ways, and the same line
+in two kernels is one line. On Arm an instruction that runs on a
+condition without a branch is not seen. The tasks, the shell and the
+second system of an update are not counted.
+
 ## What this does not show
 
 - **Only the cases that run.** A wrong translation that shows for no

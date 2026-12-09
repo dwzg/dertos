@@ -9,6 +9,7 @@
 )]
 
 mod assurance;
+mod branches;
 mod deep;
 mod device;
 mod documents;
@@ -261,6 +262,7 @@ fn main() {
         ("board", scenario) => device::check(scenario.as_deref()),
         ("inject", Some(board)) => inject::check(Some(&board)),
         ("stack", Some(board)) => stack::check(Some(&board)),
+        ("branches", board) => branches::check(board.as_deref()),
         ("trace", Some(accept)) if accept == "accept" => trace::accept(),
         ("key", Some(file)) => key(Path::new(&file), args.next().as_deref()),
         (name, _) => match checks().find(|(check, ..)| *check == name) {
@@ -301,6 +303,10 @@ fn usage() {
     println!(
         "  {:<14} change bits in the systems of one board",
         "inject <board>"
+    );
+    println!(
+        "  {:<14} measure which way the branches of the core go in the scenarios (slow)",
+        "branches [board]"
     );
     println!(
         "  {:<14} record the traceability state as reviewed",

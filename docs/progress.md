@@ -127,9 +127,12 @@ application. It comes after the phase with real hardware.
 
 - Step 1, written: every tool classified, with what catches its faults and
   what is missing (`docs/verification/tool-qualification.md`).
-- Step 2, not begun: the compiler validated on the three targets with the
+- Step 2, begun: `cargo xtask branches` measures which way the branches
+  of the core go in the first stage and the kernels when the scenarios
+  run: about two thirds go both ways (`docs/verification/compiler.md`).
+  Not begun: the compiler validated on the three targets with the
   settings of the build.
-- Step 3, research in work: the bytes of an image proven against a
+- Step 3, research, stopped for now on 2026-12-09: the bytes of an image proven against a
   specification, so that the compiler leaves the argument, for Rust, C and
   C++ alike. One small function is proven as five compilers made it, and
   one function as it stands in a kernel image, with loops and a stack

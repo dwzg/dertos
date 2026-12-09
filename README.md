@@ -68,7 +68,7 @@ evidence and with what is open.
 | 6 | Security: signed start, updates | done as far as an emulator allows |
 | 7 | Sensor stack: drivers, one industrial protocol, keys for one task | not begun |
 | 8 | Assurance: proof audit, safety manual, assurance case | first versions; a second pass after hardware |
-| 9 | Tool qualification (ADR 0031) | the plan is written; research on proving the machine code itself is in work |
+| 9 | Tool qualification (ADR 0031) | the plan is written; validating the compiler is begun; research on proving the machine code itself is stopped for now |
 | | Real hardware: a board, measurements, watchdog | begun: thirteen scenarios run on an STM32U575 (ADR 0032) |
 
 What each phase built and what it left open is in `docs/progress.md`.
