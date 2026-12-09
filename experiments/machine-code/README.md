@@ -957,6 +957,62 @@ Two more things were looked at:
 `python3 tools/hints.py <program> <symbol> [table.md]` repeats the count;
 it needs `llvm-dwarfdump` and `llvm-symbolizer` (Homebrew's LLVM).
 
+### How much is left to search for
+
+If the debug information does not place a counter or a result, how large
+is the search for it? Three cheap sources were tried on the same loops,
+each again only a source of candidates.
+
+**The calling function.** A parameter that has no entry in an inlined
+copy is often a variable of the caller that has one. Following the call
+in the source places 13 of the 17 lost variables that a loop only reads
+(`tasks`, `now`, `channels`), and none of the others.
+
+**The registers that the loop carries** (`tools/carried.py`). From the
+instructions alone: a register is carried if the loop writes it and its
+value at the first instruction can still be read. The 19 loops of the
+core carry two to five registers each. Fourteen of them have a counter or
+a result to place, one to three variables. In thirteen there are 2 to 20
+ways to give each lost variable a carried register of its own, 90 ways
+in all; in one (`idle.rs:47`) the loop carries two registers and three
+variables are lost, so one of them is not in a register there.
+
+**A run.** The system runs in the emulator with the registers written
+down at the first instruction of every loop; a carried register that
+moves by the same amount in every round counts. Where one instruction of
+a loop moves a register by a constant and the run decides, the run
+agrees: 5 of 5 here, and 11 to 13 of as many in the kernels of nine other
+systems. But the run decides little. Of the 14 loops, 8 never go twice
+round in the scenario, and in 4 the result does not change while the
+scenario runs; 2 are settled by it. The scenarios were written to show
+behaviour, not to turn every loop.
+
+| Loops of the core, system `check` | |
+|---|---|
+| All | 19 |
+| Nothing lost but values that are only read | 5 |
+| A counter or a result to place | 14 |
+| of them with 2 to 20 ways to place them among carried registers | 13 |
+| of them with fewer carried registers than lost variables | 1 |
+| of them settled by the run of the scenario | 2 |
+
+The kernels of nine other systems (15 loops of the core each) give the
+same picture: 14 loops with something to place, 13 of them with 1 to 12
+ways, 63 in all.
+
+What this says: the search that the debug information leaves is a few
+dozen candidates for a whole kernel entry, found without running
+anything; so it is small enough to hand every candidate to a checker and
+keep the one that proves. What it does not say: that one of the
+candidates proves. A carried register may hold a value in another form
+than the model does (an address that moves by the size of an entry where
+the model counts entries; a flag turned round), and no proof was tried
+here. That, and not the search, is the open question now.
+
+`python3 tools/carried.py <program> <symbol> <table.json> <images>
+<system> [table.md]` repeats it; `table.json` is written by `hints.py`
+beside its table, and the emulator is `qemu-system-riscv32`.
+
 ## How
 
 - `lean/MC/Machine.lean`: a machine with a program counter, 32 registers

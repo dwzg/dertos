@@ -354,6 +354,71 @@ def main():
             if len(ws) == 1 and ws[0][0] == "addi" and ws[0][1][-2] == r and len(ws[0][1]) in (2, 3)
         )
         row["variables"] = answers
+        # For a variable that is not found: what else points to it.
+        def from_caller(name, level, steps=3):
+            """The variable of the calling function that is given for a
+            parameter, if the call names one, and where that is."""
+            mine = by_offset.get(copies[level].origin(), copies[level])
+            parameters = [v.name() for v in mine.children if v.tag == "DW_TAG_formal_parameter"]
+            if level == 0 or name not in parameters:
+                return None
+            call = head_frames[level - 1]
+            try:
+                lines = blank(pathlib.Path(readable(call["FileName"])).read_text()).split("\n")
+            except OSError:
+                return None
+            called = head_frames[level]["FunctionName"].split("::")[-1]
+            written = " ".join(lines[call["Line"] - 1 : call["Line"] + 4])
+            if not (m := re.search(rf"(\.)?\b{re.escape(called)}\s*\(", written)):
+                return None
+            given, depth_, start = [], 0, m.end()
+            for at_, c in enumerate(written[m.end():], m.end()):
+                if c in "([{":
+                    depth_ += 1
+                elif c in ")]}" and depth_ == 0:
+                    given.append(written[start:at_])
+                    break
+                elif c in ")]}":
+                    depth_ -= 1
+                elif c == "," and depth_ == 0:
+                    given.append(written[start:at_])
+                    start = at_ + 1
+            if m.group(1):
+                given.insert(0, "")
+            position = parameters.index(name)
+            if position >= len(given):
+                return None
+            argument = re.sub(r"^&(mut\s+)?", "", given[position].strip())
+            if not re.fullmatch(r"[A-Za-z_]\w*", argument):
+                return f"the caller gives `{argument.strip()}`" if argument.strip() else None
+            forms = [where(v, head) for v in variables(copies[level - 1]) if v.name() == argument]
+            form = min(forms, key=order.index) if forms else "nowhere"
+            if form not in ("nowhere", "in part"):
+                return f"the caller's `{argument}` {form}"
+            return from_caller(argument, level - 1, steps - 1) if steps else None
+
+        def written_at(name):
+            """The registers written by the instructions that have the line
+            of an assignment to the variable."""
+            lines = {first + n for n, line in enumerate(text.split("\n")) if re.search(rf"\b{name}\s*([-+*/|&^]|<<|>>)?=[^=]", line)}
+            registers = set()
+            for address in body:
+                if len(frames[address]) == depth + 1 and frames[address][depth]["Line"] in lines:
+                    if (r := outline.written(*at[address])):
+                        registers.add(r)
+            return sorted(registers)
+
+        repairs = {}
+        for name, (form, _, _, what) in answers.items():
+            if form not in ("nowhere", "in part"):
+                continue
+            found = []
+            if (caller := from_caller(name, depth)):
+                found.append(caller)
+            if what != "read only" and (registers := written_at(name)):
+                found.append("its assignment writes " + ", ".join(registers))
+            repairs[name] = found
+        row["repairs"] = repairs
         rows.append(row)
 
     LOST = ("nowhere", "in part")
@@ -367,10 +432,10 @@ def main():
         )
 
     out = [f"# What the debug information says at the loops of `{function}`", ""]
-    out += ["| Loop at | Instructions | Loop of the source | In | Machine loops for it | Variables | Found at the first instruction | Not found there |", "|---|---|---|---|---|---|---|---|"]
+    out += ["| Loop at | Instructions | Loop of the source | In | Machine loops for it | Variables | Found at the first instruction | Not found there | What else points to those | Registers that step |", "|---|---|---|---|---|---|---|---|---|---|"]
     for row in rows:
         if row["kind"] == "no loop in the source":
-            out.append(f'| {row["head"]:#x} | {row["size"]} | none; first instruction from `{row["line"]}`, called from `{row["from"]}` | {row["of"]} | | | | |')
+            out.append(f'| {row["head"]:#x} | {row["size"]} | none; first instruction from `{row["line"]}`, called from `{row["from"]}` | {row["of"]} | | | | | | |')
             continue
         answers = row.get("variables") or {}
         found = ", ".join(f"`{v}` {form}" for v, (form, *_) in answers.items() if form not in LOST)
@@ -378,7 +443,7 @@ def main():
             note = "in part" if form == "in part" else "no entry" if not described else f"at {somewhere} of {row['size']}" if somewhere else "at none"
             return f"`{v}` ({note})"
         missing = ", ".join(lost(v, *answer) for v, answer in answers.items() if answer[0] in LOST)
-        out.append(f'| {row["head"]:#x} | {row["size"]} | `{row["source"]}` | {row["kind"]} | {len(per_source[row["key"]])} | {len(answers)} | {found} | {missing} |')
+        out.append(f'| {row["head"]:#x} | {row["size"]} | `{row["source"]}` | {row["kind"]} | {len(per_source[row["key"]])} | {len(answers)} | {found} | {missing} | {"; ".join(f"`{v}`: {', '.join(r)}" for v, r in row.get("repairs", {}).items() if r)} | {", ".join(row.get("steps", []))} |')
     kinds = {}
     for row in rows:
         kinds[row["kind"]] = kinds.get(row["kind"], 0) + 1
@@ -397,11 +462,21 @@ def main():
             lost_ = [row for form, row in some if form in LOST]
             note = f"; of the {len(lost_)} not found, {sum(1 for row in lost_ if row['steps'])} are in a loop with a register that steps by a constant" if kind_ == "counter" else ""
             out += [f"In the {part}, {kind_}: {len(some)} variables, {len(some) - len(lost_)} found{note}."]
+    for part in ("core", "shell"):
+        some = [row for row in rows if row["kind"] == part]
+        def pointed(row, name, what):
+            return bool(row["repairs"].get(name)) or (what == "counter" and bool(row["steps"]))
+        lost_ = [(row, name, what) for row in some for name, (form, _, _, what) in (row.get("variables") or {}).items() if form in LOST]
+        whole = sum(1 for row in some if row.get("variables") is not None and all(form not in LOST or pointed(row, name, what) for name, (form, _, _, what) in row["variables"].items()))
+        out += [f"In the {part}: of {len(lost_)} variables not found, something else points to {sum(1 for l in lost_ if pointed(*l))} (" + ", ".join(f"{k} {sum(1 for l in lost_ if l[2] == k and pointed(*l))} of {sum(1 for l in lost_ if l[2] == k)}" for k in ("counter", "result", "read only")) + f"); loops in which every variable is found or pointed to: {whole} of {len(some)}."]
     out += [f"Instructions in loops: {lined}, of them without a line of the source: {unlined}."]
     out += [f"Loops with one loop of the source, the only machine loop for it, and every variable found: {sum(map(complete, rows))} of {len(rows)}."]
     text = "\n".join(out) + "\n"
     if len(sys.argv) > 3:
         pathlib.Path(sys.argv[3]).write_text(text)
+        # The same for a tool to read (`carried.py`).
+        keep = [{k: row.get(k) for k in ("head", "kind", "source", "variables", "repairs", "steps")} for row in rows]
+        pathlib.Path(sys.argv[3]).with_suffix(".json").write_text(json.dumps(keep, indent=1))
     print(text)
 
 

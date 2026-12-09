@@ -193,7 +193,10 @@ application. It comes after the phase with real hardware.
   ties every loop of the core to its loop of the source, one to one, and
   gives the layout of the data as the hand-written proofs have it; it
   places 36 of the 79 variables that the 19 loops need, and all of them
-  for one loop.
+  for one loop. What is left to search for is small (`tools/carried.py`):
+  in 13 of the 14 loops with a counter or a result to place, 2 to 20 ways
+  to give each a register that the loop carries, 90 in all. Whether one
+  of them proves is not tried.
 
 ## The phase with real hardware (begun)
 
