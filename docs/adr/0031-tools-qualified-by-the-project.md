@@ -64,9 +64,9 @@ code uses. Three steps, each a piece of work with its own end.
   named with the step that closes it.
 - Written on 2026-12-08 as one document,
   `docs/verification/tool-qualification.md`: 9 tools of the first class,
-  11 of the second, 10 gaps. The clauses are still from memory (its gap
-  G1), and the gaps that are small pieces of work of their own (G5 to
-  G10) are open.
+  11 of the second, 10 gaps, and an eleventh since 2026-12-09. The
+  clauses are still from memory (its gap G1), and the gaps that are
+  small pieces of work of their own (G5 to G11) are open.
 
 ### Step 2: validate the compiler where we use it
 

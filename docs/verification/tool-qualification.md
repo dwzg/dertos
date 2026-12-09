@@ -6,7 +6,7 @@ end are the tool manual.
 
 ## TL;DR
 
-Every tool that the project uses is sorted by what a fault of it can do: put a fault into the image, fail to find one, or neither. Nine put their output into the image; for each, this document says what specifies it, how it can fail, and what catches that. Tools that only check are themselves tested with planted faults. Ten gaps are named, each with the step that closes it: the largest are that the compiler and the linker are believed, not checked (steps 2 and 3 of ADR 0031), that downloaded proof libraries are not checked again, and that nothing yet shows that two unrelated machines build the same images.
+Every tool that the project uses is sorted by what a fault of it can do: put a fault into the image, fail to find one, or neither. Nine put their output into the image; for each, this document says what specifies it, how it can fail, and what catches that. Tools that only check are themselves tested with planted faults. Eleven gaps are named, each with the step that closes it: the largest are that the compiler and the linker are believed, not checked (steps 2 and 3 of ADR 0031), that downloaded proof libraries are not checked again, and that nothing yet shows that two unrelated machines build the same images.
 
 ## ELI5
 
@@ -173,6 +173,7 @@ with their debug information differ throughout.
 | G8 | Not every check of `cargo xtask` has a planted fault (`documents`, `tools`' reading of versions, `deny`'s configuration) | A planted fault each, in `deep` |
 | G9 | The container starts from an image named by a tag, installs packages of the day, and runs install scripts fetched at build time, one of them from a branch | Name the image by digest, the scripts by commit and digest |
 | G10 | That a changed download is refused is taken from the tools' documentation; nothing compares installed tools with published digests later | Record the digests of the compiler, the linker and the LLVM tools in `tools.md`; `cargo xtask tools` compares |
+| G11 | `cargo-deny` finds a version that its authors have withdrawn only in the index of crates.io as the machine last read it. On 2026-12-09 the same `Cargo.lock` passed on one machine and failed on another, hours after `serde` 1.0.229 had been withdrawn; the first machine refused it too once it had read the index anew | `cargo xtask deny` reads the index anew before it checks, and fails if it cannot |
 
 ## Tool manual: the constraints of use
 
