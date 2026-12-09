@@ -41,8 +41,10 @@ const CHECKED: (&str, &str) = ("check", "check-bystander");
 const FLIPS: usize = 25;
 
 /// How long a scenario with a changed bit may run before it counts as hung.
-/// One that ends takes a fraction of a second.
-const PATIENCE: Duration = Duration::from_secs(5);
+/// One that ends takes a fraction of a second on a machine that does
+/// nothing else, and has taken more than five seconds beside the other
+/// slow checks: a limit that short made runs that end count as hung.
+const PATIENCE: Duration = Duration::from_secs(20);
 
 /// How the lines begin with which a board halts because something is
 /// wrong. After the first is why the first stage starts neither the
