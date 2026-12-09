@@ -156,6 +156,12 @@ application. It comes after the phase with real hardware.
   hand uses the theorems of loops and functions, through 325
   instructions with seven loops and four calls. What a loop computes is
   in none of this, and nothing proves the entry yet.
+  This way does not scale: the proofs are per image and largely by
+  hand. A spike in the other direction has begun
+  (`experiments/machine-code/lean/MC/Gen/`): code made from the model
+  that Aeneas gives of a function, with a proof whose steps are routine,
+  and nothing trusted that makes it. One function of the core has it so
+  far, without memory, and its program is still written by hand.
 
 ## The phase with real hardware (begun)
 

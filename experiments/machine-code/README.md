@@ -797,6 +797,54 @@ it holds some value. The walk needs those addresses later. Behind the
 walk the next call is of `images_intact`, which is proven, but not in
 the form that a walk passes.
 
+### A spike in the other direction: code that comes with its proof
+
+Everything above proves something about bytes that a compiler made. The
+proofs are per image and largely by hand, and that does not scale: the
+functional proofs cover about a tenth of the kernel's entry. `lean/MC/Gen/`
+tries the other direction. The code is made from the model that Aeneas
+gives of a function, in a form about which the proof is routine, and
+nothing that makes it is trusted: Lean checks the result.
+
+Two layers. The first is proven once:
+
+- `Gen/Returns.lean`: `Returns m p`, "if the model `m` returns a value, `p`
+  holds of it", with a rule for loops that needs no measure of progress.
+- `Gen/Asm.lean`: programs made of instructions, sequence, choice and loop
+  (`Stmt`), what they mean as a function on states (`denote`), and their
+  translation to instructions (`compile`). `compile_correct`: where the
+  instructions are in memory and `denote` returns a state, the machine
+  comes to that state behind the last of them.
+- `Gen/Model.lean`: what each checked operation of a model says of the
+  word that it returns, the tactic `follow`, and `loop_follows` for a
+  loop of a model and a loop of a program that go round together.
+- `Gen/Bytes.lean`: an encoder that proposes bytes. It is not trusted:
+  the proof asks the machine's decoder what the bytes are.
+
+The second is per function, and is what a generator would write:
+`Gen/Checksum.lean` for `checksum::with`. `checksum_bytes`: where the 68
+bytes are in memory and the machine is at the first with `sum` in `a0`
+and `byte` in `a1`, if the model returns a value the machine comes to
+the address in `ra` with that value in `a0`, and has changed no memory
+and no register but `a0` and five temporary ones. Three axioms, four
+seconds.
+
+What it shows and what not:
+
+- The proof of the function has no idea of its own. Its parts are the
+  program, which register holds which variable of the model each time
+  round (`Round`), and a fixed sequence of tactics.
+- Those parts are still written by hand here. The generator that writes
+  them from the model does not exist yet.
+- 17 instructions and 68 bytes, where rustc has 14 instructions and 38
+  bytes for the same function: no compressed instructions, constants
+  loaded outside the loop, one jump too many in a choice.
+- No memory yet: `Stmt` has no load and no store.
+- The theorem says nothing if the model fails or does not end; that the
+  model returns a value is what the proofs of the core show.
+- What stays trusted: Lean's kernel, the statement, the processor model,
+  how the bytes get into the chip, the chip.
+
 ## How
 
 - `lean/MC/Machine.lean`: a machine with a program counter, 32 registers
