@@ -199,8 +199,11 @@ application. It comes after the phase with real hardware.
   one shape a tool tries every way and Lean keeps the one that proves
   (`tools/find.py`, `lean/MC/Find/`): the machine's loop against the loop
   that Aeneas made of the source, by one theorem proven once and one proof
-  script for all six. The descriptions of the loops are still typed in,
-  and thirteen loops of other shapes are not tried.
+  script for all. The tool writes the description of a loop itself, from
+  the model, the instructions and the debug information, and finds the
+  same six again in the kernel of another system, where the compiler put
+  them elsewhere: 52 ways, twelve proven, forty refused. The loops of
+  other shapes, most of them, are not tried.
 
 ## The phase with real hardware (begun)
 

@@ -1,28 +1,45 @@
 #!/usr/bin/env python3
-"""Finds, for a loop of the machine, the proof that it computes what the
-model's loop computes, by trying every way to place the model's values.
+"""Finds, for the loops of a kernel's entry, the proofs that they compute
+what the model's loops compute, by trying every way to place the model's
+values.
 
-    find.py [loop ...]
+    find.py <Image> <program> <table.json> [loop ...]
 
-A loop is described below by what the other tools give: where it begins
-and leaves (`outline.py`), the model's loop and its values (the file that
-Aeneas made), the registers that the loop carries (`carried.py`), the
-register that it moves through the entries and where that stops
-(`loops.py`), and how an entry lies in memory, seen from that register
-(the debug information's layout). What is not known is which carried
-register holds which value. Every way is written out as a Lean file from
-one template, with one proof script for all, and Lean says which one
-holds. The file that passes is kept as `lean/MC/Find/<Name>.lean`.
+`<Image>` names the Lean data of `dertos_trap` of `<program>`
+(`image.py`), and `table.json` is what `hints.py` writes for it. For a
+loop of the proven core the tool puts a description together:
+
+- the model's loop, its values and the fields that it reads of an entry:
+  from the file that Aeneas made, by the name of the function that the
+  debug information gives for the loop;
+- where the loop begins and leaves, the register that it moves through
+  the entries, by how much and up to which register, the registers that
+  it carries and those that it only reads: from the instructions;
+- the size of an entry and the places of its fields: from the debug
+  information; and from what the loop loads, where the moving register
+  points inside an entry.
+
+What is left open is which carried register holds the model's value and
+which one moves, and which register holds which of the values that the
+model only reads. Every way is written out as a Lean file from one
+template, with one proof script for all, and Lean says which one holds.
+The file that passes is kept as `lean/MC/Find/<Image>/<Name>.lean`. A loop
+that is not of the template's shape is listed with the reason.
 
 Nothing in a description is believed: a wrong place, offset or form makes
 a statement that Lean refuses, or one that nothing after it can use.
 """
 
 import itertools
+import json
 import pathlib
+import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import carried
+import hints
+import outline
 import trial
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
@@ -38,65 +55,148 @@ FORM = {
     "zero": lambda w, v: f"{w} = 0#32",
 }
 
-LOOPS = {
-    # `idle::bound`, idle.rs:19: the least depth that a waiting task allows.
-    "Bound": dict(
-        head=0x800058de, leaves=0x8000590c, model="idle.bound_loop",
-        slice=("tasks", "Task"), reads=[], value=("least", "Usize", "number"),
-        carried=["a0", "a1"], stride=80, end="a2",
-        entry=[(-44, "tag", "state"), (-40, "zero", None), (0, "number", "depth")],
-        cases="state"),
-    # `kernel::attentive`, kernel.rs:739: no waiting task has a notification.
-    "Attentive": dict(
-        head=0x80004ef8, leaves=0x80004f28, model="kernel.attentive_loop",
-        slice=("tasks", "Task"), reads=[], value=("ok1", "Bool", "flag"),
-        carried=["a0", "a1"], stride=80, end="a2",
-        entry=[(-48, "tag", "state"), (-44, "zero", None), (0, "bits", "pending")],
-        cases="state"),
-    # `kernel::permitted`, kernel.rs:430: there is a channel between two tasks.
-    "Permitted": dict(
-        head=0x80004ec6, leaves=0x80004ede, model="kernel.permitted_loop",
-        slice=("channels", "Channel"), reads=[("«from»", "Usize", "number", "a3"), ("«to»", "Usize", "number", "s0")],
-        value=("found", "Bool", "flag"),
-        carried=["a1", "s1"], stride=8, end="a2",
-        entry=[(-4, "number", "«from»"), (0, "number", "«to»")],
-        cases=None),
-    # `idle::bound` again, where the compiler put it a second time.
-    "BoundAgain": dict(
-        head=0x80005972, leaves=0x800059a0, model="idle.bound_loop",
-        slice=("tasks", "Task"), reads=[], value=("least", "Usize", "number"),
-        carried=["a0", "a1"], stride=80, end="a2",
-        entry=[(-44, "tag", "state"), (-40, "zero", None), (0, "number", "depth")],
-        cases="state"),
-    # `kernel::permitted` again, with other registers.
-    "PermittedAgain": dict(
-        head=0x80005586, leaves=0x800055a0, model="kernel.permitted_loop",
-        slice=("channels", "Channel"), reads=[("«from»", "Usize", "number", "a6"), ("«to»", "Usize", "number", "a2")],
-        value=("found", "Bool", "flag"),
-        carried=["a1", "a3"], stride=8, end="a4",
-        entry=[(-4, "number", "«from»"), (0, "number", "«to»")],
-        cases=None),
-    # `kernel::allowed`, kernel.rs:445: a signal lets a task set notifications.
-    "Allowed": dict(
-        head=0x80005516, leaves=0x8000553c, model="kernel.allowed_loop",
-        slice=("signals", "Signal"),
-        reads=[("«from»", "Usize", "number", "a6"), ("«to»", "Usize", "number", "a2"), ("bits", "U32", "bits", "a3")],
-        value=("found", "Bool", "flag"),
-        carried=["a0", "a1"], stride=12, end="a4",
-        entry=[(-8, "number", "«from»"), (-4, "number", "«to»"), (0, "bits", "bits")],
-        cases=None),
-}
+# The file that Aeneas made of the proven core.
+MODEL = HERE.parent.parent / "proofs/DeRTOS/Extracted/DertosCore.lean"
+# How a value of a type of the model is in a word.
+HELD = {"Std.Usize": "number", "Std.U32": "bits", "Bool": "flag"}
+# A type of the model whose values are told apart by a number in memory:
+# the field of eight bytes that holds it, and how a proof takes its cases.
+# `MC.Layout.tag` says which number is which case.
+TOLD = {"task.TaskState": "    | Receiving limit => cases limit <;> one_round\n    | _ => one_round"}
+MOST = 24
+
+
+def bare(name):
+    return name.strip("«»")
+
+
+def record(model, name):
+    """The fields of a structure of the model, with their types."""
+    m = re.search(rf"^structure {re.escape(name)} where\n((?:  .*\n)+)", model, re.M)
+    return dict(re.findall(r"^  (\S+) : (.+)$", m.group(1), re.M)) if m else None
+
+
+def layout(dies, name, fields):
+    """Size and places of the fields of the structure `name` that has
+    them all, from the debug information."""
+    for die in dies.values():
+        if die.tag != "DW_TAG_structure_type" or die.name() != name:
+            continue
+        places = {c.name(): int(c.attrs["DW_AT_data_member_location"], 16) for c in die.children
+                  if c.tag == "DW_TAG_member" and "DW_AT_data_member_location" in c.attrs}
+        if all(bare(f) in places for f in fields) and "DW_AT_byte_size" in die.attrs:
+            return int(die.attrs["DW_AT_byte_size"], 16), {f: places[bare(f)] for f in fields}
+    return None
+
+
+def describe(program, symbol, rows):
+    """For every loop of the core in the function: its description, or
+    why it is not of the shape that the template is for."""
+    model = MODEL.read_text()
+    _, code = outline.function(program, symbol)
+    succ = outline.flow(code)
+    loops = outline.loops(code[0][0], succ)
+    before, uses = carried.live(code, succ)
+    at = {a: (op, args) for a, op, args in code}
+    after = {a: b for (a, _, _), (b, _, _) in zip(code, code[1:])}
+    dies = None
+    found, names = {}, {}
+    for row in rows:
+        if row["kind"] != "core":
+            continue
+        head, loop = row["head"], loops[row["head"]]
+        body = sorted(loop["body"])
+        path = row["function"].removeprefix("dertos_core::").replace("::", ".") + "_loop"
+        short = path.split(".")[-1].removesuffix("_loop").capitalize()
+        names[short] = names.get(short, 0) + 1
+        name = short + ("" if names[short] == 1 else str(names[short]))
+
+        def no(why):
+            found[name] = (head, row["source"], why)
+
+        m = re.search(rf"^def {re.escape(path)}\.body\n((?:  \(.*\n)+)  Result \(ControlFlow \((\S+) × Std\.Usize\) (\S+)\)\n((?:.*\n)+?)\n", model, re.M)
+        if not m:
+            no("the model has no loop of this function with one value and a counter")
+            continue
+        arguments = re.findall(r"\((\S+) : ([^()]+)\)", m.group(1))
+        slices = [(v, ty.removeprefix("Slice ")) for v, ty in arguments if ty.startswith("Slice ")]
+        if len(slices) != 1 or arguments[0][0] != slices[0][0] or arguments[-1] != ("i", "Std.Usize") or len(arguments) < 3:
+            no("the model's loop is not over one slice with a counter")
+            continue
+        (slice_, element), (value, kind), reads = slices[0], arguments[-2], arguments[1:-2]
+        if kind != m.group(2) or kind != m.group(3) or any(ty not in HELD for _, ty in reads + [(value, kind)]):
+            no("a value of the model is of a type without a form in a word")
+            continue
+        # The machine: one way round, by a `bne` of a register that one
+        # `addi` moves and one that the loop does not write.
+        writes = {}
+        for a in body:
+            for reg in uses[a][1]:
+                writes.setdefault(reg, []).append(a)
+        if any(carried.call(*at[a]) or at[a][0] in outline.STORE for a in body):
+            no("the loop calls or stores")
+            continue
+        op, args = at[loop["round"][0]]
+        pair = args.split(",")[:2]
+        moving = [(x, y) for x, y in (pair, pair[::-1]) if y not in writes and len(writes.get(x, [])) == 1
+                  and at[writes[x][0]][0] == "addi" and at[writes[x][0]][1].split(",")[-2] == x]
+        if len(loop["round"]) != 1 or op != "bne" or len(moving) != 1:
+            no("the loop does not go round by one register that moves to an end")
+            continue
+        (moved, end), = moving
+        stride = int(at[writes[moved][0]][1].split(",")[-1], 0)
+        # An entry: the fields that the model reads of it, where the
+        # debug information puts them, and from where the loop loads.
+        variable = re.search(rf"let (\S+) ← Slice\.index_usize {re.escape(slice_)} i\n", m.group(4))
+        fields = sorted(set(re.findall(rf"\b{re.escape(variable.group(1))}\.(«?\w+»?)", m.group(4)))) if variable else []
+        types = {bare(f): ty for f, ty in (record(model, element) or {}).items()}
+        if not fields or any(types.get(f) not in HELD and types.get(f) not in TOLD for f in fields):
+            no("the model reads a field of a type without a form in memory")
+            continue
+        dies = dies or hints.dies(program)
+        laid = layout(dies, element.split(".")[-1], fields)
+        if not laid or laid[0] != stride:
+            no("the entries are not of the size by which the register moves")
+            continue
+        words, told = [], None
+        for f in fields:
+            if types[f] in TOLD:
+                words += [(laid[1][f], "tag", f), (laid[1][f] + 4, "zero", None)]
+                told = f
+            else:
+                words.append((laid[1][f], HELD[types[f]], f))
+        loads = {int(g.group(1), 0) for a in body if at[a][0] == "lw" and (g := re.search(rf",(-?\w+)\({moved}\)", at[a][1]))}
+        shifts = [d for d in range(stride) if {w - d for w, _, _ in words} == loads]
+        if len(shifts) != 1:
+            no("what the loop loads is not the fields that the model reads")
+            continue
+        entry = [(w - shifts[0], how, f) for w, how, f in words]
+        # Which carried register holds the value and which one moves is
+        # for Lean to say, and which of the registers that the loop only
+        # reads holds which of the values that the model only reads.
+        kept = sorted(reg for reg in before[head] if reg in writes)
+        inputs = sorted({reg for a in body for reg in uses[a][0]} - set(writes) - {end, "sp"})
+        ways = [pair + rs for pair in itertools.permutations(kept, 2) for rs in itertools.permutations(inputs, len(reads))]
+        if not ways or len(ways) > MOST:
+            no(f"{len(ways)} ways to place the values")
+            continue
+        found[name] = dict(
+            head=head, leaves=after[loop["round"][0]], source=row["source"], model=path, slice=(slice_, element.split(".")[-1]),
+            reads=[(v, ty.removeprefix("Std."), HELD[ty]) for v, ty in reads],
+            value=(value, kind.removeprefix("Std."), HELD[kind]), stride=stride, end=end, entry=entry,
+            told=told, cases=TOLD[types[told]] if told else None, ways=ways)
+    return found
 
 
 def r(name):
     return f"{REG.index(name)}#5"
 
 
-def text(name, loop, value_in, moving):
-    """The Lean file for one way to place the value and the moving register."""
+def text(image, name, loop, value_in, moving, *read_in):
+    """The Lean file for one way to place the model's values."""
     slice_, element = loop["slice"]
     value, kind, form = loop["value"]
-    reads = loop["reads"]
+    reads = [read + (reg,) for read, reg in zip(loop["reads"], read_in)]
     p, end, stride = f"s.get {r(moving)}", f"s.get {r(loop['end'])}", loop["stride"]
     head, leaves = f"{loop['head']:#x}#32", f"{loop['leaves']:#x}#32"
     held = lambda v: FORM[form](f"s.get {r(value_in)}", v)
@@ -112,26 +212,25 @@ def text(name, loop, value_in, moving):
     keep_reads = "".join("\n         · first | (tidy; done) | (tidy; assumption)" for _ in reads)
     holes = ", ".join(["?_"] * (1 + len(reads)))
     if loop["cases"]:
-        split = (f"    cases hst : {slice_}.val[i.val].{loop['cases']} with\n"
-                 f"    | Receiving limit => cases limit <;> one_round\n"
-                 f"    | _ => one_round")
+        split = f"    cases hst : {slice_}.val[i.val].{loop['told']} with\n{loop['cases']}"
     else:
         split = "    one_round"
     nl = "\n"
-    return f"""import MC.Image.KernelTrap
+    return f"""import MC.Image.{image}
 import MC.Find.Loop
 import MC.Proof.Layout
 
 /-!
 # The loop at {loop['head']:#x} against `{loop['model']}`
 
-Written by `tools/find.py`: `{value}` in `{value_in}`, the entries through `{moving}`.
+Written by `tools/find.py` for `{loop['source']}`: `{value}` in `{value_in}`, the entries
+through `{moving}`{''.join(f', `{bare(v)}` in `{reg}`' for v, _, _, reg in reads)}.
 -/
 
-open MC MC.Image.KernelTrap MC.Layout
+open MC MC.Image.{image} MC.Layout
 open Aeneas Aeneas.Std Result ControlFlow dertos_core dertos_core.task dertos_core.config
 
-namespace MC.Find.{name}
+namespace MC.Find.{image}.{name}
 
 /-- One entry, seen from the register that the loop moves. -/
 structure Entry (s : State) (p : Word) (t : {element}) : Prop where
@@ -225,32 +324,41 @@ theorem loop ({slice_} : Slice {element}) {read_args} ({value} : {kind}) (i : Us
 
 #print axioms loop
 
-end MC.Find.{name}
+end MC.Find.{image}.{name}
 """
 
 
 def main():
-    names = sys.argv[1:] or list(LOOPS)
-    failed = False
-    for name in names:
-        loop = LOOPS[name]
-        ways = list(itertools.permutations(loop["carried"], 2))
-        module = f"MC/Find/{name}"
+    image, program, table = sys.argv[1:4]
+    only = sys.argv[4:]
+    rows = json.loads(pathlib.Path(table).read_text())
+    loops = describe(program, "dertos_trap", rows)
+    failed, lines = False, []
+    for name, loop in loops.items():
+        if only and name not in only:
+            continue
+        if isinstance(loop, tuple):
+            head, source, why = loop
+            lines.append(f"| {head:#x} | `{source}` | | | | {why} |")
+            continue
+        module = f"MC/Find/{image}/{name}"
 
         def verdict(way):
-            return trial.Trial(module, text(name, loop, *way)).verdict(module, 900)
+            return trial.Trial(module, text(image, name, loop, *way)).verdict(module, 900)
 
-        proven = []
-        for way, said in zip(ways, trial.each(ways, verdict)):
-            print(f"{name}: `{loop['value'][0]}` in {way[0]}, entries through {way[1]}: "
-                  f"{'proven' if said else 'no end' if said is None else 'refused'}", flush=True)
-            if said:
-                proven.append(way)
+        said = list(trial.each(loop["ways"], verdict))
+        proven = [way for way, yes in zip(loop["ways"], said) if yes]
+        lines.append(f"| {loop['head']:#x} | `{loop['source']}` | {len(said)} | {len(proven)} | {said.count(False)} | "
+                     + (", ".join(proven[0]) if len(proven) == 1 else "") + " |")
+        print(lines[-1], flush=True)
         if len(proven) == 1:
-            (HERE / f"lean/{module}.lean").write_text(text(name, loop, *proven[0]))
+            file = HERE / f"lean/{module}.lean"
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(text(image, name, loop, *proven[0]))
         else:
             failed = True
-            print(f"{name}: {len(proven)} of {len(ways)} ways are proven")
+    print("\n| Loop | Of the source | Ways | Proven | Refused | Registers, or why it is not tried |\n|---|---|---|---|---|---|")
+    print("\n".join(lines))
     sys.exit(failed)
 
 

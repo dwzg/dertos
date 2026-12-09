@@ -5,19 +5,20 @@ import MC.Proof.Layout
 /-!
 # The loop at 0x80005516 against `kernel.allowed_loop`
 
-Written by `tools/find.py`: `found` in `a0`, the entries through `a1`.
+Written by `tools/find.py` for `crates/dertos-core/src/kernel.rs:445`: `found` in `a0`, the entries
+through `a1`, `from` in `a6`, `to` in `a2`, `bits` in `a3`.
 -/
 
 open MC MC.Image.KernelTrap MC.Layout
 open Aeneas Aeneas.Std Result ControlFlow dertos_core dertos_core.task dertos_core.config
 
-namespace MC.Find.Allowed
+namespace MC.Find.KernelTrap.Allowed
 
 /-- One entry, seen from the register that the loop moves. -/
 structure Entry (s : State) (p : Word) (t : Signal) : Prop where
-  f0 : (s.word (p + 0xfffffff8#32)).toNat = t.«from».val
-  f1 : (s.word (p + 0xfffffffc#32)).toNat = t.«to».val
-  f2 : s.word p = t.bits.bv
+  f0 : s.word p = t.bits.bv
+  f1 : (s.word (p + 0xfffffff8#32)).toNat = t.from.val
+  f2 : (s.word (p + 0xfffffffc#32)).toNat = t.to.val
 
 theorem Entry.of_word {s u : State} {p q : Word} {t t' : Signal} (h : Entry s p t)
     (hw : ∀ a, u.word a = s.word a) (ep : q = p) (et : t' = t) : Entry u q t' := by
@@ -113,4 +114,4 @@ theorem loop (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits 
 
 #print axioms loop
 
-end MC.Find.Allowed
+end MC.Find.KernelTrap.Allowed

@@ -63,4 +63,14 @@ if [ -f "$KERNEL" ]; then
   python3 tools/image.py kernel-trap KernelTrap "$KERNEL" dertos_trap
   python3 tools/compare.py kernel-trap KernelTrap "$KERNEL"
   python3 tools/loops.py "$KERNEL" dertos_trap KernelTrap
+  # The loops of the core in it that compute what the model's loops
+  # compute, found by trying; and the same for the kernel of another
+  # system, where the compiler put them elsewhere.
+  python3 tools/hints.py "$KERNEL" dertos_trap img/check.md > /dev/null
+  python3 tools/find.py KernelTrap "$KERNEL" img/check.json
+  OTHER=../../target/riscv32imac-unknown-none-elf/release/ipc
+  python3 tools/image.py ipc-trap IpcTrap "$OTHER" dertos_trap
+  python3 tools/compare.py ipc-trap IpcTrap "$OTHER"
+  python3 tools/hints.py "$OTHER" dertos_trap img/ipc.md > /dev/null
+  python3 tools/find.py IpcTrap "$OTHER" img/ipc.json
 fi

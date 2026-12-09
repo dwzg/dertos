@@ -5,19 +5,20 @@ import MC.Proof.Layout
 /-!
 # The loop at 0x800058de against `idle.bound_loop`
 
-Written by `tools/find.py`: `least` in `a0`, the entries through `a1`.
+Written by `tools/find.py` for `crates/dertos-core/src/idle.rs:19`: `least` in `a0`, the entries
+through `a1`.
 -/
 
 open MC MC.Image.KernelTrap MC.Layout
 open Aeneas Aeneas.Std Result ControlFlow dertos_core dertos_core.task dertos_core.config
 
-namespace MC.Find.Bound
+namespace MC.Find.KernelTrap.Bound
 
 /-- One entry, seen from the register that the loop moves. -/
 structure Entry (s : State) (p : Word) (t : Task) : Prop where
-  f0 : s.word (p + 0xffffffd4#32) = tag t.state
-  f1 : s.word (p + 0xffffffd8#32) = 0#32
-  f2 : (s.word p).toNat = t.depth.val
+  f0 : (s.word p).toNat = t.depth.val
+  f1 : s.word (p + 0xffffffd4#32) = tag t.state
+  f2 : s.word (p + 0xffffffd8#32) = 0#32
 
 theorem Entry.of_word {s u : State} {p q : Word} {t t' : Task} (h : Entry s p t)
     (hw : ∀ a, u.word a = s.word a) (ep : q = p) (et : t' = t) : Entry u q t' := by
@@ -46,7 +47,7 @@ def Q (r : Usize) (s : State) : Prop := s.pc = 0x8000590c#32 ∧ ((s.get 10#5).t
 set_option hygiene false in
 /-- One round, for an entry of which what the model asks is known. -/
 local macro "one_round" : tactic => `(tactic| (
-  try simp only [hst, tag] at hf0
+  try simp only [hst, tag] at hf1
   try simp only [hst, bind_ok, lift]
   repeat' first | split | simp only [bind_ok, lift]
   all_goals (
@@ -110,4 +111,4 @@ theorem loop (tasks : Slice Task)  (least : Usize) (i : Usize) (s : State)
 
 #print axioms loop
 
-end MC.Find.Bound
+end MC.Find.KernelTrap.Bound

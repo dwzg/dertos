@@ -1,22 +1,23 @@
-import MC.Image.KernelTrap
+import MC.Image.IpcTrap
 import MC.Find.Loop
 import MC.Proof.Layout
 
 /-!
-# The loop at 0x80005586 against `kernel.permitted_loop`
+# The loop at 0x80004f8e against `kernel.permitted_loop`
 
-Written by `tools/find.py`: `found` in `a1`, the entries through `a3`.
+Written by `tools/find.py` for `crates/dertos-core/src/kernel.rs:430`: `found` in `s0`, the entries
+through `a5`, `from` in `a0`, `to` in `a1`.
 -/
 
-open MC MC.Image.KernelTrap MC.Layout
+open MC MC.Image.IpcTrap MC.Layout
 open Aeneas Aeneas.Std Result ControlFlow dertos_core dertos_core.task dertos_core.config
 
-namespace MC.Find.PermittedAgain
+namespace MC.Find.IpcTrap.Permitted
 
 /-- One entry, seen from the register that the loop moves. -/
 structure Entry (s : State) (p : Word) (t : Channel) : Prop where
-  f0 : (s.word (p + 0xfffffffc#32)).toNat = t.«from».val
-  f1 : (s.word p).toNat = t.«to».val
+  f0 : (s.word (p + 0xfffffffc#32)).toNat = t.from.val
+  f1 : (s.word p).toNat = t.to.val
 
 theorem Entry.of_word {s u : State} {p q : Word} {t t' : Channel} (h : Entry s p t)
     (hw : ∀ a, u.word a = s.word a) (ep : q = p) (et : t' = t) : Entry u q t' := by
@@ -25,24 +26,24 @@ theorem Entry.of_word {s u : State} {p q : Word} {t t' : Channel} (h : Entry s p
 /-- At the first instruction, with entries left. -/
 structure Head (channels : Slice Channel) («from» : Usize) («to» : Usize) (x : Bool × Usize) (s : State) : Prop where
   loaded : Loaded s.mem entry code
-  pc : s.pc = 0x80005586#32
-  value : s.get 11#5 = if x.1 then 1#32 else 0#32
-  r0 : (s.get 16#5).toNat = «from».val
-  r1 : (s.get 12#5).toNat = «to».val
-  rest : Steps (s.get 13#5) (s.get 14#5) 8 (channels.val.length - x.2.val)
+  pc : s.pc = 0x80004f8e#32
+  value : s.get 8#5 = if x.1 then 1#32 else 0#32
+  r0 : (s.get 10#5).toNat = «from».val
+  r1 : (s.get 11#5).toNat = «to».val
+  rest : Steps (s.get 15#5) (s.get 12#5) 8 (channels.val.length - x.2.val)
   more : x.2.val < channels.val.length
   table : ∀ j (h : x.2.val + j < channels.val.length),
-    Entry s (s.get 13#5 + BitVec.ofNat 32 (8 * j)) channels.val[x.2.val + j]
+    Entry s (s.get 15#5 + BitVec.ofNat 32 (8 * j)) channels.val[x.2.val + j]
 
 /-- Behind the loop, with no entry left. The machine asks at the end of a
 round whether one is left, the model at its beginning. -/
 def Out (channels : Slice Channel) (x : Bool × Usize) (s : State) : Prop :=
-  s.pc = 0x800055a0#32 ∧ (s.get 11#5 = if x.1 then 1#32 else 0#32) ∧ x.2.val = channels.val.length
+  s.pc = 0x80004fa6#32 ∧ (s.get 8#5 = if x.1 then 1#32 else 0#32) ∧ x.2.val = channels.val.length
 
 def R (channels : Slice Channel) («from» : Usize) («to» : Usize) (x : Bool × Usize) (s : State) : Prop :=
   Head channels «from» «to» x s ∨ Out channels x s
 
-def Q (r : Bool) (s : State) : Prop := s.pc = 0x800055a0#32 ∧ (s.get 11#5 = if r then 1#32 else 0#32)
+def Q (r : Bool) (s : State) : Prop := s.pc = 0x80004fa6#32 ∧ (s.get 8#5 = if r then 1#32 else 0#32)
 
 set_option hygiene false in
 /-- One round, for an entry of which what the model asks is known. -/
@@ -54,18 +55,18 @@ local macro "one_round" : tactic => `(tactic| (
     refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_
     show Leads s (R channels «from» «to» (_, i2))
     mstep
-    walk_all 0x800055a0#32, 0x80005586#32
+    walk_all 0x80004fa6#32, 0x80004f8e#32
     all_goals (
       subst_vars
       try simp only [ones_or, BitVec.zero_or, UScalar.lt_equiv, Nat.not_lt, bne_iff_ne, ne_eq,
         Decidable.not_not, UScalar.eq_equiv_bv_eq] at *
       first
-      | (have harr : s.get 13#5 + 8#32 = s.get 14#5 := by assumption
+      | (have harr : s.get 15#5 + 8#32 = s.get 12#5 := by assumption
          have one := Steps.one hrest (by omega) (by decide) harr
          clear harr
          refine Leads.here (Or.inr ⟨by tidy, ?_, by scalar_tac⟩)
          first | (tidy; done) | (tidy; first | assumption | bv_omega | choices))
-      | (have harr : ¬s.get 13#5 + 8#32 = s.get 14#5 := by assumption
+      | (have harr : ¬s.get 15#5 + 8#32 = s.get 12#5 := by assumption
          have ⟨rest, two⟩ := Steps.step hrest (by omega) harr
          clear harr
          refine Leads.here (Or.inl ⟨by is_loaded, by tidy, ?_, ?_, ?_, ?_, by scalar_tac, ?_⟩)
@@ -102,7 +103,7 @@ theorem round (channels : Slice Channel) («from» : Usize) («to» : Usize) : �
     exact Gen.Returns.ok_iff.mpr (Leads.here ⟨hpc, hl⟩)
 
 /-- The loop: where the model's loop returns a value, the machine arrives
-behind the loop with that value in `a1`. -/
+behind the loop with that value in `s0`. -/
 theorem loop (channels : Slice Channel) («from» : Usize) («to» : Usize) (found : Bool) (i : Usize) (s : State)
     (h : R channels «from» «to» (found, i) s) :
     Gen.Returns (kernel.permitted_loop channels «from» «to» found i) fun r => Leads s (Q r) :=
@@ -110,4 +111,4 @@ theorem loop (channels : Slice Channel) («from» : Usize) («to» : Usize) (fou
 
 #print axioms loop
 
-end MC.Find.PermittedAgain
+end MC.Find.IpcTrap.Permitted

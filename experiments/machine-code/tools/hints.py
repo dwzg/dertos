@@ -475,7 +475,7 @@ def main():
     if len(sys.argv) > 3:
         pathlib.Path(sys.argv[3]).write_text(text)
         # The same for a tool to read (`carried.py`).
-        keep = [{k: row.get(k) for k in ("head", "kind", "source", "variables", "repairs", "steps")} for row in rows]
+        keep = [{k: row.get(k) for k in ("head", "kind", "source", "function", "variables", "repairs", "steps")} for row in rows]
         pathlib.Path(sys.argv[3]).with_suffix(".json").write_text(json.dumps(keep, indent=1))
     print(text)
 
