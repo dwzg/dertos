@@ -94,6 +94,7 @@ other by the memory protection unit.
 | `crates/dertos-kernel` | Shell, architecture-independent part: connects the core to a board |
 | `crates/dertos-config` | Generator: turns the description of a system (`system.toml`) into the kernel's tables, and lists and signs its images, on the development machine |
 | `crates/dertos-boot` | What a first stage checks before it starts a system: the signature of the list of its images, and every image |
+| `crates/dertos-constructs` | A test for every construct of the language that the shipped code uses, run on every board |
 | `crates/dertos-model` | Independent reference model of the core, and checks of the core against it |
 | `crates/dertos-arch-cortex-m` | Shell for Cortex-M33 and Cortex-M4 |
 | `crates/dertos-arch-riscv32` | Shell for RISC-V RV32 |

@@ -11,6 +11,7 @@
 mod assurance;
 mod branches;
 mod compiler;
+mod constructs;
 mod deep;
 mod device;
 mod documents;
@@ -83,6 +84,11 @@ const SOURCES: &[Check] = &[
         "documents",
         "check that every document in docs/ has a TL;DR and an ELI5",
         documents::check,
+    ),
+    (
+        "constructs",
+        "check that every construct of the language in the shipped code has a test",
+        constructs::check,
     ),
 ];
 
@@ -252,8 +258,16 @@ const SAFE_TESTED: &[&str] = &["-p", "dertos-config", "-p", "dertos-boot"];
 
 /// Other crates with host tests that Miri does not run: the reference model
 /// has no unsafe code, and its hundreds of thousands of cases would take an
-/// interpreter hours.
-const HOST_ONLY_TESTED: &[&str] = &["-p", "dertos-model", "-p", "xtask"];
+/// interpreter hours. No faults are seeded into these: they are tests, and
+/// `dertos-constructs` is nothing but tests, with planted faults of its own.
+const HOST_ONLY_TESTED: &[&str] = &[
+    "-p",
+    "dertos-model",
+    "-p",
+    "dertos-constructs",
+    "-p",
+    "xtask",
+];
 
 /// The crate Aeneas translates to Lean, and where the result goes.
 const VERIFIED_CRATE: &str = "crates/dertos-core";

@@ -659,6 +659,38 @@ const HOISTED_FAULTS: &[(Fault, &str)] = &[(
     "riscv32-virt",
 )];
 
+/// Faults in the tests of the constructs of the language, and
+/// `cargo xtask constructs` must fail. The board is only built for.
+const CONSTRUCT_FAULTS: &[(Fault, &str)] = &[
+    (
+        Fault {
+            about: "A construct of the language in the shipped code has no test",
+            file: "crates/dertos-constructs/src/lib.rs",
+            original: "    (\"Expr::Try\", \"6.5.4\", errors),\n",
+            seeded: "",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "A construct of the language is not in the test that is named for it",
+            file: "crates/dertos-constructs/src/lib.rs",
+            original: "(\"Expr::Try\", \"6.5.4\", errors)",
+            seeded: "(\"Expr::Try\", \"6.5.4\", texts)",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "A test of a construct of the language expects a wrong result",
+            file: "crates/dertos-constructs/src/lib.rs",
+            original: "&& a * b == 7000",
+            seeded: "&& a * b == 7001",
+        },
+        "mps2-an505",
+    ),
+];
+
 /// Faults that take the bound from the kernel's stack: each with a board,
 /// and `cargo xtask stack` must fail.
 const STACK_FAULTS: &[(Fault, &str)] = &[
@@ -808,6 +840,11 @@ fn seeded_shell_faults() -> Result {
     caught_all(SHELL_FAULTS, "qemu", "the scenarios")?;
     caught_all(STACK_FAULTS, "stack", "the stack bound")?;
     caught_all(HOISTED_FAULTS, "hoisted", "the search for it")?;
+    caught_all(
+        CONSTRUCT_FAULTS,
+        "constructs",
+        "the check of the constructs",
+    )?;
     caught_all(INJECTED_FAULTS, "inject", "the injected faults")
 }
 
@@ -926,7 +963,13 @@ pub fn apply() -> Result {
     let proofs = root().join("proofs");
     let in_proofs = PROOF_FAULTS.iter().map(|(fault, _)| (&proofs, fault));
     let workspace = root();
-    let in_shell = [SHELL_FAULTS, STACK_FAULTS, HOISTED_FAULTS, INJECTED_FAULTS];
+    let in_shell = [
+        SHELL_FAULTS,
+        STACK_FAULTS,
+        HOISTED_FAULTS,
+        CONSTRUCT_FAULTS,
+        INJECTED_FAULTS,
+    ];
     let in_shell = in_shell.into_iter().flatten();
     let in_shell = in_shell.map(|(fault, _)| (&workspace, fault));
     let stale: Vec<_> = in_proofs

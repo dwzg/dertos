@@ -1,6 +1,8 @@
 //! Scenario: the compiled core against its reference model.
 //!
-//! Runs the enumeration of `dertos_model::exhaustive` on the target, the
+//! Runs the tests of `dertos_constructs` first: what the compiler made of
+//! every construct of the language that the shipped code uses. Then runs
+//! the enumeration of `dertos_model::exhaustive` on the target, the
 //! comparisons of the validator, of the checksum and of SHA-256 with their
 //! models, and the check of signatures that the model makes, and prints the
 //! number of cases, or the function that disagrees. No task is started. This checks
@@ -28,6 +30,15 @@ use dertos_semihosting::{Console, exit};
 #[unsafe(no_mangle)]
 extern "C" fn dertos_init() {
     dertos_board_qemu::prepare();
+    if let Some(test) = dertos_constructs::failed() {
+        Console
+            .text(test.name)
+            .text(": a construct of the language fails its test\n");
+        exit(false)
+    }
+    Console
+        .number(dertos_constructs::TESTS.len() as u64)
+        .text(" constructs of the language pass their tests\n");
     let kernel = dertos_model::exhaustive::check();
     let configurations = dertos_model::config::check().map(|(cases, _)| cases);
     let checksums = dertos_model::checksum::check();

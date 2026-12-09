@@ -68,6 +68,7 @@ dependencies = [
  "dertos-arch-riscv32",
  "dertos-boot",
  "dertos-config",
+ "dertos-constructs",
  "dertos-kernel",
  "dertos-model",
  "dertos-qemu-update",
@@ -92,6 +93,10 @@ dependencies = [
  "serde",
  "toml",
 ]
+
+[[package]]
+name = "dertos-constructs"
+version = "0.0.0"
 
 [[package]]
 name = "dertos-core"
@@ -380,6 +385,8 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "dertos-config",
+ "dertos-constructs",
  "serde",
+ "syn",
  "toml",
 ]

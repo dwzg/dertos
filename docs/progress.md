@@ -127,7 +127,7 @@ application. It comes after the phase with real hardware.
 
 - Step 1, written: every tool classified, with what catches its faults and
   what is missing (`docs/verification/tool-qualification.md`).
-- Step 2, in work (`docs/verification/compiler.md`). `cargo xtask
+- Step 2, done on 2026-12-09 (`docs/verification/compiler.md`). `cargo xtask
   compiler` builds the pinned compiler from its source and runs its own
   tests: all pass on the machine that builds; for the three targets and
   with the settings of the build 1203 fail, each with a written reason,
@@ -142,7 +142,13 @@ application. It comes after the phase with real hardware.
   planted fault in `deep`. `cargo xtask branches` counts which way the
   branches of the core go when the scenarios run: a quarter go both ways
   in a kernel, two thirds of the lines of the source over all kernels.
-  Open: tests per construct of the language; the cause of the fault.
+  `cargo xtask constructs`, new in `ci`, lists the kinds of syntax in
+  the shipped code (145) and asks for a test of each in
+  `crates/dertos-constructs` (116, each with its section of the language
+  specification) or a reason for none (29); `selftest` runs the tests on
+  every board; three planted faults in `deep`. Open: the cause of the
+  fault; the compiler built from source is not compared with the
+  installed one.
 - Step 3, research, stopped for now on 2026-12-09: the bytes of an image proven against a
   specification, so that the compiler leaves the argument, for Rust, C and
   C++ alike. One small function is proven as five compilers made it, and

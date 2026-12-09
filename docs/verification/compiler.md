@@ -5,11 +5,11 @@ compiler's known faults is repeated at every change of the compiler.
 
 ## TL;DR
 
-The proofs are about the program before the compiler makes machine code of it, and the compiler is not qualified. So the compiled core is compared with an independently written model, on each of the three kinds of processor, in more than three million cases. That finds a wrong translation of the proven code that shows in one of these cases. It does not show that the compiler is right. The compiler has 69 open reports of wrong code today. 64 concern other processors or things that the shipped code does not use. Five could concern any program, and one of those does produce wrong code with our compiler for our processors, though not with the settings that DeRTOS is built with. Those settings are now checked in every build. The compiler's own tests are run too: built from its source it passes them where they can run, and every test that fails for our targets or with our settings has a reason that is written down. The tests of its `core` library are run for the three targets under an emulator, 2789 for each, and pass with our settings. Built the default way one of them fails for RISC-V, and it led to a fault of the code generator that is there with our settings too: some multiplications wider than 32 bits by a constant give a wrong product. No program of DeRTOS has such a multiplication, and every build is now searched for one. In a kernel the scenarios take a quarter of the core's branches both ways; the comparison with the model takes four fifths both ways in its own image.
+The proofs are about the program before the compiler makes machine code of it, and the compiler is not qualified. So the compiled core is compared with an independently written model, on each of the three kinds of processor, in more than three million cases. That finds a wrong translation of the proven code that shows in one of these cases. It does not show that the compiler is right. The compiler has 69 open reports of wrong code today. 64 concern other processors or things that the shipped code does not use. Five could concern any program, and one of those does produce wrong code with our compiler for our processors, though not with the settings that DeRTOS is built with. Those settings are now checked in every build. The compiler's own tests are run too: built from its source it passes them where they can run, and every test that fails for our targets or with our settings has a reason that is written down. The tests of its `core` library are run for the three targets under an emulator, 2789 for each, and pass with our settings. Built the default way one of them fails for RISC-V, and it led to a fault of the code generator that is there with our settings too: some multiplications wider than 32 bits by a constant give a wrong product. No program of DeRTOS has such a multiplication, and every build is now searched for one. Every kind of syntax that the shipped code uses, 145 of them, has a small test of its own that runs on every processor, or a written reason why it has none. In a kernel the scenarios take a quarter of the core's branches both ways; the comparison with the model takes four fifths both ways in its own image.
 
 ## ELI5
 
-We wrote a recipe and proved that the recipe is right. But a cook, the compiler, turns the recipe into the meal, and cooks make mistakes. We cannot prove that the cook is perfect. So we taste the meal: three million bites, each compared with what a second, simpler recipe says it should taste like. And we read the list of mistakes that this cook is known to make, and check that none of them is in our kitchen. We also let the cook sit the cooking school's own exam again, in our kitchen, and ask about every question that goes wrong. One question showed a real mistake: on one of our three stoves this cook gets a certain kind of multiplication wrong. Our recipe has none of that kind, and every meal is now checked for it.
+We wrote a recipe and proved that the recipe is right. But a cook, the compiler, turns the recipe into the meal, and cooks make mistakes. We cannot prove that the cook is perfect. So we taste the meal: three million bites, each compared with what a second, simpler recipe says it should taste like. And we read the list of mistakes that this cook is known to make, and check that none of them is in our kitchen. We also let the cook sit the cooking school's own exam again, in our kitchen, and ask about every question that goes wrong. One question showed a real mistake: on one of our three stoves this cook gets a certain kind of multiplication wrong. Our recipe has none of that kind, and every meal is now checked for it. Last, we wrote down every kind of step that our recipe uses, such as chopping, stirring and weighing, and let the cook show each one on each stove.
 
 ## The gap
 
@@ -254,6 +254,59 @@ What the twins are not:
   harness and the standard library use them.
 - **An emulator, as everywhere here.**
 
+## A test for every construct of the language
+
+The suites above are the compiler's. This one is ours, and it starts from
+the shipped code: `cargo xtask constructs`, part of `ci`, reads every
+source file of what runs on a device (the core, the kernel, the first
+stage, the architecture crates, the library of the tasks, and the boards
+with their tasks) with a parser and lists the kinds of syntax in it:
+each operator, each form of expression, pattern, type and item, each
+primitive type by name, each derived trait, attribute and macro. Today
+that is 145 kinds.
+
+- **116 have a test.** `crates/dertos-constructs` has a table with a row
+  for each: the kind, the section of the language specification that says
+  what it means, and a function without unsafe code that uses it and
+  compares the result with what the section says. Values pass through
+  `core::hint::black_box`, so the compiler must make code for the
+  construct. The check fails if a kind in the shipped code has no row, if
+  a row names a kind that the code no longer uses, if the function of a
+  row does not contain its kind, or if a test fails.
+- **They run where the code runs.** The `selftest` image runs all of them
+  first, on each of the three emulated processors and on the board, built
+  by the installed compiler with the settings of every system. They also
+  run on the development machine.
+- **29 have a reason instead** (`ELSEWHERE` in `xtask/src/constructs.rs`):
+  unsafe code and assembly, which the scenarios, Miri and Kani exercise;
+  how a program starts and stops; what only decides which code is built
+  or what a name means; instructions for warnings; three macros of
+  DeRTOS.
+- **`cargo xtask deep` plants three faults:** a row taken away, a row that
+  names the wrong function, and a test that expects a wrong result.
+
+The integer types get more than one use: for each of `u8`, `u16`, `u32`,
+`u64` and `usize` one test goes to the ends of the range, and multiplies
+and divides by a constant and by a value that the compiler cannot know,
+which it translates differently; for `u64`, which is wider than a
+register of all three processors, also the carry between the halves.
+
+The specification is the FLS (<https://rust-lang.github.io/fls/>), as
+built from its commit `bca860e8`, which says of itself that it describes
+Rust 1.99.0; the pinned compiler is 1.100.0. Its headings carry numbers
+and no lasting identifier, so a row names a section by number.
+`target/constructs.md` is the whole table.
+
+What this is not:
+
+- **By syntax, not by meaning.** `+` is one kind whatever is added. The
+  tests of the integer types and the tests of `core` above stand for the
+  types; a method of the library is not a construct and is covered there.
+- **One use is not every use.** A test shows that the construct works in
+  the form and with the values of the test.
+- **Inside the definition of a macro nothing is read.** A use of a macro
+  is read where what it is given reads as expressions.
+
 ## What this does not show
 
 - **Only the cases that run.** A wrong translation that shows for no
@@ -376,6 +429,8 @@ have found it only in a case that it enumerates.
    While it goes wrong the search stays; when it is right, the search,
    its seeded fault and the reason for the failing test go.
 7. `cargo xtask branches`, and replace its table.
+8. `cargo xtask constructs` is part of `ci`. Look whether the FLS has a
+   version for the new compiler, and compare the sections of the table.
 
 A new version of Charon or Kani brings a new front end; for them the
 check is that the proofs and the model checks still pass.
@@ -396,8 +451,9 @@ stays worth running.
 ADR 0031: DeRTOS qualifies its tools for its own use. This document
 is part of a qualification plan and a tool manual (step 1). Of step 2
 the compiler's own tests, the tests of the `core` library for the three
-targets and the count of branches are here; open are tests of our own
-for each construct of the language that the shipped code uses, and the
-cause of the fault found. For the proven core the machine code
+targets, the count of branches and a test for each construct of the
+language that the shipped code uses are here. Open are the cause of the
+fault found, and that the compiler built from source is not compared
+with the installed one. For the proven core the machine code
 itself is to be checked, so that the compiler need not be believed (step
 3, research; stopped for now).

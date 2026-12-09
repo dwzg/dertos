@@ -1,7 +1,8 @@
 # ADR 0031: The tools are qualified by the project itself
 
 Date: 2026-12-08. Status: accepted as the plan. Step 1 is written
-(`docs/verification/tool-qualification.md`). Step 2 is not begun. Of
+(`docs/verification/tool-qualification.md`). Step 2 is done as far as it was planned
+(`docs/verification/compiler.md`, 2026-12-09). Of
 step 3 the survey is done, the first function is proven as bytes, and so
 is a function of a real kernel image, with loops and memory
 (`experiments/machine-code/`). It adds to ADR 0008 and takes nothing

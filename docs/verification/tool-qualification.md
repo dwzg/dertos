@@ -49,8 +49,8 @@ installed is another version.
 Nothing of another project is linked into an image except the `core`
 library and the compiler's support routines, which come with the
 compiler. Every other crate in an image is of this repository
-(`cargo xtask deny` checks the sources of dependencies; the two
-dependencies from outside, `serde` and `toml`, are used on the
+(`cargo xtask deny` checks the sources of dependencies; the three
+dependencies from outside, `serde`, `toml` and `syn`, are used on the
 development machine only).
 
 | Tool | What specifies it | How it can fail | What catches it today | Gap |
@@ -76,7 +76,8 @@ The evidence for a checking tool is that it finds faults that are
 planted. `cargo xtask deep` plants them and fails if one is not found:
 3 in the proofs (a gap, an axiom, a specification that uses generated
 code), 57 in the shell and the build that the scenarios must catch, 2 for
-the stack bound, 1 for the search for the compiler's known fault, 3 for
+the stack bound, 1 for the search for the compiler's known fault, 3 for the tests of the
+constructs of the language, 3 for
 the injection of changed bits, and every mutant
 that `cargo-mutants` makes of the code (1024 caught, none missed, on
 2026-12-08). `cargo xtask seeds` checks in every run that each planted
@@ -93,6 +94,7 @@ fault still applies to the code.
 | probe-rs and the debug probe of the board | The scenarios on the real chip (`cargo xtask board`) | Write other bytes to flash than it was given; pass on other text than the program printed | The first stage and the kernel check the signature, the SHA-256 and the checksum of every image on the device at every start; the text is compared with what three emulators print | none |
 | `llvm-objdump` and `cargo xtask stack` | The bound of the kernel's stack | Miss an instruction that moves the stack pointer | An unknown instruction is refused; planted faults; the stack that a run used is compared with the bound | none |
 | `llc` and `cargo xtask hoisted` | The search for a multiplication that the pinned compiler makes wrong code of for RISC-V (`compiler.md`) | Miss one: the cause of the fault is not known, so the form searched for may be too narrow | The case that shows the fault must be found before every search; a planted fault | G2 |
+| `cargo xtask constructs` and the parser `syn` | The list of the kinds of syntax in the shipped code, each with a test (`compiler.md`) | Miss a kind: nothing is read inside the definition of a macro, and a kind is syntax, not meaning | Three planted faults; the tests run on every board in `selftest` | G2 |
 | The checks of `cargo xtask` (trace, tasks, documents, size, reproducible, tools, core-surface, inject) | What each is named for | Pass when it should fail | Unit tests; planted faults for those in `deep` | G8 |
 | The test harness of Rust, `cargo-llvm-cov`, `cargo-mutants` | That tests ran, what they covered, that they would notice a change | Report a test that did not run | Three views of the same tests; a lower bound on coverage fails the build | none |
 | `clippy`, `cargo-deny` | Style, and the licences, advisories and sources of dependencies | Miss one | Not the only evidence for anything | none |
@@ -166,7 +168,7 @@ with their debug information differ throughout.
 | Gap | What is missing | Closed by |
 |---|---|---|
 | G1 | The clauses named here are from memory | Reading them against the texts, when they are at hand |
-| G2 | No evidence about the compiler but the project's own code | Step 2 of ADR 0031: the compiler's and `core`'s own tests on the three targets with these settings; tests per language construct; branch coverage of the core's machine code. Done on 2026-12-09: the compiler's suites, with a reason for every failing test, and `core`'s tests for a Linux twin of each target under an emulator (`cargo xtask compiler`: 2789 pass with these settings on each); the count of branches (`cargo xtask branches`: a quarter both ways in a kernel). The tests of `core` found a fault of the code generator for RISC-V that is there with these settings; no program of DeRTOS has what it needs, and `cargo xtask hoisted` searches every build. Open: tests per construct, the cause of that fault (`compiler.md`) |
+| G2 | No evidence about the compiler but the project's own code | Step 2 of ADR 0031: the compiler's and `core`'s own tests on the three targets with these settings; tests per language construct; branch coverage of the core's machine code. Done on 2026-12-09: the compiler's suites, with a reason for every failing test, and `core`'s tests for a Linux twin of each target under an emulator (`cargo xtask compiler`: 2789 pass with these settings on each); the count of branches (`cargo xtask branches`: a quarter both ways in a kernel). The tests of `core` found a fault of the code generator for RISC-V that is there with these settings; no program of DeRTOS has what it needs, and `cargo xtask hoisted` searches every build. Since 2026-12-09 every kind of syntax in the shipped code has a test on every board or a reason for none (`cargo xtask constructs`: 145 kinds, 116 tests). Step 2 is done as far as it was planned. Open: the cause of that fault; the compiler built from source is not compared with the installed one (`compiler.md`) |
 | G3 | Compiler, linker, `cargo`, `llvm-objcopy` and the translation to Lean are believed | Step 3 of ADR 0031: the bytes of the image proven against the model |
 | G4 | The generator and the image tools are tested, not proven; a fault that the validator and the start-up checks do not see would pass (a region in memory that does not exist on a real chip) | Step 3 for what is in the image; the hardware phase for the layout of a real board |
 | G5 | Compiled library files for Lean come from a cache and are used as they are; a changed file could carry a false theorem | Check the proofs again from an export with a second checker, or build the libraries from source at each change of version; to be decided |
