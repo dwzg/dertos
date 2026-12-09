@@ -1234,8 +1234,8 @@ real files. Both tools first try a file with nothing changed, which must
 pass: Lean also rejects a file that it cannot check at all, and that is
 no evidence. Nor is a check that does not end in its time: a tool says
 so in its table, and its run fails. With sixteen at once on a machine with 32 threads the
-three together take about four minutes (248 seconds with the kernel's
-entry and the walk among the files).
+three together take about five and a half minutes (327 seconds with the
+functions that are passed and the two walks among the files).
 
 `build.sh` also reads the functions of the kernel
 of the system `check`, if `cargo xtask qemu riscv32-virt` has built it.
