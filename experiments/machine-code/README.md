@@ -598,8 +598,8 @@ every round.
 
 Lean also accepts a statement that says nothing, so for each theorem the
 tool states the same with something left out. For 29 of the 30 that is a
-register which the loop writes on every way through it; the other loop
-can leave before it has written one. For each of the ten that store it
+register which the loop writes on every way through it; for the other
+the tool finds no such register. For each of the ten that store it
 is bytes: those of one round, or the last byte of an area. For each of
 the three that leave to two places it is one place, for the one with a
 loop inside what it assumes of that loop's count, and for each of the
@@ -748,7 +748,8 @@ begins:
 > `0x80004f72`, or to one of four places where the kernel gives up; in
 > the state in which it began but for 23 registers and the five areas,
 > which are 72 and 317 bytes of the frame, the 96 bytes from byte 928
-> on, 40 bytes at the address in `s1`, and 52 at the address in `s4`.
+> on, 40 bytes from byte 112 behind the address in `s1`, and 52 from
+> byte 24 behind the address in `s4`.
 
 That is 325 instructions of the entry with seven loops, and four calls
 on the way. One call, of `memcpy`, is in a loop that goes round twice;
@@ -772,11 +773,15 @@ The proof is forty lines, and Lean checks the file in half a minute.
 Five wrong statements of it are refused as well: a register said to be
 as it was, one byte fewer of the frame, the place in `Kernel::read` left
 out, a frame of 1024 bytes that does not wrap in place of 1104, and an
-address in `a1` that is a multiple of two only. A sixth, with four bytes
-fewer at the address in `s1`, was refused only when its time was up,
-after fifteen minutes: there the arithmetic that has to say no is about
-one byte and five areas that may each wrap, and it does not say no
-quickly. That case is not among the nine that are run.
+address in `a1` that is a multiple of two only.
+
+A sixth, with four bytes fewer at the address in `s1`, is not among
+them. Lean had not decided it when its fifteen minutes were up, and the
+tool counted that as a refusal. It is none: a check that does not end
+has said nothing. The tools that try wrong statements now tell the two
+apart, a wrong statement counts only when Lean has ended and said no,
+and the counts of refused statements here were all taken again that
+way. Where the time went is under "Found on the way".
 
 What this is not: the walk does not say what the piece computes, so not
 that the kernel halts exactly when its state is not consistent. It
@@ -1190,6 +1195,19 @@ the form that a walk passes.
   from there did not end in ten minutes: every question about that area
   had the walk inside it. With the state brought into order first
   (`settle`) the same walk takes twenty seconds.
+- **A check that does not end is no refusal.** The tools that try wrong
+  statements gave each a time, and counted a statement as refused when
+  the time was up. One wrong statement of the longer walk was "refused"
+  so. Its time went into linear arithmetic: at the end of a walk, each
+  thing stored has to lie in an area that the statement names, and the
+  question whether a byte outside five areas, each of which may wrap
+  round the end of the memory, is outside a sixth was asked with every
+  fact of the walk in view. With only the one fact that it needs, every
+  proof passes as before, and this question gets an answer after six
+  minutes; the answer is that Lean's limit on work is reached, which is
+  an end but not a no. Other wrong statements of the same kind are
+  refused in seconds. The case is left out, and a tool now fails its run
+  when a check does not end.
 - **The same name in two places.** The tactic that closes a loop's end
   was first called `framed`, as a tactic inside the proof of `started`
   is. Lean took the new one there, and that proof failed. Checking the
@@ -1202,7 +1220,7 @@ the form that a walk passes.
 ./check.sh                        # checks every proof here; four minutes with six files at once
 ./build.sh                        # compiles and links again, writes the Lean data again
 python3 tools/layouts.py          # tries wrong layouts against the proofs, twenty minutes
-python3 tools/statements.py       # tries wrong statements of three functions and of the two walks, twenty-five minutes
+python3 tools/statements.py       # tries wrong statements of three functions and of the two walks, about twenty-five minutes
 python3 tools/outline.py ../../target/riscv32imac-unknown-none-elf/release/check images_intact
                                   # the loops of a function of an image
 python3 tools/loops.py ../../target/riscv32imac-unknown-none-elf/release/check dertos_trap KernelTrap
@@ -1214,7 +1232,8 @@ checks n files at once, each after the files that it imports, and the two
 tools try n wrong cases at once, each in a copy of what Lean made of the
 real files. Both tools first try a file with nothing changed, which must
 pass: Lean also rejects a file that it cannot check at all, and that is
-no evidence. With sixteen at once on a machine with 32 threads the
+no evidence. Nor is a check that does not end in its time: a tool says
+so in its table, and its run fails. With sixteen at once on a machine with 32 threads the
 three together take about four minutes (248 seconds with the kernel's
 entry and the walk among the files).
 

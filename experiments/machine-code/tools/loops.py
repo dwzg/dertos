@@ -862,21 +862,22 @@ namespace MC.Proof.{Name}Loops
 """
     proven, tried = {}, {}
 
-    def accepted(loop, text):
+    def judged(loop, text):
         """Whether Lean accepts a theorem about a loop, in a file of its
-        own with the theorems of the loops inside it."""
+        own with the theorems of the loops inside it; `None` if the check
+        does not end in its time."""
         module = f"MC/Proof/{Name}Loop{loop['head']:x}"
         inside = "\n".join(proven[h]["text"] for h in loop["inside"] if h in proven)
         trial = Trial(module, f"{head_of_file}{inside}\n{text}\nend MC.Proof.{Name}Loops\n")
-        return trial.passes(module, SECONDS)
+        return trial.verdict(module, SECONDS)
 
     def verdict(loop):
         """The first theorem that Lean accepts for a loop, if any, and
         whether it also accepts each wrong statement in that form."""
         tried[loop["head"]] = forms(f, loop, proven)
         for theorem in tried[loop["head"]]:
-            if accepted(loop, theorem["text"]):
-                return theorem, [accepted(loop, w["text"]) for w in wrong(f, loop, theorem, proven)]
+            if judged(loop, theorem["text"]):
+                return theorem, [judged(loop, w["text"]) for w in wrong(f, loop, theorem, proven)]
         return None
 
     for loop in f.loops.values():
@@ -916,7 +917,8 @@ namespace MC.Proof.{Name}Loops
     refused = [passed for t in proven.values() for passed in t["wrong"]]
     none = sum(not t["wrong"] for t in proven.values())
     print(f"{refused.count(False)} wrong statements, each a register, some bytes, a place or an assumption short, rejected; "
-          f"{refused.count(True)} accepted; {none} loops without one")
+          f"{refused.count(True)} accepted; {refused.count(None)} that Lean did not decide in its time; "
+          f"{none} loops without one")
 
     order = sorted(proven, key=lambda head: (f.depth(f.loops[head]), head))
     text = head_of_file + "\n".join(proven[head]["text"] for head in order)

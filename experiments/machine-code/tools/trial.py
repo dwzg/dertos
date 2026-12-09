@@ -6,7 +6,9 @@ files, and what was checked of them, are not touched, so trials can run at
 the same time: as many as `DERTOS_JOBS` says.
 
 Lean also rejects a file that it cannot check at all. So every tool first
-tries a file with nothing changed (`NOTHING`), which must pass.
+tries a file with nothing changed (`NOTHING`), which must pass. And a check
+that does not end has said nothing: a wrong statement counts as refused
+only when Lean has ended and said no.
 """
 import concurrent.futures
 import os
@@ -33,17 +35,21 @@ class Trial:
         source.parent.mkdir(parents=True)
         source.write_text(text)
 
-    def passes(self, module, seconds):
-        """Whether Lean accepts `module` here. A check that has not ended
-        after `seconds` has not accepted it."""
+    def verdict(self, module, seconds):
+        """`True` if Lean accepts `module` here, `False` if it refuses it,
+        `None` if the check has not ended after `seconds`."""
         env = {**os.environ, "MC_OVER": self.over.name}
         try:
             run = subprocess.run([HERE / "check.sh", module], capture_output=True, text=True,
                                  timeout=seconds, env=env)
         except subprocess.TimeoutExpired:
-            return False
+            return None
         out = run.stdout + run.stderr
         return run.returncode == 0 and "error" not in out and "sorry" not in out
+
+    def passes(self, module, seconds):
+        """Whether Lean accepts `module` here within `seconds`."""
+        return self.verdict(module, seconds) is True
 
 
 def each(cases, verdict):

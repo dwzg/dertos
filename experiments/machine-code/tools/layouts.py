@@ -58,6 +58,12 @@ CASES = [
 ]
 
 
+# The files that are checked with a layout, in this order, and what the table
+# calls each. A check that does not end is no rejection, and is said as such.
+PROOFS = [(LAYOUT, "the layout's own lemmas"), ("MC/Proof/KernelSet", "`set`"),
+          ("MC/Proof/KernelFault", "`fault`")]
+
+
 def main():
     good = (HERE / f"lean/{LAYOUT}.lean").read_text()
     for _, changes in CASES:
@@ -72,15 +78,13 @@ def main():
         for old, new in changes:
             text = text.replace(old, new)
         trial = Trial(LAYOUT, text)
-        if not trial.passes(LAYOUT, 300):
-            verdict = "the layout's own lemmas"
-        elif not trial.passes("MC/Proof/KernelSet", 300):
-            verdict = "`set`"
-        elif not trial.passes("MC/Proof/KernelFault", 300):
-            verdict = "`fault`"
-        else:
-            verdict = "nothing"
-        return f"| {name} | {verdict} |"
+        for module, by in PROOFS:
+            verdict = trial.verdict(module, 300)
+            if verdict is None:
+                return f"| {name} | no end: {by} |"
+            if not verdict:
+                return f"| {name} | {by} |"
+        return f"| {name} | nothing |"
 
     rows = list(each([NOTHING] + CASES, attempt))
     print("\n".join(rows))

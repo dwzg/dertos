@@ -107,6 +107,11 @@ PROOFS = {"started": ("KernelStarted", STARTED), "get": ("KernelGet", GET),
           "saved": ("KernelSaved", SAVED), "walk": ("KernelTrapWalk", WALK)}
 
 
+# What the table says of a statement that Lean accepted, refused, or had not
+# decided when its time was up. The last is no evidence, and fails the run.
+SAID = {True: "no", False: "yes", None: "no end"}
+
+
 def main():
     chosen = sys.argv[1:] or PROOFS
     cases = [(which, case) for which in chosen for case in [NOTHING] + PROOFS[which][1]]
@@ -131,9 +136,9 @@ def attempt(case):
         assert old in text, (name, old)
         places += text.count(old)
         text = text.replace(old, new)
-    rejected = not Trial(module, text).passes(module, 900)
-    row = f"| {name} | {places} | {'yes' if rejected else 'no'} |"
-    return which, row, rejected == bool(edits)
+    verdict = Trial(module, text).verdict(module, 900)
+    row = f"| {name} | {places} | {SAID[verdict]} |"
+    return which, row, verdict == (not edits)
 
 
 if __name__ == "__main__":

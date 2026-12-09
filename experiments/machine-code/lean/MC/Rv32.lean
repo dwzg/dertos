@@ -1162,9 +1162,9 @@ macro "only_wrote " rs:term " in " areas:term : tactic =>
                repeat (first
                  | rw [State.jump_mem]
                  | rw [State.set_mem]
-                 | rw [State.put_mem_ne _ _ (by bv_omega)]
-                 | rw [State.store_mem_ne _ _ (by bv_omega)]
-                 | rw [State.patch_mem, passed _ _ (by bv_omega)])))
+                 | rw [State.put_mem_ne _ _ (by clear * - hx; bv_omega)]
+                 | rw [State.store_mem_ne _ _ (by clear * - hx; bv_omega)]
+                 | rw [State.patch_mem, passed _ _ (by clear * - hx; bv_omega)])))
 
 /-- Every instruction up to the end of the run, or up to a branch that the
 facts at hand do not decide. -/

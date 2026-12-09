@@ -591,10 +591,14 @@ four. Nine wrong statements of the two walks are refused. What it found:
   that leaves bytes open, the area is written with the state in front,
   which is the whole walk so far. Left like that, the walk did not end
   in ten minutes; brought into order first, it takes twenty seconds.
-- **A no can be slow.** One wrong statement, four bytes fewer in one of
-  the five areas, was refused only when its time was up: the arithmetic
-  that has to say no is about one byte and five areas that may each wrap
-  round the end of the memory. It is not among the nine.
+- **A check that does not end is no refusal.** One wrong statement,
+  four bytes fewer in one of the five areas, was counted as refused
+  because its time was up: the arithmetic that has to say no is about
+  one byte and five areas that may each wrap round the end of the
+  memory. That is no evidence. The tools that try wrong statements now
+  count a refusal only when Lean has ended and said no, and fail their
+  run when a check does not end; the counts in this record were taken
+  again that way. The case is not among the nine.
 
 Between this walk and the first instruction of the entry stand two
 calls: of `mirror`, which is not proven, and of `memcmp`, which is
