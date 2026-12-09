@@ -164,7 +164,7 @@ with their debug information differ throughout.
 | Gap | What is missing | Closed by |
 |---|---|---|
 | G1 | The clauses named here are from memory | Reading them against the texts, when they are at hand |
-| G2 | No evidence about the compiler but the project's own code | Step 2 of ADR 0031: the compiler's and `core`'s own tests on the three targets with these settings; tests per language construct; branch coverage of the core's machine code |
+| G2 | No evidence about the compiler but the project's own code | Step 2 of ADR 0031: the compiler's and `core`'s own tests on the three targets with these settings; tests per language construct; branch coverage of the core's machine code. Done on 2026-12-09: the compiler's suites, with a reason for every failing test (`cargo xtask compiler`), and the count of branches (`cargo xtask branches`: a quarter both ways in a kernel). Open: `core`'s tests run for the targets, tests per construct, the count for `selftest` (`compiler.md`) |
 | G3 | Compiler, linker, `cargo`, `llvm-objcopy` and the translation to Lean are believed | Step 3 of ADR 0031: the bytes of the image proven against the model |
 | G4 | The generator and the image tools are tested, not proven; a fault that the validator and the start-up checks do not see would pass (a region in memory that does not exist on a real chip) | Step 3 for what is in the image; the hardware phase for the layout of a real board |
 | G5 | Compiled library files for Lean come from a cache and are used as they are; a changed file could carry a false theorem | Check the proofs again from an export with a second checker, or build the libraries from source at each change of version; to be decided |

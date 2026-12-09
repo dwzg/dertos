@@ -5,11 +5,11 @@ compiler's known faults is repeated at every change of the compiler.
 
 ## TL;DR
 
-The proofs are about the program before the compiler makes machine code of it, and the compiler is not qualified. So the compiled core is compared with an independently written model, on each of the three kinds of processor, in more than three million cases. That finds a wrong translation of the proven code that shows in one of these cases. It does not show that the compiler is right. The compiler has 69 open reports of wrong code today. 64 concern other processors or things that the shipped code does not use. Five could concern any program, and one of those does produce wrong code with our compiler for our processors, though not with the settings that DeRTOS is built with. Those settings are now checked in every build.
+The proofs are about the program before the compiler makes machine code of it, and the compiler is not qualified. So the compiled core is compared with an independently written model, on each of the three kinds of processor, in more than three million cases. That finds a wrong translation of the proven code that shows in one of these cases. It does not show that the compiler is right. The compiler has 69 open reports of wrong code today. 64 concern other processors or things that the shipped code does not use. Five could concern any program, and one of those does produce wrong code with our compiler for our processors, though not with the settings that DeRTOS is built with. Those settings are now checked in every build. The compiler's own tests are run too: built from its source it passes them where they can run, and every test that fails for our targets or with our settings has a reason that is written down; but none of them runs code on one of our processors. In a kernel the scenarios take a quarter of the core's branches both ways.
 
 ## ELI5
 
-We wrote a recipe and proved that the recipe is right. But a cook, the compiler, turns the recipe into the meal, and cooks make mistakes. We cannot prove that the cook is perfect. So we taste the meal: three million bites, each compared with what a second, simpler recipe says it should taste like. And we read the list of mistakes that this cook is known to make, and check that none of them is in our kitchen.
+We wrote a recipe and proved that the recipe is right. But a cook, the compiler, turns the recipe into the meal, and cooks make mistakes. We cannot prove that the cook is perfect. So we taste the meal: three million bites, each compared with what a second, simpler recipe says it should taste like. And we read the list of mistakes that this cook is known to make, and check that none of them is in our kitchen. We also let the cook sit the cooking school's own exam again, in our kitchen, and ask about every question that goes wrong.
 
 ## The gap
 
@@ -90,29 +90,113 @@ the kernels, `cargo xtask branches` measures how far the scenarios go
 (step 2 of ADR 0031). The emulator logs where each block of instructions
 begins that it runs; a block ends at a branch, so two blocks one after the
 other say which way the branch between them went. The compiler's line
-table says which branches come from the source of the core. Counted are
-lines of the core that have a branch on a condition in the first stage or
-a kernel, over fourteen scenarios (all but `selftest`), on 2026-12-09:
+table says which branches come from the source of the core. Every scenario
+but `selftest` is run, with the three runs that the first stage must
+refuse. Branches on a condition, on 2026-12-09:
 
-| Board | Lines with a branch | Both ways | One way | Not reached |
-|---|---|---|---|---|
-| mps2-an505 (Cortex-M33) | 137 | 88 | 46 | 3 |
-| mps2-an386 (Cortex-M4) | 128 | 82 | 43 | 3 |
-| riscv32-virt (RV32IMAC) | 146 | 99 | 46 | 1 |
+| Board | Program | Branches | Both ways | One way | Not reached |
+|---|---|---|---|---|---|
+| mps2-an505 (Cortex-M33) | first stage | 42 | 29 | 12 | 1 |
+| | fourteen kernels | 1895 | 480 | 708 | 707 |
+| mps2-an386 (Cortex-M4) | first stage | 30 | 20 | 9 | 1 |
+| | fourteen kernels | 2014 | 499 | 762 | 753 |
+| riscv32-virt (RV32IMAC) | first stage | 47 | 30 | 15 | 2 |
+| | fourteen kernels | 2693 | 592 | 840 | 1261 |
 
-So the scenarios take about two thirds of the core's branches both ways
-in the images that would ship, and the measurement that step 2 asks for
-is not met yet. Most of the lines that went one way were never taken. A
-branch that is never taken is either a failure that the proofs exclude (a
-check for overflow or for an index), or a case that no scenario has. The
-lists are in `target/branches/`; sorting them, and scenarios for the
-second kind, are the next work.
+A function that is the same code in several kernels, but for where it
+lies, is counted once, and what any of those kernels did with it counts.
+That is seldom so: the compiler builds the core into the entry of each
+kernel, and the entry differs between nearly all of them.
 
-What the count is not: it is by line of the source, so a line whose
-branches together went both ways counts as both ways, and the same line
-in two kernels is one line. On Arm an instruction that runs on a
-condition without a branch is not seen. The tasks, the shell and the
-second system of an update are not counted.
+So in the kernels a quarter of the core's branches go both ways, and the
+measurement that step 2 asks for is far from met. The reason is in the
+kind of test: a scenario is one system with one kernel, and it shows that
+this system behaves as its expected output says. It uses the part of the
+core that its tasks need. Counted by line of the source instead, over all
+kernels together, two thirds of the lines with a branch go both ways (89
+of 137, 83 of 128, 99 of 146).
+
+A branch that went one way is either a case that the scenario does not
+have, or a check that cannot fail in a system that works: the core checks
+every number of a task against the length of its table, and the shell
+never passes a wrong one. The lists, by line and by instruction, are in
+`target/branches/`.
+
+What would meet the measurement: the same count for the `selftest` image,
+whose cases are enumerated; it is not made yet, because with the
+emulator's log that image runs for more than a quarter of an hour. It
+would still say nothing about a kernel, which is a translation of its
+own. For the kernels the measurement shows what tests of behaviour reach,
+and that is the reason for step 3 of ADR 0031.
+
+What the count is not: on Arm an instruction that runs on a condition
+without a branch is not seen. The tasks and the shell are not counted.
+
+## The compiler's own tests
+
+`cargo xtask compiler` builds the pinned compiler from the source of its
+release (LLVM included; the source must be of the commit that the
+installed compiler names), and runs its test suites three times. On
+2026-12-09, for 1.100.0, on Linux for x86-64:
+
+| Run | Suites | Passed | Failed |
+|---|---|---|---|
+| As the tests are, for the machine that builds | code generation, assembly, optimisation of the intermediate code, language | 901, 395, 410, 21 878 | 0 |
+| The suites that only compile, for each of the three targets | code generation | 202 | 2, 2, 1 |
+| | assembly | 334 | 9 |
+| | optimisation of the intermediate code | 2 | 378 |
+| The tests of the language, with the settings of the build | language | 21 841 | 37 |
+
+The command fails if a test fails that `xtask/src/compiler.rs` has no
+reason for, and its report (`target/compiler-tests/report.md`) names
+every failing test under its reason:
+
+- **1161 need the standard library**, which the three targets do not
+  have: nearly all tests of the intermediate code, and nine of assembly.
+- **Five on the targets expect text that these targets do not write**: a
+  section of scripts for a debugger, and one word in a line of
+  intermediate code. In the second the function is inlined, which is what
+  the test is about.
+- **Eleven with our settings expect arithmetic to wrap.** With the
+  overflow checks of the build the program stops instead, as it must. Six
+  of them show a known fault of the compiler with addresses of variables
+  that no longer exist (rust-lang/rust#107975); the core takes no address
+  as a number.
+- **Twenty-five with our settings expect what a build without
+  optimisation prints**: the place of a message, the sizes of types, a
+  list of calls, or a refusal of code that is broken on purpose.
+- **One with our settings is not understood**: a weak reference into a
+  library that is linked when the program starts is empty in the
+  optimised build. It is an unstable feature that DeRTOS does not use.
+
+The reasons are from reading what each failing test printed, not from a
+study of each test.
+
+What this shows: the compiler as built from its source passes its own
+tests on the machine that builds, also the 21 841 of the language with
+optimisation for size, one unit, overflow checks and no jump tables; and
+what it writes for the three targets is as some five hundred tests expect.
+
+What it does not show:
+
+- **No test is run on a target.** The compiler's project has no way to
+  run its suites on a processor without an operating system, and tests
+  none of the three targets by running code. Tests that run are run for
+  x86-64, whose back end DeRTOS does not use; they exercise the front end
+  and the optimiser that all targets share.
+- **The tests of the `core` library are not run** for the targets. They
+  need the standard library and a test runner. A way is known (a twin of
+  each target that has Linux as its system, run in an emulator of
+  programs) and is not built.
+- **The compiler that was tested is not the compiler that is installed.**
+  It is built from the same source, by another compiler, on another
+  machine; whether the two are the same program is not compared.
+- **One setting is missing**: the whole program as one unit at link time,
+  which a test with a library of its own does not take.
+- **The one test upstream that runs a program on an emulated Cortex-M**
+  prints one number; the scenarios of DeRTOS do more on the same
+  emulator, so it is not run.
+- **No test of our own per construct of the language** yet.
 
 ## What this does not show
 
@@ -188,6 +272,12 @@ What follows from this:
    fourth group name.
 4. A setting of `SETTINGS` in `xtask/src/assurance.rs` changes only with
    this review repeated for the new value.
+5. `cargo xtask compiler`, on a machine with a C++ compiler, CMake,
+   Ninja, Python and clang, and 15 GiB of disk; a quarter of an hour the
+   first time. A test that fails and has no reason in
+   `xtask/src/compiler.rs` is looked at, and gets a reason or stops the
+   change. Replace the table above.
+6. `cargo xtask branches`, and replace its table.
 
 A new version of Charon or Kani brings a new front end; for them the
 check is that the proofs and the model checks still pass.
@@ -206,7 +296,10 @@ stays worth running.
 ## What comes next
 
 ADR 0031: DeRTOS qualifies its tools for its own use. This document
-becomes part of a qualification plan and a tool manual (step 1); the
-compiler's own tests run on our targets with our settings (step 2); and
-for the proven core the machine code itself is to be checked, so that
-the compiler need not be believed (step 3, research).
+is part of a qualification plan and a tool manual (step 1). Of step 2
+the compiler's own tests and the count of branches are here; open are the
+tests of the `core` library run for the three targets, tests of our own
+for each construct of the language that the shipped code uses, and the
+count of branches for `selftest`. For the proven core the machine code
+itself is to be checked, so that the compiler need not be believed (step
+3, research; stopped for now).

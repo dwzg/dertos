@@ -127,11 +127,16 @@ application. It comes after the phase with real hardware.
 
 - Step 1, written: every tool classified, with what catches its faults and
   what is missing (`docs/verification/tool-qualification.md`).
-- Step 2, begun: `cargo xtask branches` measures which way the branches
-  of the core go in the first stage and the kernels when the scenarios
-  run: about two thirds go both ways (`docs/verification/compiler.md`).
-  Not begun: the compiler validated on the three targets with the
-  settings of the build.
+- Step 2, in work (`docs/verification/compiler.md`). `cargo xtask
+  compiler` builds the pinned compiler from its source and runs its own
+  tests: all pass on the machine that builds; for the three targets and
+  with the settings of the build 1203 fail, each with a written reason,
+  none a fault of the compiler that concerns the shipped code. No test
+  runs on a target. `cargo xtask branches` counts which way the branches
+  of the core go when the scenarios run: a quarter go both ways in a
+  kernel, two thirds of the lines of the source over all kernels. Open:
+  the tests of `core` run for the targets, tests per construct of the
+  language, the count for `selftest`.
 - Step 3, research, stopped for now on 2026-12-09: the bytes of an image proven against a
   specification, so that the compiler leaves the argument, for Rust, C and
   C++ alike. One small function is proven as five compilers made it, and

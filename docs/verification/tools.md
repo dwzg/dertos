@@ -39,6 +39,11 @@ the compiler that `compiler.md` rests on is changed: optimisation for size,
 the program as one unit, overflow checks on (`[profile.release]` in
 `Cargo.toml`) and no jump tables (`.cargo/config.toml`).
 
+`cargo xtask compiler` (the compiler's own tests, `compiler.md`) is not
+part of `ci`. It needs a C++ compiler, CMake, Ninja, Python 3, clang and
+`llvm-ar`, in no particular version: they build the compiler that is
+tested, not anything that ships.
+
 ## Installation (macOS with Homebrew)
 
 ```sh
