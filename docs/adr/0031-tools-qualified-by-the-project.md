@@ -9,7 +9,7 @@ back.
 
 ## TL;DR
 
-DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written. For one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification, and so is a function as it stands in a kernel image, with its loops and its stack frame. Two functions of the proven core are proven in that image against the models that Aeneas made of their sources, with the table of tasks in memory; one of them ends in a jump to the other, and its proof uses the theorem about the other's bytes. `memset`, which the compiler brings into every image, is proven too, with its three loops that store, and so is a function of the kernel outside the core that calls it, with the call taken by the theorem about `memset`; `memcmp` and, for areas that lie alike in a word, `memcpy` are proven as well, and with them a function that has a frame of its own and calls both, `Twice::get`, and its caller `saved`. The processor model under those proofs is still a small hand-written one. Code without a loop is walked through by a tactic; what holds each time round a loop, and how the data lies in memory, is written by hand. For the kernel's entry a tool now finds the loops in the image and writes a theorem and its proof for 23 of the 31: that the loop ends and changes only the registers and, where it stores, the bytes that the theorem names, not what it computes. A first walk by hand uses these theorems, through 124 instructions of the entry with five loops.
+DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written. For one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification, and so is a function as it stands in a kernel image, with its loops and its stack frame. Two functions of the proven core are proven in that image against the models that Aeneas made of their sources, with the table of tasks in memory; one of them ends in a jump to the other, and its proof uses the theorem about the other's bytes. `memset`, which the compiler brings into every image, is proven too, with its three loops that store, and so is a function of the kernel outside the core that calls it, with the call taken by the theorem about `memset`; `memcmp` and, for areas that lie alike in a word, `memcpy` are proven as well, and with them a function that has a frame of its own and calls both, `Twice::get`, and its caller `saved`. The processor model under those proofs is still a small hand-written one. Code without a loop is walked through by a tactic; what holds each time round a loop, and how the data lies in memory, is written by hand. For the kernel's entry a tool now finds the loops in the image and writes a theorem and its proof for 27 of the 31, which are all that call nothing: that the loop ends and changes only the registers and, where it stores, the bytes that the theorem names, not what it computes. A first walk by hand uses these theorems, through 124 instructions of the entry with five loops.
 
 ## ELI5
 
@@ -482,6 +482,58 @@ but eleven registers and 52 bytes of the frame. What it found:
   join, or loops that say more.
 
 It is still no statement of what the code computes.
+
+A third step, the same day: the tool states every loop of the entry that
+calls nothing and that the machine has every instruction of, 27 of the
+31. What it took:
+
+- **Several places to leave to.** The theorem says that the machine
+  comes to one of them. The largest loop leaves on twelve ways, eleven
+  of them jumps to one place, so it leaves to two.
+- **Stores that go through a register which the loop does not move.**
+  The tool follows each register back, through copies and constants
+  added, to a register of the state in which the theorem begins, and
+  names the bytes that the stores through it span. This is an upper
+  bound on what is written, and enough for a walk to go on.
+- **A loop inside.** The walk of the outer loop stops at the inner one
+  and goes on by its theorem. What the inner theorem assumes of its
+  count becomes an assumption of the outer one, said of the registers
+  at its start and guarded by the branches in front of the inner loop.
+  The tool now writes the theorem that was written by hand a step
+  before, and the walk uses the tool's.
+- **Ways that multiply.** A walk round a loop goes every way through
+  the second round once for every way through the first: twenty ways
+  became four hundred, and Lean did not finish. So a third form of
+  proof has a theorem for every round, from the head of the loop, and
+  each goes on by the next where it comes to the head again. The rounds
+  are told apart by the constants that the tool knows at the head. Two
+  loops are proven so. This is the join that the walk through the whole
+  entry will need, found at the first place that needed it.
+- **Arithmetic over everything at hand.** That a store does not go into
+  the code was shown by linear arithmetic, which reads the whole
+  context each time. With a lemma for the usual case, a comparison of
+  two constants, a walk with stores is ten times as fast (150 seconds
+  to 15 for one round of the largest loop).
+
+Lean refuses 37 wrong statements of the 27 theorems: a register, some
+bytes, a place to leave to or the assumption about an inner loop left
+out. The four loops without a theorem call a function (three) or print
+with `ebreak` (one). The next step for them is the same as for the walk
+from the first instruction of the entry: theorems about the functions
+that are called, used at the call.
+
+The kernel of a second system was the test of whether this is fitted to
+one image. It was: that system has five tasks, its loops over the tasks
+count where those of the first end on a flag, and the first run gave 20
+of 27 with three loops refused that the forms were meant to cover. Two
+needed little (stores on some ways only in a loop that counts, and a
+loop inside a loop that counts) and are done: 22 of 27, 30 wrong
+statements refused. One is open: the largest loop there stores through
+the sum of two registers, one of them its counter, and the tool follows
+a register through copies and constants only. What this says about the
+method: a form of statement is found on one build and has to be tried on
+another before anything is claimed of it, and the tables of a system
+change which form a loop needs.
 
 ## What this does not give
 

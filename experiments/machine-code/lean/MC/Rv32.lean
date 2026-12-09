@@ -422,18 +422,44 @@ theorem patch_reg (s : State) (a : Word) (n : Nat) (f : Word → BitVec 8) :
     (s.patch a n f).reg = s.reg := rfl
 
 /-- As `frame`, for code that stores: a state that has the registers of `t`
-but for those of `rs`, and its memory but for the `n` bytes from `a` on, is
-`t` with those bytes rewritten and those registers written. -/
-theorem frame_in (rs : List Reg) (a : Word) (n : Nat) {s t : State} (hzero : 0#5 ∉ rs)
+but for those of `rs`, and its memory but for the bytes of `areas` (where
+each begins, and how many bytes it has), is `t` with those bytes rewritten
+and those registers written. -/
+theorem frame_in (rs : List Reg) (areas : List (Word × Nat)) {s t : State} (hzero : 0#5 ∉ rs)
     (hreg : ∀ q, q ∉ rs → s.reg q = t.reg q)
-    (hmem : ∀ x, n ≤ (x - a).toNat → s.mem x = t.mem x) :
-    s = (rs.foldl (fun u r => u.set r (s.get r)) (t.patch a n s.mem)).jump s.pc := by
-  refine frame rs hzero (fun q hq => by rw [patch_reg]; exact hreg q hq) ?_
+    (hmem : ∀ x, (∀ p ∈ areas, p.2 ≤ (x - p.1).toNat) → s.mem x = t.mem x) :
+    s = (rs.foldl (fun u r => u.set r (s.get r))
+      (areas.foldl (fun u p => u.patch p.1 p.2 s.mem) t)).jump s.pc := by
+  have fold : ∀ (areas : List (Word × Nat)) (u : State),
+      (areas.foldl (fun u p => u.patch p.1 p.2 s.mem) u).reg = u.reg ∧
+      ∀ x, (areas.foldl (fun u p => u.patch p.1 p.2 s.mem) u).mem x =
+        if ∀ p ∈ areas, p.2 ≤ (x - p.1).toNat then u.mem x else s.mem x := by
+    intro areas
+    induction areas with
+    | nil => intro u; simp
+    | cons p ps ih =>
+      intro u
+      obtain ⟨hr, hm⟩ := ih (u.patch p.1 p.2 s.mem)
+      refine ⟨by rw [List.foldl_cons, hr, patch_reg], fun x => ?_⟩
+      rw [List.foldl_cons, hm, patch_mem]
+      by_cases h2 : (x - p.1).toNat < p.2
+      · have out : ¬∀ q ∈ p :: ps, q.2 ≤ (x - q.1).toNat := fun h => by
+          have := h p List.mem_cons_self
+          omega
+        rw [ite_eq_left_of_eq_true _ _ (eq_true h2), ite_eq_right_of_eq_false _ _ (eq_false out)]
+        split <;> rfl
+      · have same : (∀ q ∈ p :: ps, q.2 ≤ (x - q.1).toNat) ↔ ∀ q ∈ ps, q.2 ≤ (x - q.1).toNat := by
+          rw [List.forall_mem_cons]
+          exact ⟨fun h => h.2, fun h => ⟨by omega, h⟩⟩
+        rw [ite_eq_right_of_eq_false _ _ (eq_false h2)]
+        simp only [same]
+  obtain ⟨hr, hm⟩ := fold areas t
+  refine frame rs hzero (fun q hq => by rw [hr]; exact hreg q hq) ?_
   funext x
-  rw [patch_mem]
+  rw [hm]
   split
+  · exact hmem x ‹_›
   · rfl
-  · exact hmem x (by omega)
 
 /-- A constant added to a register is written with the register first, as
 an address at a constant distance. -/
@@ -553,6 +579,13 @@ arithmetic finds easier than an address taken away from an address. -/
 theorem Apart.of_off {a b d : Word} {n m k : Nat} (h : Apart a n b m)
     (hd : d.toNat + k ≤ m) : Apart a n (b + d) k :=
   h.of_part (by bv_omega)
+
+/-- As `of_off`, where the area itself is given by a distance from an
+address: with both distances constants, what is left to show is a
+comparison of numbers. -/
+theorem Apart.of_offs {a b c d : Word} {n m k : Nat} (h : Apart a n (b + c) m)
+    (hd : (d - c).toNat + k ≤ m) : Apart a n (b + d) k :=
+  h.of_part (by rw [show b + d - (b + c) = d - c by bv_omega]; exact hd)
 
 /-- What is left of an area of so many steps, after one step into it. The
 length stays a product, as in `Steps`. -/
@@ -805,6 +838,14 @@ elab "apart_base" : tactic => withMainContext do
     let t ← instantiateMVars d.type
     if t.isAppOfArity ``Apart 4 && t.getArg! 0 == goal.getArg! 0 then
       let h ← Term.exprToSyntax d.toExpr
+      -- A part of an area at hand, at constant distances: no arithmetic over the context.
+      try
+        evalTactic (← `(tactic| first
+          | exact Apart.of_offs $h (by decide_closed)
+          | exact Apart.of_off $h (by decide_closed)
+          | exact Apart.less $h (Nat.le_refl _) (by decide_closed)))
+        return
+      catch _ => pure ()
       evalTactic (← `(tactic| (have := Apart.after $h; have := Apart.before $h)))
   evalTactic (← `(tactic| refine ⟨?_, ?_⟩ <;> bv_omega))
 
@@ -1004,13 +1045,13 @@ partial def walkAll (stops : List (BitVec 32)) (fuel : IO.Ref Nat) : TacticM Uni
 
 open Lean Elab Tactic Meta in
 /-- As `walk_to`, with several addresses to stop at, and on both ways of
-every branch that is not decided. It gives up after 4000 instructions. -/
+every branch that is not decided. It gives up after 1500 instructions. -/
 elab "walk_all " stops:term,+ : tactic => do
   let stops ← stops.getElems.toList.mapM fun a => do
     let some ⟨32, stop⟩ ← getBitVecValue? (← Term.elabTerm a (some (mkConst ``Word)))
       | throwError "the address is not a constant"
     pure stop
-  walkAll stops (← IO.mkRef 4000)
+  walkAll stops (← IO.mkRef 1500)
 
 open Lean Elab Tactic Meta in
 /-- `tac` on every way that is at the address `a`, and on no other: after
@@ -1039,9 +1080,10 @@ macro "only_wrote " rs:term : tactic =>
              · simp only [State.set_mem, State.jump_mem]))
 
 /-- As `only_wrote`, for code that stores: the memory is that of `t` but
-for the `n` bytes from `a` on, which are given the values that they have. -/
-macro "only_wrote " rs:term " in " a:term ", " n:term : tactic =>
-  `(tactic| (refine State.frame_in $rs $a $n (by decide) (fun q hq => ?_) (fun x hx => ?_)
+for the bytes of `areas`, a list of pairs of where an area begins and how
+many bytes it has. Those bytes are given the values that they have. -/
+macro "only_wrote " rs:term " in " areas:term : tactic =>
+  `(tactic| (refine State.frame_in $rs $areas (by decide) (fun q hq => ?_) (fun x hx => ?_)
              · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hq
                repeat (first
                  | rw [State.jump_reg]
@@ -1049,7 +1091,8 @@ macro "only_wrote " rs:term " in " a:term ", " n:term : tactic =>
                  | rw [State.store_reg]
                  | rw [State.patch_reg]
                  | rw [State.set_reg _ _ (by simp only [hq, ne_eq, not_false_eq_true])])
-             · repeat (first
+             · simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hx
+               repeat (first
                  | rw [State.jump_mem]
                  | rw [State.set_mem]
                  | rw [State.put_mem_ne _ _ (by bv_omega)]

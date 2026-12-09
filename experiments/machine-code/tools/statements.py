@@ -77,8 +77,6 @@ SAVED = [
 ]
 
 WALK = [
-    ("the inner loop counts from `a6` -> from `a5`",
-     [("Steps (t.get 16#5) (t.get 12#5) 8 (k + 1)) :", "Steps (t.get 15#5) (t.get 12#5) 8 (k + 1)) :")]),
     ("`a6` can differ afterwards -> `s2` can, and `a6` is as it was",
      [(".set 16#5 j16)", ".set 18#5 j16)"), ("15#5, 16#5, 17#5] : List Reg) in", "15#5, 18#5, 17#5] : List Reg) in")]),
     ("52 bytes of the frame can differ afterwards -> 48", [("52", "48")]),
