@@ -29,16 +29,36 @@ def Told (w : Word → Word) (p : Word) : task.TaskState → Prop
 /-- One entry, seen from the register that the loop moves. -/
 structure Entry (s : State) (p : Word) (t : Task) : Prop where
   f0 : Told s.word p t.state
+  f1 : (s.word (p + 44#32)).toNat = t.depth.val
+  f2 : wide (s.word (p + 16#32)) (s.word (p + 20#32)) = t.left.val
+  f3 : s.word (p + 48#32) = t.pending.bv
+  f4 : (s.mem (p + 52#32)).toNat = t.priority.val
+  f5 : wide (s.word (p + 24#32)) (s.word (p + 28#32)) = t.«until».val
 
 /-- An entry in a state whose memory differs only outside the entry. -/
 theorem Entry.near {s u : State} {p : Word} {t : Task} (h : Entry s p t)
     (hw : ∀ d : Word, d.toNat + 4 ≤ 80 → u.word (p + d) = s.word (p + d)) : Entry u p t := by
-  obtain ⟨h0⟩ := h
+  obtain ⟨h0, h1, h2, h3, h4, h5⟩ := h
   have e0 := hw 0#32 (by decide)
   rw [BitVec.add_zero] at e0
-  refine ⟨?_⟩
-  rcases hst : t.state with _ | x1 | _ | (_ | x2) | x3 | x4 <;> simp only [hst, Told] at h0 ⊢ <;>
-    simp only [e0, hw 4#32 (by decide), hw 8#32 (by decide), hw 12#32 (by decide)] <;> exact h0
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rcases hst : t.state with _ | x1 | _ | (_ | x2) | x3 | x4 <;> simp only [hst, Told] at h0 ⊢ <;>
+      simp only [e0, hw 4#32 (by decide), hw 8#32 (by decide), hw 12#32 (by decide)] <;> exact h0
+  · first
+    | (simp only [e0, hw 44#32 (by decide)]; exact h1)
+    | (rw [mem_of_words hw 44#32 (by decide)]; exact h1)
+  · first
+    | (simp only [e0, hw 16#32 (by decide), hw 20#32 (by decide)]; exact h2)
+    | (rw [mem_of_words hw 16#32 (by decide), mem_of_words hw 20#32 (by decide)]; exact h2)
+  · first
+    | (simp only [e0, hw 48#32 (by decide)]; exact h3)
+    | (rw [mem_of_words hw 48#32 (by decide)]; exact h3)
+  · first
+    | (simp only [e0, hw 52#32 (by decide)]; exact h4)
+    | (rw [mem_of_words hw 52#32 (by decide)]; exact h4)
+  · first
+    | (simp only [e0, hw 24#32 (by decide), hw 28#32 (by decide)]; exact h5)
+    | (rw [mem_of_words hw 24#32 (by decide), mem_of_words hw 28#32 (by decide)]; exact h5)
 
 theorem Entry.of_near {s u : State} {p q : Word} {t t' : Task} (h : Entry s p t)
     (hw : ∀ d : Word, d.toNat + 4 ≤ 80 → u.word (p + d) = s.word (p + d)) (ep : q = p) (et : t' = t) :
@@ -109,6 +129,13 @@ local macro "same" : tactic => `(tactic| first
   | ((try simp only [Slice.set_val_eq]); simp (disch := omega) only [List.getElem_set_ne]; first | done | exact getElem_congr_idx (by scalar_tac)))
 
 set_option hygiene false in
+/-- A field that the stores of the round leave as it was. -/
+local macro "stays" : tactic => `(tactic| (
+  tidy
+  repeat (first | rw [State.put_word_ne _ _ (by constructor <;> bv_omega)] | rw [State.put_mem_ne _ _ (by bv_omega)])
+  first | done | (with_reducible assumption)))
+
+set_option hygiene false in
 /-- An entry that the loop has passed: one passed before, or the one of
 this round, as it was or as the stores left it. -/
 local macro "passed" : tactic => `(tactic| (
@@ -117,12 +144,14 @@ local macro "passed" : tactic => `(tactic| (
   · subst hki
     first
     | exact hcur.of_near (by far) (by tidy; bv_omega) (by same)
-    | (refine Entry.at (p := s.get 10#5) ⟨?_⟩ (by tidy; bv_omega) rfl
-       simp only [List.getElem_set_self]
-       try dsimp only
-       simp only [Told]
-       (repeat' constructor) <;>
-         (first | (tidy; done) | (tidy; simp (disch := decide) only [put_word_base, State.put_word_same])))))
+    | (refine Entry.at (p := s.get 10#5) ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ (by tidy; bv_omega) rfl <;>
+         (simp only [List.getElem_set_self]
+          try dsimp only
+          first
+          | (simp only [Told]
+             (repeat' constructor) <;>
+               (first | (tidy; done) | (tidy; simp (disch := decide) only [put_word_base, State.put_word_same])))
+          | stays))))
 
 set_option hygiene false in
 local macro "lengths" : tactic => `(tactic| try simp only [Slice.set_val_eq, List.length_set])
@@ -195,7 +224,7 @@ theorem round (s0 : State) (now : U64) : ∀ x s, R s0 now x s →
     have he := htable 0 (by omega)
     simp only [Nat.mul_zero, Nat.add_zero, BitVec.add_zero] at he
     have hcur := he
-    obtain ⟨hf0⟩ := he
+    obtain ⟨hf0, hf1, hf2, hf3, hf4, hf5⟩ := he
     simp only at hwrote hfits hclear hrest hmore htable hdone ⊢
     have hend : s0.get 11#5 = s.get 11#5 := (hwrote.get (by decide)).symm
     have hrow : Apart entry code.size (s.get 10#5) 80 :=

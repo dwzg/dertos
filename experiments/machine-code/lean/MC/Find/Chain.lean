@@ -69,4 +69,84 @@ theorem pick_none (x : Word) : (1#32 + 4294967295#32) &&& x = 0#32 := by
 theorem pick_all (x : Word) : (0#32 + 4294967295#32) &&& x = x := by
   rw [show (0#32 + 4294967295#32 : Word) = BitVec.allOnes 32 from rfl, BitVec.allOnes_and]
 
+/-- What code wrote: the registers of `rs`, and memory only inside the
+areas of `areas`. -/
+def WroteAll (rs : List Reg) (areas : List (Word × Nat)) (t u : State) : Prop :=
+  (∀ x : Word, (∀ p ∈ areas, p.2 ≤ (x - p.1).toNat) → u.mem x = t.mem x) ∧ ∀ q, q ∉ rs → u.reg q = t.reg q
+
+theorem WroteAll.none (rs : List Reg) (areas : List (Word × Nat)) (t : State) : WroteAll rs areas t t :=
+  ⟨fun _ _ => rfl, fun _ _ => rfl⟩
+
+theorem WroteIn.all {rs : List Reg} {a : Word} {n : Nat} {t u : State} (h : WroteIn rs a n t u)
+    {areas : List (Word × Nat)} (hm : (a, n) ∈ areas) : WroteAll rs areas t u :=
+  ⟨fun x hx => h.1 x (hx _ hm), h.2⟩
+
+theorem Wrote.all {rs : List Reg} {t u : State} (h : Wrote rs t u) (areas : List (Word × Nat)) :
+    WroteAll rs areas t u :=
+  ⟨fun x _ => by rw [h.1], h.2⟩
+
+theorem WroteAll.then {xs ys zs : List Reg} {areas : List (Word × Nat)} {t u v : State}
+    (h1 : WroteAll xs areas t u) (h2 : WroteAll ys areas u v) (ha : xs ⊆ zs) (hb : ys ⊆ zs) :
+    WroteAll zs areas t v :=
+  ⟨fun x hx => (h2.1 x hx).trans (h1.1 x hx), fun q hq =>
+    (h2.2 q fun m => hq (hb m)).trans (h1.2 q fun m => hq (ha m))⟩
+
+theorem WroteAll.jump {rs : List Reg} {areas : List (Word × Nat)} {t u : State} (h : WroteAll rs areas t u)
+    (p : Word) : WroteAll rs areas t (u.jump p) :=
+  ⟨fun x hx => by rw [State.jump_mem]; exact h.1 x hx, fun q hq => by rw [State.jump_reg]; exact h.2 q hq⟩
+
+theorem WroteAll.set {rs : List Reg} {areas : List (Word × Nat)} {t u : State} (h : WroteAll rs areas t u)
+    {r : Reg} (hr : r ∈ rs) (v : Word) : WroteAll rs areas t (u.set r v) :=
+  ⟨fun x hx => by rw [State.set_mem]; exact h.1 x hx, fun q hq => by
+    have ne : q ≠ r := fun e => hq (e ▸ hr)
+    rw [State.set_reg _ _ ne]; exact h.2 q hq⟩
+
+/-- A word stored inside one of the areas. -/
+theorem WroteAll.put {rs : List Reg} {areas : List (Word × Nat)} {t u : State} (h : WroteAll rs areas t u)
+    (b v : Word) {a : Word} {n : Nat} (hm : (a, n) ∈ areas) (hb : (b - a).toNat + 4 ≤ n) :
+    WroteAll rs areas t (u.put b v) :=
+  ⟨fun x hx => by
+    have hx' : n ≤ (x - a).toNat := hx _ hm
+    rw [State.put_mem_ne _ _ (by bv_omega)]; exact h.1 x hx,
+   fun q hq => by rw [State.put_reg]; exact h.2 q hq⟩
+
+theorem WroteAll.get {rs : List Reg} {areas : List (Word × Nat)} {t u : State} (h : WroteAll rs areas t u)
+    {q : Reg} (hq : q ∉ rs) : u.get q = t.get q := by
+  unfold State.get
+  rw [h.2 q hq]
+
+theorem WroteAll.more {rs : List Reg} {areas wider : List (Word × Nat)} {t u : State}
+    (h : WroteAll rs areas t u) (hs : areas ⊆ wider) : WroteAll rs wider t u :=
+  ⟨fun x hx => h.1 x fun p hp => hx p (hs hp), h.2⟩
+
+/-- A word that lies outside every area that code stored in. -/
+theorem WroteAll.word {rs : List Reg} {areas : List (Word × Nat)} {t u : State} (h : WroteAll rs areas t u)
+    (x : Word) (hx : ∀ p ∈ areas, p.2 ≤ (x - p.1).toNat ∧ (x - p.1).toNat + 4 ≤ 2 ^ 32) : u.word x = t.word x := by
+  unfold State.word
+  rw [h.1 x fun p hp => by have := hx p hp; bv_omega, h.1 (x + 1) fun p hp => by have := hx p hp; bv_omega,
+    h.1 (x + 2) fun p hp => by have := hx p hp; bv_omega, h.1 (x + 3) fun p hp => by have := hx p hp; bv_omega]
+
+/-- A word lies outside each of the areas of a list. -/
+macro "outside_all" : tactic => `(tactic| (
+  intro p hp
+  simp only [List.mem_cons, List.not_mem_nil, or_false, List.mem_singleton] at hp
+  first
+  | (subst hp; dsimp only; constructor <;> bv_omega)
+  | (rcases hp with rfl | rfl <;> dsimp only <;> constructor <;> bv_omega)
+  | (rcases hp with rfl | rfl | rfl <;> dsimp only <;> constructor <;> bv_omega)))
+
+/-- A word that lies outside the area that code stored in. -/
+theorem WroteIn.word {rs : List Reg} {a : Word} {n : Nat} {t u : State} (h : WroteIn rs a n t u)
+    (x : Word) (hx : n ≤ (x - a).toNat ∧ (x - a).toNat + 4 ≤ 2 ^ 32) : u.word x = t.word x := by
+  unfold State.word
+  rw [h.1 x (by bv_omega), h.1 (x + 1) (by bv_omega), h.1 (x + 2) (by bv_omega), h.1 (x + 3) (by bv_omega)]
+
+/-- Code that lies apart from the area that a stretch stored in is still
+loaded behind it. -/
+theorem _root_.MC.Loaded.wrote_in {t u : State} {base a : Word} {bytes : Array (BitVec 8)} {n : Nat}
+    {rs : List Reg} (h : Loaded t.mem base bytes) (hw : WroteIn rs a n t u) (ha : Apart base bytes.size a n) :
+    Loaded u.mem base bytes := fun i hi => by
+  rw [hw.1 _ (by have := ha.after; have := ha.before; bv_omega)]
+  exact h i hi
+
 end MC.Find

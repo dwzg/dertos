@@ -421,6 +421,15 @@ def describe(program, symbol, rows):
         through = [indexed["via"]] if indexed else [moved] + ([b for b, c in copies.items() if c == moved] if count else [])
         loads = {int(g.group(1), 0) for a in own if at[a][0] in ("lw", "lbu") and (g := re.search(rf",(-?\w+)\(({'|'.join(map(str, through))})\)", at[a][1]))}
         shifts = [0] if moved is None and not indexed else [d for d in range(stride) if loads <= {w - d for w in lay.words} and {w - d for w in first} <= loads]
+        if stores and entry and len(shifts) == 1:
+            # A loop that stores leaves the other fields of an entry as
+            # they are: the theorem says so for each that has one form.
+            others = [f for f in sorted(record(model, element) or {}) if f not in fields and bare(f) in members]
+            places = layout(dies, element.split(".")[-1], others)
+            for f in others if places else []:
+                arms = Layout(dies, model).arms(Layout(dies, model).of(members[bare(f)]), types[bare(f)], places[1][f])
+                if arms and len(arms) == 1 and places[1][f] - shifts[0] >= 0:
+                    entry.append((f, types[bare(f)], places[1][f], arms))
         if len(shifts) != 1:
             no("what the loop loads is not the fields that the model reads")
             continue
@@ -574,9 +583,19 @@ def r(name):
     return f"{REG.index(name)}#5"
 
 
-def stores_header(image, name, loop, registers, moving, definitions, told, offsets, said):
+def stores_header(image, name, loop, registers, moving, definitions, told, offsets, said, fields):
     """What the two forms of a loop that stores have in common."""
     nl = "\n"
+    hs = ", ".join(f"h{n}" for n in range(len(fields)))
+    stay = []
+    for n, (_, text_) in enumerate(fields):
+        if n == told[0]:
+            stay.append(f"  · rcases hst : t.{told[1]} with {told[2]} <;> simp only [hst, Told] at h{n} ⊢ <;>\n"
+                        f"      simp only [e0{''.join(f', hw {o}#32 (by decide)' for o in offsets)}] <;> exact h{n}")
+        else:
+            at_ = sorted({int(g) for g in re.findall(r"p \+ (\d+)#32", text_)})
+            stay.append(f"  · first\n    | (simp only [e0{''.join(f', hw {o}#32 (by decide)' for o in at_)}]; exact h{n})\n"
+                        f"    | (rw [{', '.join(f'mem_of_words hw {o}#32 (by decide)' for o in at_)}]; exact h{n})")
     slice_, element = loop["slice"]
     stride = loop["stride"]
     return f"""import MC.Image.{image}
@@ -599,17 +618,16 @@ namespace MC.Find.{image}.{name}
 {nl.join(definitions)}
 /-- One entry, seen from the register that the loop moves. -/
 structure Entry (s : State) (p : Word) (t : {element}) : Prop where
-  f0 : Told s.word p t.{told[1]}
+{nl.join(f"  {f} : {text_}" for f, text_ in fields)}
 
 /-- An entry in a state whose memory differs only outside the entry. -/
 theorem Entry.near {{s u : State}} {{p : Word}} {{t : {element}}} (h : Entry s p t)
     (hw : ∀ d : Word, d.toNat + 4 ≤ {stride} → u.word (p + d) = s.word (p + d)) : Entry u p t := by
-  obtain ⟨h0⟩ := h
+  obtain ⟨{hs}⟩ := h
   have e0 := hw 0#32 (by decide)
   rw [BitVec.add_zero] at e0
-  refine ⟨?_⟩
-  rcases hst : t.{told[1]} with {told[2]} <;> simp only [hst, Told] at h0 ⊢ <;>
-    simp only [e0{"".join(f", hw {o}#32 (by decide)" for o in offsets)}] <;> exact h0
+  refine ⟨{", ".join("?_" for _ in fields)}⟩
+{nl.join(stay)}
 
 theorem Entry.of_near {{s u : State}} {{p q : Word}} {{t t' : {element}}} (h : Entry s p t)
     (hw : ∀ d : Word, d.toNat + 4 ≤ {stride} → u.word (p + d) = s.word (p + d)) (ep : q = p) (et : t' = t) :
@@ -624,7 +642,7 @@ theorem Entry.at {{u : State}} {{p q : Word}} {{t t' : {element}}} (h : Entry u 
 
 
 def stores_twice_text(image, name, loop, registers, moving, reads, definitions, told, read_fields, read_args, read_names,
-                      known, opened, looked, offsets, wrote, names, keep, said):
+                      known, opened, looked, offsets, wrote, names, keep, said, fields, made):
     """The same for a loop that the compiler unrolled for two entries: the
     second entry is where another register says, one entry behind the first."""
     nl = "\n"
@@ -636,7 +654,7 @@ def stores_twice_text(image, name, loop, registers, moving, reads, definitions, 
     area = f"({other0} - {stride}#32) {2 * stride}"
     hones = "".join(f", h{one}" for one in ones)
     count = "\n         · tidy; first | rfl | (rw [show i2.val = 1 by scalar_tac])"
-    return stores_header(image, name, loop, registers, moving, definitions, told, offsets, said) + f"""/-- At the first instruction, with entries left: the one of this round
+    return stores_header(image, name, loop, registers, moving, definitions, told, offsets, said, fields) + f"""/-- At the first instruction, with entries left: the one of this round
 and, in the first round, the second one; in the second round the first
 one, which the loop has passed, as the model has it now. -/
 structure Head (s0 : State) {read_args} (x : Slice {element} × Usize) (s : State) : Prop where
@@ -693,15 +711,24 @@ local macro "same" : tactic => `(tactic| first
   | ((try simp only [Slice.set_val_eq]); simp (disch := omega) only [List.getElem_set_ne]; first | done | exact getElem_congr_idx (by scalar_tac)))
 
 set_option hygiene false in
+/-- A field that the stores of the round leave as it was. -/
+local macro "stays" : tactic => `(tactic| (
+  tidy
+  repeat (first | rw [State.put_word_ne _ _ (by constructor <;> bv_omega)] | rw [State.put_mem_ne _ _ (by bv_omega)])
+  first | done | (with_reducible assumption)))
+
+set_option hygiene false in
 /-- The entry of this round, as it was or as the stores left it. -/
 local macro "this_one" : tactic => `(tactic| first
   | exact hcur.of_near (by far) (by first | (tidy; done) | (tidy; bv_omega)) (by same)
-  | (refine Entry.at (p := {p}) ⟨?_⟩ (by first | (tidy; done) | (tidy; bv_omega)) rfl
-     simp only [List.getElem_set_self]
-     try dsimp only
-     simp only [Told]
-     (repeat' constructor) <;>
-       (first | (tidy; done) | (tidy; simp (disch := decide) only [put_word_base, State.put_word_same]))))
+  | (refine Entry.at (p := {p}) {made[0]} (by first | (tidy; done) | (tidy; bv_omega)) rfl <;>
+       (simp only [List.getElem_set_self]
+        try dsimp only
+        first
+        | (simp only [Told]
+           (repeat' constructor) <;>
+             (first | (tidy; done) | (tidy; simp (disch := decide) only [put_word_base, State.put_word_same])))
+        | stays)))
 
 set_option hygiene false in
 local macro "lengths" : tactic => `(tactic| try simp only [Slice.set_val_eq, List.length_set])
@@ -772,7 +799,7 @@ theorem round (s0 : State) {read_args} : ∀ x s, R s0 {read_names} x s →
     have he := htable 0 (by omega)
     simp only [Nat.add_zero, ↓reduceIte] at he
     have hcur := he
-    obtain ⟨hf0⟩ := he{opened}
+    obtain ⟨{made[1]}⟩ := he{opened}
     simp only at hwrote hclear hcount hmore hturn{hones.replace(",", "")} htable hnear hhere hdone ⊢
     have hend : {other0} = {other} := (hwrote.get (by decide)).symm
     unfold {loop['model']}.body
@@ -804,7 +831,7 @@ end MC.Find.{image}.{name}
 
 
 def stores_text(image, name, loop, registers, moving, reads, definitions, told, read_fields, read_args, read_names, known,
-                opened, looked):
+                opened, looked, fields):
     """The Lean file for a loop that changes entries of its table: what
     the theorem says of memory is the table of the model's result."""
     nl = "\n"
@@ -812,8 +839,12 @@ def stores_text(image, name, loop, registers, moving, reads, definitions, told, 
     stride, head, leaves = loop["stride"], f"{loop['head']:#x}#32", f"{loop['leaves']:#x}#32"
     p = f"s.get {r(moving)}"
     end, end0 = (f"s.get {r(loop['end'])}", f"s0.get {r(loop['end'])}") if loop["end"] else (None, None)
-    if len(loop["entry"]) != 1 or not told or any("s.mem" in d or "b (" in d for d in definitions):
-        raise ValueError("the entries are more than one field with cases, of words")
+    if not told or any("s.mem" in d or "b (" in d for d in definitions):
+        raise ValueError("the entries have no field with cases, of words")
+    # The entry as the stores leave it: the field with cases by the words
+    # stored, every other field as it was.
+    hs = ", ".join(f"hf{n}" for n in range(len(fields)))
+    made = ("⟨" + ", ".join("?_" for _ in fields) + "⟩", hs)
     offsets = sorted({int(g) for d in definitions for g in re.findall(r"w \(p \+ (\d+)#32\)", d)})
     if any(o + 4 > stride for o in offsets):
         raise ValueError("a field lies before the place that the register moves through")
@@ -826,8 +857,8 @@ def stores_text(image, name, loop, registers, moving, reads, definitions, told, 
     said = "".join(f', `{bare(v)}` in `{" and ".join(regs)}`' for v, _, _, regs in reads if regs)
     if loop["twice"]:
         return stores_twice_text(image, name, loop, registers, moving, reads, definitions, told, read_fields, read_args,
-                                 read_names, known, opened, looked, offsets, wrote, names, keep, said)
-    return stores_header(image, name, loop, registers, moving, definitions, told, offsets, said) + f"""/-- At the first instruction, with entries left: those from here on, and
+                                 read_names, known, opened, looked, offsets, wrote, names, keep, said, fields, made)
+    return stores_header(image, name, loop, registers, moving, definitions, told, offsets, said, fields) + f"""/-- At the first instruction, with entries left: those from here on, and
 those that the loop has passed, as the model has them now. -/
 structure Head (s0 : State) {read_args} (x : Slice {element} × Usize) (s : State) : Prop where
   loaded : Loaded s.mem entry code
@@ -883,6 +914,13 @@ local macro "same" : tactic => `(tactic| first
   | ((try simp only [Slice.set_val_eq]); simp (disch := omega) only [List.getElem_set_ne]; first | done | exact getElem_congr_idx (by scalar_tac)))
 
 set_option hygiene false in
+/-- A field that the stores of the round leave as it was. -/
+local macro "stays" : tactic => `(tactic| (
+  tidy
+  repeat (first | rw [State.put_word_ne _ _ (by constructor <;> bv_omega)] | rw [State.put_mem_ne _ _ (by bv_omega)])
+  first | done | (with_reducible assumption)))
+
+set_option hygiene false in
 /-- An entry that the loop has passed: one passed before, or the one of
 this round, as it was or as the stores left it. -/
 local macro "passed" : tactic => `(tactic| (
@@ -891,12 +929,14 @@ local macro "passed" : tactic => `(tactic| (
   · subst hki
     first
     | exact hcur.of_near (by far) (by tidy; bv_omega) (by same)
-    | (refine Entry.at (p := {p}) ⟨?_⟩ (by tidy; bv_omega) rfl
-       simp only [List.getElem_set_self]
-       try dsimp only
-       simp only [Told]
-       (repeat' constructor) <;>
-         (first | (tidy; done) | (tidy; simp (disch := decide) only [put_word_base, State.put_word_same])))))
+    | (refine Entry.at (p := {p}) {made[0]} (by tidy; bv_omega) rfl <;>
+         (simp only [List.getElem_set_self]
+          try dsimp only
+          first
+          | (simp only [Told]
+             (repeat' constructor) <;>
+               (first | (tidy; done) | (tidy; simp (disch := decide) only [put_word_base, State.put_word_same])))
+          | stays))))
 
 set_option hygiene false in
 local macro "lengths" : tactic => `(tactic| try simp only [Slice.set_val_eq, List.length_set])
@@ -963,7 +1003,7 @@ theorem round (s0 : State) {read_args} : ∀ x s, R s0 {read_names} x s →
     have he := htable 0 (by omega)
     simp only [Nat.mul_zero, Nat.add_zero, BitVec.add_zero] at he
     have hcur := he
-    obtain ⟨hf0⟩ := he{opened}
+    obtain ⟨{made[1]}⟩ := he{opened}
     simp only at hwrote hfits hclear hrest hmore htable hdone ⊢
     have hend : {end0} = {end} := (hwrote.get (by decide)).symm
     have hrow : Apart entry code.size ({p}) {stride} :=
@@ -1101,7 +1141,7 @@ def text(image, name, loop, *registers):
     looked = "".join(f", {c}" for c in loop["called"])
     if loop["stores"]:
         return stores_text(image, name, loop, registers, moving, reads, definitions, told, read_fields, read_args, read_names,
-                           known, opened, looked)
+                           known, opened, looked, fields)
     indexed = loop["indexed"]
     # The place of an entry is made by the first instructions of a round:
     # the machine goes to the first load, and the values it made are put

@@ -223,7 +223,13 @@ application. It comes after the phase with real hardware.
   wake for is found too: `timer::span` is taken by its specification,
   the checked subtraction behind the last loop by what it returns, and
   the machine's arithmetic on two words, which is not in the model's
-  order, is shown to give both. The template covers a loop
+  order, is shown to give both. A stretch that stores is joined with
+  what reads its table: `wake_expired`, `pick_next` and `next_deadline`
+  in the middle of `kernel::decide`, in the kernel of `check`, with
+  nothing assumed of the two later stretches; for that the storing
+  loop's theorem now states every field of an entry, in both kernels.
+  The kernel of `ipc` calls a function between those stretches, which
+  is not followed. The template covers a loop
   that moves a register through a table, one that counts in a register
   and one unrolled for two entries; values of one, two and three
   registers, two values at once, a record of which the code keeps some

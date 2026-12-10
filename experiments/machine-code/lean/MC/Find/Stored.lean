@@ -100,4 +100,17 @@ theorem index_mut_returns {α : Type} (v : Slice α) (i : Usize) :
       ∃ _ : i.val < v.val.length, x = (v.val[i.val], Slice.set v i) :=
   Gen.Returns.bind (index_returns v i) fun _ ⟨h, e⟩ => Gen.Returns.ok_iff.mpr ⟨h, by rw [e]⟩
 
+/-- A byte of an entry whose words are as they were. -/
+theorem mem_of_words {s u : State} {p : Word} {n : Nat}
+    (hw : ∀ d : Word, d.toNat + 4 ≤ n → u.word (p + d) = s.word (p + d)) (d : Word) (hd : d.toNat + 4 ≤ n) :
+    u.mem (p + d) = s.mem (p + d) := by
+  have low : ∀ a b c e : BitVec 8, (a ++ b ++ c ++ e).setWidth 8 = e := by
+    intro a b c e
+    ext i hi
+    simp only [BitVec.getElem_setWidth] 
+    rw [BitVec.getLsbD_append, if_pos hi, BitVec.getLsbD_eq_getElem]
+  have h := congrArg (fun w : Word => w.setWidth 8) (hw d hd)
+  simp only [State.word, low] at h
+  exact h
+
 end MC.Find

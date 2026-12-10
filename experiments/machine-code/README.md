@@ -5,7 +5,7 @@ nothing in a shipped image depends on it.
 
 ## TL;DR
 
-One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. A fifth is a function of the kernel outside the proven core, `started`, which prepares the registers of a task, contains unsafe code of the board, and calls `memset`: Lean proves that its 62 instructions return what its source says, and the proof takes the call with the theorem about `memset` and goes on after the return. Two more functions of the compiler's library are proven as well: `memcmp`, and `memcpy`, which the kernel calls in 41 places, for two areas that lie alike in a word or are shorter than sixteen bytes. A sixth subject is the function with which the kernel reads what it keeps twice, `Twice::get`: 50 instructions with a frame of 272 bytes, a loop and three calls of those two. Lean proves that it returns the value exactly if every byte of the second copy is the byte of the first, inverted, and that it changes nothing but its frame and its result. The function that calls it, `saved`, is proven with that theorem: it gives the registers of a task, or halts the system if their two copies do not fit. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and seventeen of its thirty-one forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand. A first tool takes a part of that: for the kernel's entry, 2081 instructions with 31 loops, it finds the loops in the image and writes for 30 of them a theorem and its proof that the loop ends and changes nothing but the registers it names and, for the ten of them that store, the bytes it names; among them a loop with a loop inside, three that leave to two places, and three that call functions, which the proof passes by a theorem of each function. The one loop left prints, which the machine has no instruction for; on the kernel of a second system the tool reaches 22 of 27: its three loops that call have no theorem, because the functions' theorems are about the bytes of the first kernel, and one loop there is beyond the tool. Lean checks them, and refuses the same statements with a register, some bytes, a place to leave to or an assumption left out. A walk uses these theorems and those of the functions: through 325 instructions of the entry with seven loops and four calls, it shows where the machine comes out and what it can have changed. What the loops of the proven core compute is found by a second tool, by trying: for each of them in two kernels (19 and 15) it writes a theorem that the machine's loop returns what the model's loop returns, and a third tool joins the straight code before each loop to it, so that the theorem is about the model's function and begins before the registers are set. Each of those theorems is then joined with what the proofs of the core show of that function: the machine arrives with a value of which the core's specification holds. A fourth tool connects stretches along a function of the model that calls several functions, through the branches, stores and arithmetic between them: both arms of `idle::rest`, in both kernels.
+One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. A fifth is a function of the kernel outside the proven core, `started`, which prepares the registers of a task, contains unsafe code of the board, and calls `memset`: Lean proves that its 62 instructions return what its source says, and the proof takes the call with the theorem about `memset` and goes on after the return. Two more functions of the compiler's library are proven as well: `memcmp`, and `memcpy`, which the kernel calls in 41 places, for two areas that lie alike in a word or are shorter than sixteen bytes. A sixth subject is the function with which the kernel reads what it keeps twice, `Twice::get`: 50 instructions with a frame of 272 bytes, a loop and three calls of those two. Lean proves that it returns the value exactly if every byte of the second copy is the byte of the first, inverted, and that it changes nothing but its frame and its result. The function that calls it, `saved`, is proven with that theorem: it gives the registers of a task, or halts the system if their two copies do not fit. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and seventeen of its thirty-one forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand. A first tool takes a part of that: for the kernel's entry, 2081 instructions with 31 loops, it finds the loops in the image and writes for 30 of them a theorem and its proof that the loop ends and changes nothing but the registers it names and, for the ten of them that store, the bytes it names; among them a loop with a loop inside, three that leave to two places, and three that call functions, which the proof passes by a theorem of each function. The one loop left prints, which the machine has no instruction for; on the kernel of a second system the tool reaches 22 of 27: its three loops that call have no theorem, because the functions' theorems are about the bytes of the first kernel, and one loop there is beyond the tool. Lean checks them, and refuses the same statements with a register, some bytes, a place to leave to or an assumption left out. A walk uses these theorems and those of the functions: through 325 instructions of the entry with seven loops and four calls, it shows where the machine comes out and what it can have changed. What the loops of the proven core compute is found by a second tool, by trying: for each of them in two kernels (19 and 15) it writes a theorem that the machine's loop returns what the model's loop returns, and a third tool joins the straight code before each loop to it, so that the theorem is about the model's function and begins before the registers are set. Each of those theorems is then joined with what the proofs of the core show of that function: the machine arrives with a value of which the core's specification holds. A fourth tool connects stretches along a function of the model that calls several functions, through the branches, stores and arithmetic between them: both arms of `idle::rest`, in both kernels. A fifth joins a stretch that changes a table with the stretches that read it afterwards (three calls in the middle of `kernel::decide`, in one kernel; the other one calls a function there, which is not followed yet).
 
 ## ELI5
 
@@ -1135,7 +1135,9 @@ nothing was refused there.
 The last row is a loop that stores: it changes the state of an entry of
 its table. Its value in the model is the table itself, so there the
 theorem says what memory holds: behind the loop every entry of the
-slice that the model returns lies in the table, memory outside the table
+slice that the model returns lies in the table, with every field of it
+that has one form in memory (those that the loop leaves alone too:
+what reads the table next may read them), memory outside the table
 is as it was, and so is every register that the loop does not write. It
 is stated for a table that does not go round the end of the address
 space and for code that lies apart from the table; both are assumptions
@@ -1191,7 +1193,7 @@ What this does not show:
 - **Memory that changes, in two forms only.** The loop that stores is
   covered where a register moves through the entries (or, unrolled, is
   at one of two) and the stores are words of the entry at that register,
-  and where an entry is one field with cases. The area that the theorem leaves open is as long as the
+  and where the field that is stored is the one with cases. The area that the theorem leaves open is as long as the
   table and ends where the register stops, which is as far behind the
   table's end as the register points into an entry (24 bytes in `ipc`):
   of those bytes the theorem says nothing, though the loop does not
@@ -1424,12 +1426,99 @@ What this does not show:
 - **Between stretches only what was met here**: branches, constants,
   stores of a register or a constant to one word of the stack. A table
   that a later stretch reads must not have been stored to on the way.
-- **A stretch that stores is not taken into a chain.**
+- **A stretch that stores is not taken into such a chain**; the next
+  section has a first one.
 - **The first stretch's `Before` is still assumed**, and the chain ends
   where the ways meet, not where the entry ends.
 
 By hand: `DERTOS_JOBS=6 python3 tools/chain.py <Image> <kernel> idle.rest due=none`
 and `… "due=some «at»"`, after `tools/enter.py`.
+
+### A stretch that stores, and what reads its table
+
+In the middle of `kernel::decide` the model calls three functions one
+after the other:
+
+```lean
+let tasks2 ← timer.wake_expired tasks1 now
+let run ← sched.pick_next tasks2
+let due ← timer.next_deadline tasks2
+```
+
+The first changes the table of tasks, the other two read the table
+that it returns. In the kernel of `check` the machine's code for them
+is three stretches in a row: `Wake_expired` (0x80005782), `Most_urgent4`
+where it ends (0x800057e0), one store of a register to the stack, and
+`Next_deadline` (0x80005828 to 0x80005886).
+
+`tools/straight.py` writes the theorem. It reads the three lines from
+the model, takes for each call the stretch that straight code leads to
+(`pick_next` only calls `most_urgent`: the tool looks through it), and
+writes the lines as a function `part` of their own with the theorem
+that `kernel::decide` is what comes before them, `part`, and what comes
+after (`decide_eq`). Then, of `part`:
+
+> from a state in which the first stretch's `Before` holds and the code
+> lies apart from the word of the stack that is stored between: where
+> `part` returns `(tasks2, run, due)`, the machine gets to 0x80005886,
+> the table in memory is `tasks2`, `run` and `due` are in the registers
+> in which their stretches leave them, memory outside the table and
+> that word is as it was, and so is every register that nothing on the
+> way writes.
+
+Nothing of the two later stretches is assumed. What they ask for is
+shown from what the first one leaves:
+
+- **The table.** `wake_expired` writes two words of an entry;
+  `most_urgent` reads the priority, a byte that the loop never touches.
+  So the theorem of the storing loop had to say more than what it
+  stores: it now states every field of an entry that has one form in
+  memory, and its proof shows for each round that the stores leave the
+  other fields as they were. `tools/find.py` writes that for both
+  kernels (six fields of a task).
+- **The same entry, read by another loop.** Every loop's file has its
+  own account of an entry, with the fields that this loop reads. That
+  an entry as the storing loop leaves it is an entry as the reading
+  loop asks for is one lemma per reader, by the fields' names.
+- **How many entries.** The reading stretches are stated for a table of
+  two; that the returned table has as many entries as the one before is
+  taken from what is proven of the source (`wake_expired_spec`), with
+  which the storing stretch is joined.
+- **The store between.** The entries are carried across it because
+  they lie apart from that word, and the area that the theorem leaves
+  open is a list of two areas (`WroteAll`).
+
+|  | `check` | `ipc` |
+|---|---|---|
+| Stretches | `Wake_expired` → `Most_urgent4` → `Next_deadline` | none: see below |
+| From, to | 0x80005782 to 0x80005886 | |
+| Assumed beyond the first stretch | the code apart from one word of the stack | |
+| Said by Lean | proven | |
+| The wrong statement (two registers of `due` exchanged) | refused | |
+
+What this does not show:
+
+- **One kernel.** In `ipc` the compiler left `sched::most_urgent` as a
+  function of its own and calls it between the two other stretches. A
+  call of a function with a loop is not followed by these tools: it
+  needs that function's code in the image, its loop found there, and a
+  theorem from its first instruction to its return. The tool says so
+  ("no stretch for `sched.pick_next`") and writes nothing. That the
+  storing loop's richer theorem holds is shown in both kernels.
+- **A table of two entries.** The storing stretch of `check` is the
+  unrolled one; for a table of any length the places of the entries
+  have to be compared through a multiplication, which is not done.
+- **Nothing is searched here.** Which stretch a call is follows from
+  where the code is, and where a result is from the stretch's own
+  theorem; a result that later code moves is refused.
+- **Straight code between the stretches only**, with at most one store
+  of a word to the stack; the storing stretch has to be the first.
+- **`part` is three lines, not the function.** `decide_eq` says where
+  they are in `kernel::decide`; `kernel::apply` before them and the
+  `match` behind them (with `idle::rest`, whose two arms are the
+  section before) are not joined to them.
+
+By hand: `python3 tools/straight.py <Image> <kernel> kernel.decide timer.wake_expired timer.next_deadline`.
 
 ## How
 
@@ -1439,6 +1528,8 @@ and `… "due=some «at»"`, after `tools/enter.py`.
   nothing, so that the official model's version of Lean reads them too.
 - `tools/chain.py`, `lean/MC/Find/Chain.lean`: stretches joined along a
   function of the model that calls several functions with a loop.
+- `tools/straight.py`: a run of calls the first of which changes a
+  table that the others read.
 - `tools/enter.py`, `lean/MC/Find/Entered.lean`: from the straight code
   before a loop to behind it, against the model's function;
   `lean/MC/Find/Meets.lean`: such a theorem joined with a specification
