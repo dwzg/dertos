@@ -70,7 +70,7 @@ set_option hygiene false in
 local macro "value_holds" : tactic => `(tactic| first
   | (tidy; done)
   | (tidy; first | (with_reducible assumption) | bv_omega | choices)
-  | (simp only [Kept]; (try simp only [hi0]); first | (tidy; done) | (refine ⟨by tidy, ?_⟩; tidy; first | (with_reducible assumption) | choices) | (exfalso; choices)))
+  | (simp only [Kept]; (try simp only [hi0]); first | (tidy; done) | (and_intros <;> first | (tidy; done) | (tidy; first | (with_reducible assumption) | bv_omega | choices | scalar_tac)) | (exfalso; choices)))
 
 set_option hygiene false in
 /-- One round, for an entry of which what the model asks is known. -/
@@ -120,7 +120,7 @@ local macro "one_round" : tactic => `(tactic| (
 set_option maxRecDepth 8000 in
 set_option maxHeartbeats 3200000 in
 theorem round (tasks : Slice Task) (receiver : Option Usize) : ∀ x s, R tasks receiver x s →
-    Gen.Returns (sched.most_urgent_loop.body tasks receiver x.1 x.2) (Goes (R tasks receiver) Q s) := by
+    Gen.Returns (sched.most_urgent_loop.body tasks receiver x.1 x.2) (Goes (R tasks receiver) (Q ) s) := by
   rintro ⟨best, i⟩ s (h | ⟨hpc, hl, hi⟩)
   · obtain ⟨hload, hpc, hl, hr0, hcount, hmore, hturn, hone0, htable, hall0, hall1⟩ := h
     have he := htable 0 (by omega)
@@ -147,7 +147,7 @@ behind the loop with that value in `a4 and a1`. -/
 theorem loop (tasks : Slice Task) (receiver : Option Usize) (best : Option Usize) (i : Usize) (s : State)
     (h : R tasks receiver (best, i) s) :
     Gen.Returns (sched.most_urgent_loop tasks receiver best i) fun r => Leads s (Q r) :=
-  loop_leads _ (R tasks receiver) Q (fun ⟨a, b⟩ s h => round tasks receiver (a, b) s h) (best, i) s h
+  loop_leads _ (R tasks receiver) (Q ) (fun ⟨a, b⟩ s h => round tasks receiver (a, b) s h) (best, i) s h
 
 #print axioms loop
 

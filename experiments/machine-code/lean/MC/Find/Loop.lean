@@ -90,6 +90,12 @@ theorem flag_one (c : Prop) [Decidable c] : (if c then 1#32 else 0#32) = 1#32 �
 /-- A place in a table of two entries is the first or the second. -/
 theorem first_or_second {n : Nat} (h : n < 2) : n = 0 ∨ n = 1 := by omega
 
+/-- A word with its last bit set has it set. -/
+theorem or_one_and_one (x : Word) : (x ||| 1#32) &&& 1#32 = 0#32 ↔ False := by
+  refine ⟨fun h => ?_, False.elim⟩
+  have h0 := congrArg (fun v : Word => v.getLsbD 0) h
+  simp at h0
+
 theorem zero_u32 : (0#u32).bv = 0#32 := rfl
 
 /-- The bits `b` without those of `x` are none: every bit of `b` is one of `x`. -/
@@ -111,7 +117,7 @@ def wide (low high : Word) : Nat := low.toNat + 4294967296 * high.toNat
 every choice apart; where a choice cannot be, by what the words are as
 bits, and then as numbers. -/
 macro "choices" : tactic => `(tactic|
-  (try simp only [lt_one, flag_zero, flag_one, zero_u32, BitVec.or_eq_zero_iff, BitVec.xor_eq_zero_iff, andn_zero] at *
+  (try simp only [lt_one, flag_zero, flag_one, or_one_and_one, zero_u32, BitVec.or_eq_zero_iff, BitVec.xor_eq_zero_iff, andn_zero] at *
    repeat' split
    all_goals first
      | (with_reducible rfl)

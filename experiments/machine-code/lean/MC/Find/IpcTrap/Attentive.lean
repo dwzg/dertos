@@ -104,7 +104,7 @@ local macro "one_round" : tactic => `(tactic| (
 set_option maxRecDepth 8000 in
 set_option maxHeartbeats 3200000 in
 theorem round (tasks : Slice Task)  : ∀ x s, R tasks  x s →
-    Gen.Returns (kernel.attentive_loop.body tasks  x.1 x.2) (Goes (R tasks ) Q s) := by
+    Gen.Returns (kernel.attentive_loop.body tasks  x.1 x.2) (Goes (R tasks ) (Q ) s) := by
   rintro ⟨ok1, i⟩ s (h | ⟨hpc, hl, hi⟩)
   · obtain ⟨hload, hpc, hl, hrest, hmore, htable⟩ := h
     have he := htable 0 (by omega)
@@ -130,7 +130,7 @@ behind the loop with that value in `a0`. -/
 theorem loop (tasks : Slice Task)  (ok1 : Bool) (i : Usize) (s : State)
     (h : R tasks  (ok1, i) s) :
     Gen.Returns (kernel.attentive_loop tasks  ok1 i) fun r => Leads s (Q r) :=
-  loop_leads _ (R tasks ) Q (fun ⟨a, b⟩ s h => round tasks  (a, b) s h) (ok1, i) s h
+  loop_leads _ (R tasks ) (Q ) (fun ⟨a, b⟩ s h => round tasks  (a, b) s h) (ok1, i) s h
 
 #print axioms loop
 

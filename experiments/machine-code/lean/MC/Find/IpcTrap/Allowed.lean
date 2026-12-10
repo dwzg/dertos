@@ -100,7 +100,7 @@ local macro "one_round" : tactic => `(tactic| (
 set_option maxRecDepth 8000 in
 set_option maxHeartbeats 3200000 in
 theorem round (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) : ∀ x s, R signals «from» «to» bits x s →
-    Gen.Returns (kernel.allowed_loop.body signals «from» «to» bits x.1 x.2) (Goes (R signals «from» «to» bits) Q s) := by
+    Gen.Returns (kernel.allowed_loop.body signals «from» «to» bits x.1 x.2) (Goes (R signals «from» «to» bits) (Q ) s) := by
   rintro ⟨found, i⟩ s (h | ⟨hpc, hl, hi⟩)
   · obtain ⟨hload, hpc, hl, hr0, hr1, hr2, hrest, hmore, htable⟩ := h
     have he := htable 0 (by omega)
@@ -126,7 +126,7 @@ behind the loop with that value in `a0`. -/
 theorem loop (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) (found : Bool) (i : Usize) (s : State)
     (h : R signals «from» «to» bits (found, i) s) :
     Gen.Returns (kernel.allowed_loop signals «from» «to» bits found i) fun r => Leads s (Q r) :=
-  loop_leads _ (R signals «from» «to» bits) Q (fun ⟨a, b⟩ s h => round signals «from» «to» bits (a, b) s h) (found, i) s h
+  loop_leads _ (R signals «from» «to» bits) (Q ) (fun ⟨a, b⟩ s h => round signals «from» «to» bits (a, b) s h) (found, i) s h
 
 #print axioms loop
 

@@ -97,7 +97,7 @@ local macro "one_round" : tactic => `(tactic| (
 set_option maxRecDepth 8000 in
 set_option maxHeartbeats 3200000 in
 theorem round (channels : Slice Channel) («from» : Usize) («to» : Usize) : ∀ x s, R channels «from» «to» x s →
-    Gen.Returns (kernel.permitted_loop.body channels «from» «to» x.1 x.2) (Goes (R channels «from» «to») Q s) := by
+    Gen.Returns (kernel.permitted_loop.body channels «from» «to» x.1 x.2) (Goes (R channels «from» «to») (Q ) s) := by
   rintro ⟨found, i⟩ s (h | ⟨hpc, hl, hi⟩)
   · obtain ⟨hload, hpc, hl, hr0, hr1, hrest, hmore, htable⟩ := h
     have he := htable 0 (by omega)
@@ -123,7 +123,7 @@ behind the loop with that value in `s1`. -/
 theorem loop (channels : Slice Channel) («from» : Usize) («to» : Usize) (found : Bool) (i : Usize) (s : State)
     (h : R channels «from» «to» (found, i) s) :
     Gen.Returns (kernel.permitted_loop channels «from» «to» found i) fun r => Leads s (Q r) :=
-  loop_leads _ (R channels «from» «to») Q (fun ⟨a, b⟩ s h => round channels «from» «to» (a, b) s h) (found, i) s h
+  loop_leads _ (R channels «from» «to») (Q ) (fun ⟨a, b⟩ s h => round channels «from» «to» (a, b) s h) (found, i) s h
 
 #print axioms loop
 

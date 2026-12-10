@@ -218,7 +218,7 @@ def layout(dies, name, fields):
 def describe(program, symbol, rows):
     """For every loop of the core in the function: its description, or
     why it is not of the shape that the template is for."""
-    model = MODEL.read_text()
+    model = re.sub(r"\(Option\n +", "(Option ", MODEL.read_text())
     _, code = outline.function(program, symbol)
     succ = outline.flow(code)
     loops = outline.loops(code[0][0], succ)
@@ -250,6 +250,12 @@ def describe(program, symbol, rows):
             no("the model's loop is not over one slice with a counter")
             continue
         (slice_, element), (value, kind), reads = slices[0], arguments[-2], arguments[1:-2]
+        # A value that is a record that is there or not: a register says
+        # whether, and a field of it is in a register, is equal to a value
+        # that the model only reads, or is not kept.
+        fields_of = record(model, kind.removeprefix("Option ")) if kind.startswith("Option ") and HELD.get(kind, ("record",))[0] == "record" else None
+        if fields_of and all(ty in ("Std.Usize", "Std.U32") for ty in fields_of.values()):
+            HELD[kind] = ("record", 1 + len(fields_of))
         if kind != m.group(2).strip("()") or kind != m.group(3).strip("()") or kind not in HELD or any(ty not in HELD and ty not in CASE for _, ty in reads):
             no("a value of the model is of a type without a form in a word")
             continue
@@ -302,6 +308,10 @@ def describe(program, symbol, rows):
         variable = re.search(rf"let (\S+) ← Slice\.index_usize {re.escape(slice_)} i\n", m.group(4))
         fields = sorted(set(re.findall(rf"\b{re.escape(variable.group(1))}\.(«?\w+»?)", m.group(4)))) if variable else []
         types = {bare(f): ty for f, ty in (record(model, element) or {}).items()}
+        named = list(fields)
+        if variable and re.search(rf"\bok {re.escape(variable.group(1))}\n", m.group(4)):
+            # The model takes the entry as a whole: all of its fields.
+            fields = sorted(record(model, element) or {})
         dies = dies or hints.dies(program)
         laid = layout(dies, element.split(".")[-1], fields) if fields and all(bare(f) in types for f in fields) else None
         if laid and twice:
@@ -319,7 +329,8 @@ def describe(program, symbol, rows):
             if arms is None:
                 entry = None
                 break
-            first.add(laid[1][f])
+            if f in named:
+                first.add(laid[1][f])
             entry.append((f, types[bare(f)], laid[1][f], arms))
         if not entry or sum(len(arms) > 1 for _, _, _, arms in entry) > 1:
             no("the model reads a field of a type without a form in memory")
@@ -358,7 +369,25 @@ def describe(program, symbol, rows):
         choices = [[(reg,) for reg in inputs + ["-"]] if ty in CASE else itertools.permutations(inputs, HELD[ty][1]) for _, ty in reads]
         reading = [sum(c, ()) for c in itertools.product(*choices)]
         reading = [rs for rs in reading if len(set(rs) - {"-"}) == len([x for x in rs if x != "-"])]
-        if twice:
+        tier = None
+        if HELD[kind][0] == "record" and not twice:
+            inside = list(fields_of)
+            same = {f: [f"={v}" for v, ty in reads if ty == fields_of[f]] for f in inside}
+            strong, weak = [], []
+            for there, moving_ in itertools.permutations(kept, 2):
+                rest = [reg for reg in kept if reg not in (there, moving_)]
+                for held_in in itertools.permutations(inside, len(rest)):
+                    places = dict(zip(held_in, rest))
+                    others = [f for f in inside if f not in places]
+                    for claims in itertools.product(*[same[f] + ["?"] for f in others]):
+                        said = {**places, **dict(zip(others, claims))}
+                        way = (there, *[said[f] for f in inside], moving_)
+                        strongest = all(c != "?" or not same[f] for f, c in zip(others, claims))
+                        (strong if strongest else weak).extend(way + rs for rs in reading)
+            ways, tier = strong + weak, len(strong)
+        elif HELD[kind][0] == "record":
+            ways = []
+        elif twice:
             ways = [first + (moved,) + rs for first in itertools.permutations(kept, HELD[kind][1]) for rs in reading]
         else:
             ways = [first + rs for first in itertools.permutations(kept, HELD[kind][1] + 1) for rs in reading]
@@ -369,7 +398,8 @@ def describe(program, symbol, rows):
             head=head, leaves=after[loop["round"][0]], source=row["source"], model=path, slice=(slice_, element.split(".")[-1]),
             reads=[(v, ty.replace("Std.", ""), *(("case", 1) if ty in CASE else HELD[ty])) for v, ty in reads], whole=whole,
             value=(value, kind.replace("Std.", ""), HELD[kind][0], HELD[kind][1]), stride=stride, end=end, entry=entry, shift=shifts[0],
-            called=called, fixed=sorted(fixed.items()), twice=twice, ways=ways)
+            called=called, fixed=sorted(fixed.items()), twice=twice, ways=ways,
+            tier=tier if tier is not None else len(ways), record=list((fields_of or {}).items()))
     return found
 
 
@@ -392,9 +422,11 @@ def text(image, name, loop, *registers):
     end = None if twice else f"s.get {r(loop['end'])}"
     head, leaves = f"{loop['head']:#x}#32", f"{loop['leaves']:#x}#32"
     held_ = lambda v: held(form, value_in, v)
+    qargs = qnames = ""
     # The fields of an entry, seen from the moving register; a field with
     # cases gets a definition of its own.
     fields, definitions, told = [], [KEPT[kind]] if form == "maybe" else [], None
+    maybe_ = form in ("maybe", "record")
     for n, (f, ty, _, arms) in enumerate(loop["entry"]):
         shifted = lambda text: re.sub(r"\bp \+ (\d+)#32|\bp\b", lambda g: place(int(g.group(1) or 0) - loop["shift"]), text)
         if len(arms) == 1:
@@ -418,13 +450,26 @@ def text(image, name, loop, *registers):
             opened += f"\n    obtain ⟨_, rfl, hr{n}⟩ := hr{n}"
     read_fields += [(f"c{n}", f"s.get {r(reg)} = {c}#32") for n, (reg, c) in enumerate(loop["fixed"])]
     read_args = " ".join(f"({v} : {ty})" for v, ty, _, _ in reads)
+    if form == "record":
+        # What is kept of the record, for this way.
+        claims = [f"s.get {r(value_in[0])} = 1#32"]
+        for (f, ty), where in zip(loop["record"], value_in[1:]):
+            if where.startswith("="):
+                claims.append(f"e.{f} = {where[1:]}")
+            elif where != "?":
+                claims.append(FORM[HELD[ty][0]](f"s.get {r(where)}", f"e.{f}"))
+        definitions.append(f"/-- What the registers keep of an entry that is there or not. -/\n"
+                           f"def Kept (s : State) {read_args} : {kind} → Prop\n"
+                           f"  | .none => s.get {r(value_in[0])} = 0#32\n  | .some e => {' ∧ '.join(claims)}\n")
+        qargs, qnames = read_args + " ", " ".join(v for v, _, _, _ in reads) + " "
+        held_ = lambda v: f"Kept s {qnames}{v}"
     read_names = " ".join(v for v, _, _, _ in reads)
     shown = " ".join("_" if how == "case" else v for v, _, how, _ in reads)
     known = f"\n  try simp only [hst, Told] at hf{told[0]}" if told else ""
-    known += "\n  try simp only [Kept] at hl" if form == "maybe" else ""
+    known += "\n  try simp only [Kept] at hl" if maybe_ else ""
     known += "\n  try casesm* _ ∧ _"
     parts = [f"rcases hst : {slice_}.val[i.val].{told[1]} with {told[2]}"] if told else []
-    parts += [f"rcases {value} with _ | {value}"] if form == "maybe" else []
+    parts += [f"rcases {value} with _ | {value}"] if maybe_ else []
     holes = ", ".join(["?_"] * (1 + len(read_fields)))
     keep = "first | rfl | (tidy; done) | (tidy; with_reducible assumption)"
     keep_reads = "".join(f"\n         · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by {keep}⟩"
@@ -496,7 +541,7 @@ def text(image, name, loop, *registers):
     # way that does not hold is refused without the other cases being run.
     split = "    first | (" + " <;> ".join(parts + ["one_round"]) + ') | fail "refused"'
     maybe = """
-  | (simp only [Kept]; (try simp only [hi0]); first | (tidy; done) | (refine ⟨by tidy, ?_⟩; tidy; first | (with_reducible assumption) | choices) | (exfalso; choices))""" if form == "maybe" else ""
+  | (simp only [Kept]; (try simp only [hi0]); first | (tidy; done) | (and_intros <;> first | (tidy; done) | (tidy; first | (with_reducible assumption) | bv_omega | choices | scalar_tac)) | (exfalso; choices))""" if maybe_ else ""
     nl = "\n"
     return f"""import MC.Image.{image}
 import MC.Find.Loop
@@ -533,13 +578,13 @@ structure Head ({slice_} : Slice {element}) {read_args} (x : {kind} × Usize) (s
 
 /-- Behind the loop, with no entry left. The machine asks at the end of a
 round whether one is left, the model at its beginning. -/
-def Out ({slice_} : Slice {element}) (x : {kind} × Usize) (s : State) : Prop :=
+def Out ({slice_} : Slice {element}) {qargs}(x : {kind} × Usize) (s : State) : Prop :=
   s.pc = {leaves} ∧ ({held_("x.1")}) ∧ x.2.val = {slice_}.val.length
 
 def R ({slice_} : Slice {element}) {read_args} (x : {kind} × Usize) (s : State) : Prop :=
-  Head {slice_} {read_names} x s ∨ Out {slice_} x s
+  Head {slice_} {read_names} x s ∨ Out {slice_} {qnames}x s
 
-def Q (r : {kind}) (s : State) : Prop := s.pc = {leaves} ∧ ({held_("r")})
+def Q {qargs}(r : {kind}) (s : State) : Prop := s.pc = {leaves} ∧ ({held_("r")})
 
 set_option hygiene false in
 /-- The value that the model has now is the one in the registers. -/
@@ -570,7 +615,7 @@ local macro "one_round" : tactic => `(tactic| ({known}
 set_option maxRecDepth 8000 in
 set_option maxHeartbeats 3200000 in
 theorem round ({slice_} : Slice {element}) {read_args} : ∀ x s, R {slice_} {read_names} x s →
-    Gen.Returns ({loop['model']}.body {slice_} {read_names} x.1 x.2) (Goes (R {slice_} {read_names}) Q s) := by
+    Gen.Returns ({loop['model']}.body {slice_} {read_names} x.1 x.2) (Goes (R {slice_} {read_names}) (Q {qnames.strip()}) s) := by
   rintro ⟨{value}, i⟩ s (h | ⟨hpc, hl, hi⟩)
   · obtain ⟨hload, hpc, hl, {"".join(f"h{f}, " for f, _ in read_fields)}{names}⟩ := h
     have he := htable 0 (by omega){opened}
@@ -595,8 +640,8 @@ theorem round ({slice_} : Slice {element}) {read_args} : ∀ x s, R {slice_} {re
 behind the loop with that value in `{' and '.join(value_in)}`. -/
 theorem loop ({slice_} : Slice {element}) {read_args} ({value} : {kind}) (i : Usize) (s : State)
     (h : R {slice_} {read_names} ({value}, i) s) :
-    Gen.Returns ({loop['model']} {slice_} {read_names} {value} i) fun r => Leads s (Q r) :=
-  loop_leads _ (R {slice_} {read_names}) Q (fun ⟨a, b⟩ s h => round {slice_} {read_names} (a, b) s h) ({value}, i) s h
+    Gen.Returns ({loop['model']} {slice_} {read_names} {value} i) fun r => Leads s (Q {qnames}r) :=
+  loop_leads _ (R {slice_} {read_names}) (Q {qnames.strip()}) (fun ⟨a, b⟩ s h => round {slice_} {read_names} (a, b) s h) ({value}, i) s h
 
 #print axioms loop
 
@@ -622,8 +667,17 @@ def main():
         def verdict(way):
             return trial.Trial(module, text(image, name, loop, *way)).verdict(module, 900)
 
-        said = list(trial.each(loop["ways"], verdict))
-        proven = [way for way, yes in zip(loop["ways"], said) if yes]
+        # The ways that say most of the value first; those that say less
+        # only if none of them holds.
+        tried = loop["ways"][:loop["tier"]]
+        said = list(trial.each(tried, verdict))
+        if True not in said and loop["tier"] < len(loop["ways"]):
+            tried = loop["ways"]
+            said += list(trial.each(tried[loop["tier"]:], verdict))
+        proven = [way for way, yes in zip(tried, said) if yes]
+        # A way that says less than another one that holds is not counted.
+        less = lambda a, b: a != b and all(x == y or x == "?" for x, y in zip(a, b))
+        proven = [way for way in proven if not any(less(way, other) for other in proven)]
         lines.append(f"| {loop['head']:#x} | `{loop['source']}` | {len(said)} | {len(proven)} | {said.count(False)} | "
                      + (", ".join(proven[0]) if len(proven) == 1 else "") + " |")
         print(lines[-1], flush=True)

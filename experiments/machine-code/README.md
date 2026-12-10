@@ -1048,7 +1048,9 @@ places and with nothing typed in:
 What is open is which carried registers hold the model's value and which
 one moves, and which registers hold the values that the model only reads;
 for a value that is there or not and that the model only reads, also
-whether the code is made for the case that it is not there.
+whether the code is made for the case that it is not there; for a value
+that is a record, which of its fields is in which register, is equal to
+a value that the model only reads, or is not kept at all.
 The tool writes every way out as a Lean file from one template, the
 statement and one proof script for all, and keeps the file that Lean
 accepts.
@@ -1061,7 +1063,8 @@ The template covers three things that the compiler does:
   the second entry waits in another register.
 - **How a value is held.** A number, a set of bits or a yes-or-no in one
   register; a number of 64 bits in two; a number that is there or not in
-  two, of 64 bits in three.
+  two, of 64 bits in three; a record that is there or not in a register
+  that says whether and one for each field that the code keeps.
 - **What an entry is.** Fields that are numbers, of a byte or of words,
   and one field with cases, laid out as the debug information says, cases
   inside cases included (a task that receives, with a time limit or
@@ -1089,12 +1092,22 @@ addresses, in other registers, and two of them in the other form:
 | the same, a second time | 0x8000517c | 2 | 1 | 1 | | | | |
 | the same, for the senders to one task | 0x8000569c | 4 | 1 | 3 | | | | |
 | the same, a fourth time | 0x800057ea | 2 | 1 | 1 | | | | |
+| `kernel::entry_of`: the entry of an interrupt line | 0x8000539c | 72 | 1 | 71 | 0x80005416 | 72 | 1 | 71 |
+| the same, where only the owner is used afterwards | 0x8000547e | 48 | 1 | 46 | 0x800054fa | 48 | 1 | 46 |
 
 In the kernel of `ipc` the debug information ties no loop of the machine
 to the most urgent task; why was not looked into.
 
-Twenty loops, 122 ways, twenty proven and 102 refused; for no loop two
-ways. Each theorem says: from a state at the first instruction in which
+Of a record the tool first tries the ways that say most: every field in
+a register or equal to a value that the model reads. Only if none of
+them holds does it try ways that say nothing of a field. In the last row
+the code keeps one field of three; two ways hold, of which one says less
+than the other and is not counted. There the theorem says nothing of the
+field that is not kept.
+
+Twenty-four loops, 362 ways, twenty-four proven, two more that say less,
+and 336 refused; for no loop two ways that do not differ in what they
+say. Each theorem says: from a state at the first instruction in which
 the table lies in memory as described and the registers hold the model's
 values, if the loop that Aeneas made of the source returns a value, the
 machine arrives behind the loop with that value in the registers. Three
@@ -1102,8 +1115,8 @@ axioms of Lean, no solver.
 
 A way that does not hold is refused at the first case of a round that
 fails, in about ten seconds; a way that holds takes up to a minute. With
-six checks at once `check` takes six and a half minutes and `ipc` four.
-Checking the twenty files that were kept is part of `./check.sh`.
+six checks at once `check` takes nine minutes and `ipc` seven.
+Checking the files that were kept is part of `./check.sh`.
 
 Nothing differs between the two kernels: not the template, not the
 script, not the part that is proven once. The last two rows are the test
@@ -1112,13 +1125,11 @@ of that: the compiler made one form of them in `check` and the other in
 
 What this does not show:
 
-- **The other loops of the core.** 7 of 19 in `check`, 7 of 15 in `ipc`,
+- **The other loops of the core.** 5 of 19 in `check`, 5 of 15 in `ipc`,
   listed by the tool with the reason. Read in `check`, they are: the
-  entry of an interrupt (two; the value is a record that is there or not,
-  of which the code keeps two fields in registers); the deepest sleep
-  (two; two values, and one of the two loops loads nothing, so it is made
-  for a case); a loop with a loop of the model inside (two); waking tasks
-  (one; it stores). None of those was tried.
+  deepest sleep (two; two values, and one of the two loops loads nothing,
+  so it is made for a case); a loop with a loop of the model inside
+  (two); waking tasks (one; it stores). None of those was tried.
 - **A table of two entries, where the model reads it by a number.** The
   second read of the table is only covered in the unrolled form, where
   the place is the first entry or the second.
