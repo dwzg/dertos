@@ -214,7 +214,12 @@ application. It comes after the phase with real hardware.
   32 wrong statements are refused. Each is joined with the core's
   specification of that function (one lemma for all): the machine
   arrives with a value of which the specification holds, with no
-  condition on the model left. The template covers a loop
+  condition on the model left. A fourth tool (`tools/chain.py`)
+  connects stretches along a function of the model that calls several:
+  for `idle::rest` without a time to wake for, three stretches and the
+  branches and stores between them, in both kernels, where the compiler
+  kept the two results the other way round (one in a register, one in
+  the stack); the theorem is joined with `rest_spec`. The template covers a loop
   that moves a register through a table, one that counts in a register
   and one unrolled for two entries; values of one, two and three
   registers, two values at once, a record of which the code keeps some

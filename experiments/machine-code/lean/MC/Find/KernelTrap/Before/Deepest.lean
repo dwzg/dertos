@@ -29,7 +29,7 @@ structure Before (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64
 /-- Behind the loop: the result of the model's function in the registers,
 and of the state `s0` at 0x800059a8 the memory and every register that
 neither the code before the loop nor the loop writes. -/
-def Behind (s0 : State) (r : Usize × U64) (s : State) : Prop := s.pc = 0x800059be#32 ∧ Wrote [9#5, 11#5, 12#5, 13#5] s0 s ∧ ((s.get 11#5).toNat = r.1.val)
+def Behind (s0 : State) (r : Usize × U64) (s : State) : Prop := s.pc = 0x800059be#32 ∧ Wrote [9#5, 11#5, 12#5, 13#5] s0 s ∧ (((s.get 11#5).toNat = r.1.val) ∧ s.get 9#5 = s.get 11#5)
 
 set_option maxRecDepth 8000 in
 set_option maxHeartbeats 1600000 in

@@ -537,8 +537,24 @@ def describe(program, symbol, rows):
         if not ways or len(ways) > MOST:
             no(f"{len(ways)} ways to place the values")
             continue
+        # Registers that hold the same when the loop leaves: the code
+        # behind it may read a result from either.
+        same, late, k = [], set(), order.index(loop["round"][0]) - 1
+        aimed = {outline.target(x) for o, x in at.values() if o in outline.BRANCH or o in ("j", "jal")}
+        while k >= 0 and order[k] in loop["body"] and not stores:
+            o, x = at[order[k]]
+            if o in outline.BRANCH or o in outline.STORE or o in ("j", "jal", "jalr", "jr") or carried.call(o, x):
+                break
+            if o == "mv":
+                to, source = (y.strip() for y in x.split(","))
+                if to not in late and source not in late and to != "zero":
+                    same.append((source, to))
+            late.add(outline.written(o, x))
+            if order[k] in aimed:
+                break
+            k -= 1
         found[name] = dict(
-            head=head, leaves=after[loop["round"][0]], source=row["source"], model=path, slice=(slice_, element.split(".")[-1]),
+            same=same, head=head, leaves=after[loop["round"][0]], source=row["source"], model=path, slice=(slice_, element.split(".")[-1]),
             reads=[(v, ty.replace("Std.", ""), *(("table", 0) if ty.startswith("Slice ") else ("case", CASE[ty][1]) if ty in CASE else HELD[ty]))
                    for v, ty in reads], whole=whole, table=table, applied=applied,
             wrote=sorted(set(writes) - {'zero'}, key=REG.index), moved=moved, stores=stores, call=call, inside=inside, indexed=indexed,
@@ -988,6 +1004,11 @@ def text(image, name, loop, *registers):
     value, kind, form, width = loop["value"]
     width = sum(w for _, _, _, w in values)
     value_in, moving, read_in = registers[:width], registers[width], registers[width + 1:]
+    # A register that holds what a register of the value holds when the
+    # loop leaves: the code behind the loop may read the value there.
+    twins = " ∧ ".join(f"s.get {r(a)} = s.get {r(b)}" for a, b in loop["same"] if a in value_in or b in value_in)
+    also = lambda t: f"({t}) ∧ {twins}" if twins else t
+    left = "refine ⟨?_, by tidy⟩\n         " if twins else ""
     several = len(values) > 1
     # The values of the model in the state of its loop and in its result.
     in_x = [f"x{'.2' * n}.1" for n in range(len(values))]
@@ -1114,7 +1135,7 @@ def text(image, name, loop, *registers):
       | (exfalso; bv_omega)
       | (first | (have harr : {n_} = {c} + 1#32 := by with_reducible assumption) | (have harr : {c} + 1#32 = {n_} := by with_reducible assumption)
          refine Leads.here (Or.inr ⟨by tidy, by wrote, ?_, by {counts}⟩)
-         value_holds)
+         {left}value_holds)
       | (first | (have harr : ¬{n_} = {c} + 1#32 := by with_reducible assumption) | (have harr : ¬{c} + 1#32 = {n_} := by with_reducible assumption)
          refine Leads.here (Or.inl ⟨by is_loaded, by tidy, by wrote, {holes}, ?_, ?_, by {counts}{", ?_" if p or indexed else ""}@TABLE@⟩)
          · value_holds{keep_reads}
@@ -1144,7 +1165,7 @@ def text(image, name, loop, *registers):
         close = f"""      first
       | (exfalso; omega)
       | (refine Leads.here (Or.inr ⟨by tidy, by wrote, ?_, by scalar_tac⟩)
-         value_holds)
+         {left}value_holds)
       | (refine Leads.here (Or.inl ⟨by is_loaded, by tidy, by wrote, {holes}, hcount, by scalar_tac, {", ".join(["?_"] * (2 + len(ones)))}{"".join(f", fun h => (h{a} h).of_word (fun a => by tidy) (by first | rfl | tidy) (by tidy) rfl" for a in alls)}@TABLE@⟩)
          · value_holds{keep_reads}{count * (1 + len(ones))}
          · intro j hj
@@ -1165,7 +1186,7 @@ def text(image, name, loop, *registers):
          have one := Steps.one hrest (by omega) (by decide) harr
          clear harr
          refine Leads.here (Or.inr ⟨by tidy, by wrote, ?_, by scalar_tac⟩)
-         value_holds)
+         {left}value_holds)
       | (have harr : ¬{p} + {stride}#32 = {end} := by with_reducible assumption
          have ⟨rest, two⟩ := Steps.step hrest (by omega) harr
          clear harr
@@ -1328,7 +1349,7 @@ structure Head (s0 : State) ({slice_} : Slice {element}) {read_args} (x : {xtype
 /-- Behind the loop, with no entry left. The machine asks at the end of a
 round whether one is left, the model at its beginning. -/
 def Out (s0 : State) ({slice_} : Slice {element}) {qargs}(x : {xtype}) (s : State) : Prop :=
-  s.pc = {leaves} ∧ {wrote_} ∧ ({held_("x.1")}) ∧ {xi}.val = {slice_}.val.length
+  s.pc = {leaves} ∧ {wrote_} ∧ ({also(held_("x.1"))}) ∧ {xi}.val = {slice_}.val.length
 
 def R (s0 : State) ({slice_} : Slice {element}) {read_args} (x : {xtype}) (s : State) : Prop :=
   Head s0 {slice_} {read_names} x s ∨ Out s0 {slice_} {qnames}x s
@@ -1336,7 +1357,7 @@ def R (s0 : State) ({slice_} : Slice {element}) {read_args} (x : {xtype}) (s : S
 /-- Behind the loop: the result in the registers, and of the state `s0`
 that the loop began in the memory and every register that the loop does
 not write. -/
-def Q (s0 : State) {qargs}(r : {rtype}) (s : State) : Prop := s.pc = {leaves} ∧ {wrote_} ∧ ({held_("r")})
+def Q (s0 : State) {qargs}(r : {rtype}) (s : State) : Prop := s.pc = {leaves} ∧ {wrote_} ∧ ({also(held_("r"))})
 
 set_option hygiene false in
 /-- The value that the model has now is the one in the registers. -/

@@ -33,7 +33,7 @@ structure Head (s0 : State) (sleeps : Slice SleepState) (bound : Usize) (spare :
 /-- Behind the loop, with no entry left. The machine asks at the end of a
 round whether one is left, the model at its beginning. -/
 def Out (s0 : State) (sleeps : Slice SleepState) (x : Usize × U64 × Usize) (s : State) : Prop :=
-  s.pc = 0x800059fc#32 ∧ Wrote [11#5, 12#5, 13#5, 14#5] s0 s ∧ ((s.get 11#5).toNat = x.1.val) ∧ x.2.2.val = sleeps.val.length
+  s.pc = 0x800059fc#32 ∧ Wrote [11#5, 12#5, 13#5, 14#5] s0 s ∧ (((s.get 11#5).toNat = x.1.val) ∧ s.get 14#5 = s.get 11#5) ∧ x.2.2.val = sleeps.val.length
 
 def R (s0 : State) (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64) (x : Usize × U64 × Usize) (s : State) : Prop :=
   Head s0 sleeps bound spare x s ∨ Out s0 sleeps x s
@@ -41,7 +41,7 @@ def R (s0 : State) (sleeps : Slice SleepState) (bound : Usize) (spare : Option U
 /-- Behind the loop: the result in the registers, and of the state `s0`
 that the loop began in the memory and every register that the loop does
 not write. -/
-def Q (s0 : State) (r : Usize × U64) (s : State) : Prop := s.pc = 0x800059fc#32 ∧ Wrote [11#5, 12#5, 13#5, 14#5] s0 s ∧ ((s.get 11#5).toNat = r.1.val)
+def Q (s0 : State) (r : Usize × U64) (s : State) : Prop := s.pc = 0x800059fc#32 ∧ Wrote [11#5, 12#5, 13#5, 14#5] s0 s ∧ (((s.get 11#5).toNat = r.1.val) ∧ s.get 14#5 = s.get 11#5)
 
 set_option hygiene false in
 /-- The value that the model has now is the one in the registers. -/
@@ -84,6 +84,7 @@ local macro "one_round" : tactic => `(tactic| (
       | (exfalso; bv_omega)
       | (first | (have harr : s.get 19#5 = s.get 12#5 + 1#32 := by with_reducible assumption) | (have harr : s.get 12#5 + 1#32 = s.get 19#5 := by with_reducible assumption)
          refine Leads.here (Or.inr ⟨by tidy, by wrote, ?_, by first | bv_omega | scalar_tac⟩)
+         refine ⟨?_, by tidy⟩
          value_holds)
       | (first | (have harr : ¬s.get 19#5 = s.get 12#5 + 1#32 := by with_reducible assumption) | (have harr : ¬s.get 12#5 + 1#32 = s.get 19#5 := by with_reducible assumption)
          refine Leads.here (Or.inl ⟨by is_loaded, by tidy, by wrote, ?_, ?_, ?_, ?_, ?_, by first | bv_omega | scalar_tac⟩)
