@@ -5,7 +5,7 @@ nothing in a shipped image depends on it.
 
 ## TL;DR
 
-One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. A fifth is a function of the kernel outside the proven core, `started`, which prepares the registers of a task, contains unsafe code of the board, and calls `memset`: Lean proves that its 62 instructions return what its source says, and the proof takes the call with the theorem about `memset` and goes on after the return. Two more functions of the compiler's library are proven as well: `memcmp`, and `memcpy`, which the kernel calls in 41 places, for two areas that lie alike in a word or are shorter than sixteen bytes. A sixth subject is the function with which the kernel reads what it keeps twice, `Twice::get`: 50 instructions with a frame of 272 bytes, a loop and three calls of those two. Lean proves that it returns the value exactly if every byte of the second copy is the byte of the first, inverted, and that it changes nothing but its frame and its result. The function that calls it, `saved`, is proven with that theorem: it gives the registers of a task, or halts the system if their two copies do not fit. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and seventeen of its thirty-one forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand. A first tool takes a part of that: for the kernel's entry, 2081 instructions with 31 loops, it finds the loops in the image and writes for 30 of them a theorem and its proof that the loop ends and changes nothing but the registers it names and, for the ten of them that store, the bytes it names; among them a loop with a loop inside, three that leave to two places, and three that call functions, which the proof passes by a theorem of each function. The one loop left prints, which the machine has no instruction for; on the kernel of a second system the tool reaches 22 of 27: its three loops that call have no theorem, because the functions' theorems are about the bytes of the first kernel, and one loop there is beyond the tool. Lean checks them, and refuses the same statements with a register, some bytes, a place to leave to or an assumption left out. A walk uses these theorems and those of the functions: through 325 instructions of the entry with seven loops and four calls, it shows where the machine comes out and what it can have changed. What the loops compute is still a person's.
+One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. A fifth is a function of the kernel outside the proven core, `started`, which prepares the registers of a task, contains unsafe code of the board, and calls `memset`: Lean proves that its 62 instructions return what its source says, and the proof takes the call with the theorem about `memset` and goes on after the return. Two more functions of the compiler's library are proven as well: `memcmp`, and `memcpy`, which the kernel calls in 41 places, for two areas that lie alike in a word or are shorter than sixteen bytes. A sixth subject is the function with which the kernel reads what it keeps twice, `Twice::get`: 50 instructions with a frame of 272 bytes, a loop and three calls of those two. Lean proves that it returns the value exactly if every byte of the second copy is the byte of the first, inverted, and that it changes nothing but its frame and its result. The function that calls it, `saved`, is proven with that theorem: it gives the registers of a task, or halts the system if their two copies do not fit. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and seventeen of its thirty-one forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand. A first tool takes a part of that: for the kernel's entry, 2081 instructions with 31 loops, it finds the loops in the image and writes for 30 of them a theorem and its proof that the loop ends and changes nothing but the registers it names and, for the ten of them that store, the bytes it names; among them a loop with a loop inside, three that leave to two places, and three that call functions, which the proof passes by a theorem of each function. The one loop left prints, which the machine has no instruction for; on the kernel of a second system the tool reaches 22 of 27: its three loops that call have no theorem, because the functions' theorems are about the bytes of the first kernel, and one loop there is beyond the tool. Lean checks them, and refuses the same statements with a register, some bytes, a place to leave to or an assumption left out. A walk uses these theorems and those of the functions: through 325 instructions of the entry with seven loops and four calls, it shows where the machine comes out and what it can have changed. What the loops of the proven core compute is found by a second tool, by trying: for each of them in two kernels (19 and 15) it writes a theorem that the machine's loop returns what the model's loop returns, and a third tool joins the straight code before each loop to it, so that the theorem is about the model's function and begins before the registers are set.
 
 ## ELI5
 
@@ -1184,10 +1184,10 @@ What this does not show:
   uses of it is tested.** A wrong case number or place for a field that
   the loop asks for makes a statement that Lean refuses; one for a field
   that it does not ask for is not noticed.
-- **The loop alone.** The state before the loop is assumed, with the
-  numbers that the tool read off the code before it; that this code makes
-  that state, and what the code after the loop does with the result, is
-  the walk of the sections above, which is still by hand.
+- **The loop alone.** The state at the loop's first instruction is
+  assumed. The next section takes that back by the straight code before
+  the loop; what the code after the loop does with the result is not
+  shown.
 - **Memory that changes, in two forms only.** The loop that stores is
   covered where a register moves through the entries (or, unrolled, is
   at one of two) and the stores are words of the entry at that register,
@@ -1203,12 +1203,98 @@ What this does not show:
 <kernel> dertos_trap img/<name>.md` and then `DERTOS_JOBS=6 python3
 tools/find.py <Image> <kernel> img/<name>.json`.
 
+### From the code before a loop, against the model's function
+
+A theorem of the section above begins at the loop's first instruction
+and assumes what the registers hold there: where the table begins and
+ends, the value so far, the constants that the loop compares with. The
+compiler sets those in the instructions before the loop. `tools/enter.py`
+takes them in:
+
+- It goes back from the loop as far as the code is straight: no branch,
+  no store, no call, and no instruction that another one jumps to. In
+  the two kernels that is between two and nine instructions, 170 for
+  the 34 loops.
+- It works out what that code leaves in each register that it writes, as
+  a term of the state before it: a constant, a register and a constant,
+  a word of memory, sums and shifts of those.
+- It writes `Before`: every line that the loop's theorem assumes, with
+  those terms in place of the registers, said of the state before the
+  code. The count of the model begins at zero and its values are the
+  ones that the model's function gives its loop; in every function of
+  the core with a loop that is the whole function.
+- It writes the proof: a walk to the loop, each line of the loop's
+  condition from the line of `Before` or from the code alone, and the
+  loop's theorem joined on (`lean/MC/Find/Entered.lean`, proven once:
+  what two stretches of code wrote, one after the other).
+- Lean says which lines the code makes true by itself (the value's
+  first state, the constants, a count that begins at zero); those are
+  taken out of `Before` and the file is checked again.
+
+The theorem `called` of a file under `lean/MC/Find/<Image>/Before/` then
+says: from that state, where the model's function returns a value, the
+machine arrives behind the loop with that value, with memory as it was
+(or the model's table in it), and with no register written but those
+listed. For `kernel::allowed` in `check`:
+
+```lean
+structure Before (signals : Slice Signal) («from» «to» : Usize) (bits : U32) (s : State) : Prop where
+  loaded : Loaded s.mem entry code
+  pc : s.pc = 0x80005506#32
+  r0 : (s.get 16#5).toNat = «from».val
+  r1 : (s.get 12#5).toNat = «to».val
+  r2 : s.get 13#5 = bits.bv
+  rest : Steps (s.word (s.get 2#5 + 16#32) + 8#32)
+    (((s.get 14#5 <<< 3) + (s.get 14#5 <<< 2)) + (s.word (s.get 2#5 + 16#32) + 8#32)) 12 (signals.val.length - 0)
+  more : 0 < signals.val.length
+  table : ∀ j (h : 0 + j < signals.val.length),
+    Entry s ((s.word (s.get 2#5 + 16#32) + 8#32) + BitVec.ofNat 32 (12 * j)) signals.val[0 + j]
+
+theorem called … (h : Before signals «from» «to» bits s) :
+    Gen.Returns (kernel.allowed signals «from» «to» bits) fun r => Leads s (Behind s r)
+```
+
+The table's address is now a word of the stack, its end is twelve times
+a register after it, and that the result starts as "not found" is no
+longer assumed. The model's function `kernel.allowed` is the one that
+the proofs of the core are about.
+
+| | Loops | Proven from the code before | Wrong statements refused | None to make |
+|---|---|---|---|---|
+| `check` | 19 | 19 | 18 | 1 |
+| `ipc` | 15 | 15 | 14 | 1 |
+
+A wrong statement says of one register, which a line of `Before`
+names, that the code leaves four more in it than it does. For one loop
+in each kernel no line of `Before` names such a register, so there is
+none to make. No text was written for a loop; the tool reads the loop's
+file that the search wrote.
+
+What this does not show:
+
+- **Only straight code.** The tool stops at the first branch going
+  back. The check that a table is not empty, the case that it is, and
+  where the table's address on the stack comes from lie before that.
+- **Nothing behind the loop.** What the code does with the result is
+  not followed.
+- **`Before` is what the loop's theorem assumes, moved back.** It is
+  not made simpler: that an end which is twelve times a count after a
+  beginning means so many entries is left as it is.
+- **The model's function is its loop called once.** That holds for the
+  functions of the core with a loop; a function that does more would
+  need the walk on the model's side too.
+
+By hand: `DERTOS_JOBS=6 python3 tools/enter.py <Image> <kernel>`, after
+the search.
+
 ## How
 
 - `lean/MC/Machine.lean`: a machine with a program counter, 32 registers
   and memory; fifteen kinds of instruction; a decoder for their 32-bit
   and their compressed forms; `run`. About 250 lines that import
   nothing, so that the official model's version of Lean reads them too.
+- `tools/enter.py`, `lean/MC/Find/Entered.lean`: from the straight code
+  before a loop to behind it, against the model's function.
 - `lean/MC/Rv32.lean`: what holds of a state after a write to a register
   or to memory, and the tactics that take an image through its
   instructions.

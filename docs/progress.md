@@ -207,7 +207,11 @@ application. It comes after the phase with real hardware.
   487 ways, thirty-four proven, 451 refused. A theorem
   also says that memory is as it was and which registers were written;
   for the loop that stores, that the table in memory is the model's
-  result and that memory outside it is as it was. The template covers a loop
+  result and that memory outside it is as it was. A third tool
+  (`tools/enter.py`) joins the straight code before each loop to its
+  theorem: all 34 then begin before the registers are set and are about
+  the model's function, the one that the proofs of the core are about;
+  32 wrong statements are refused. The template covers a loop
   that moves a register through a table, one that counts in a register
   and one unrolled for two entries; values of one, two and three
   registers, two values at once, a record of which the code keeps some
