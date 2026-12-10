@@ -1036,15 +1036,19 @@ places and with nothing typed in:
   fields that it reads of an entry, and the functions of the model that
   it calls;
 - from the instructions: where the loop begins and leaves, how it goes
-  round, the registers that it carries and those that it only reads, and
-  the numbers that the code before the loop puts into such a register;
+  round, the registers that it carries and those that it only reads, the
+  numbers that the code before the loop puts into such a register, and a
+  register that it adds to others to make an address (where the table
+  begins);
 - from the debug information: the size of an entry and the places of its
   fields; for a field with cases (the state of a task), which number in
   memory is which case and where each case keeps what it carries; and
   from what the loop loads, where the register points inside an entry.
 
 What is open is which carried registers hold the model's value and which
-one moves, and which registers hold the values that the model only reads.
+one moves, and which registers hold the values that the model only reads;
+for a value that is there or not and that the model only reads, also
+whether the code is made for the case that it is not there.
 The tool writes every way out as a Lean file from one template, the
 statement and one proof script for all, and keeps the file that Lean
 accepts.
@@ -1056,11 +1060,16 @@ The template covers three things that the compiler does:
   around a register that is zero in the first round, and the address of
   the second entry waits in another register.
 - **How a value is held.** A number, a set of bits or a yes-or-no in one
-  register; a number of 64 bits in two; such a number that is there or
-  not in three.
-- **What an entry is.** Fields that are numbers, and one field with
-  cases, laid out as the debug information says, cases inside cases
-  included (a task that receives, with a time limit or without).
+  register; a number of 64 bits in two; a number that is there or not in
+  two, of 64 bits in three.
+- **What an entry is.** Fields that are numbers, of a byte or of words,
+  and one field with cases, laid out as the debug information says, cases
+  inside cases included (a task that receives, with a time limit or
+  without).
+- **What the model does in a round.** It may call functions of the model
+  that only decide, and read the table a second time at a place that its
+  value names; the code does that by an address that it computes from
+  where the table begins.
 
 For the kernel of the system `check` (two tasks), and for the kernel of
 the system `ipc`, where the same loops of the source are at other
@@ -1076,8 +1085,15 @@ addresses, in other registers, and two of them in the other form:
 | `kernel::allowed`: a signal lets a task set notifications | 0x80005516 | 12 | 1 | 11 | 0x80005592 | 12 | 1 | 11 |
 | `kernel::settled`: no task's time to wake is past (unrolled in `check`) | 0x80004e2e | 6 | 1 | 5 | 0x80004ee8 | 24 | 1 | 23 |
 | `timer::next_deadline`: the earliest time that a task waits for (unrolled in `check`) | 0x80005832 | 6 | 1 | 5 | 0x8000581c | 24 | 1 | 23 |
+| `sched::most_urgent`: the most urgent task that can run | 0x80004f36 | 2 | 1 | 1 | | | | |
+| the same, a second time | 0x8000517c | 2 | 1 | 1 | | | | |
+| the same, for the senders to one task | 0x8000569c | 4 | 1 | 3 | | | | |
+| the same, a fourth time | 0x800057ea | 2 | 1 | 1 | | | | |
 
-Sixteen loops, 112 ways, sixteen proven and 96 refused; for no loop two
+In the kernel of `ipc` the debug information ties no loop of the machine
+to the most urgent task; why was not looked into.
+
+Twenty loops, 122 ways, twenty proven and 102 refused; for no loop two
 ways. Each theorem says: from a state at the first instruction in which
 the table lies in memory as described and the registers hold the model's
 values, if the loop that Aeneas made of the source returns a value, the
@@ -1085,8 +1101,8 @@ machine arrives behind the loop with that value in the registers. Three
 axioms of Lean, no solver.
 
 The search is slow where it is refused: a way that does not hold is given
-up only when the script has run out, so `ipc` takes 27 minutes with six
-checks at once and `check` seven. Checking the sixteen files that
+up only when the script has run out, so `ipc` takes 29 minutes with six
+checks at once and `check` twelve. Checking the twenty files that
 were kept is part of `./check.sh`.
 
 Nothing differs between the two kernels: not the template, not the
@@ -1096,15 +1112,16 @@ of that: the compiler made one form of them in `check` and the other in
 
 What this does not show:
 
-- **The other loops of the core.** 11 of 19 in `check`, 7 of 15 in `ipc`,
-  listed by the tool with the reason. Read in `check`, they are: the most
-  urgent task (four times; the code goes back into the table at the entry
-  of the best task so far, by an address that it computes); the entry of
-  an interrupt (two; the value is a record that is there or not, of which
-  the code keeps two fields in registers); the deepest sleep (two; two
-  values, and one of the two loops loads nothing, so it is made for a
-  case); a loop with a loop of the model inside (two); waking tasks (one;
-  it stores). None of those was tried.
+- **The other loops of the core.** 7 of 19 in `check`, 7 of 15 in `ipc`,
+  listed by the tool with the reason. Read in `check`, they are: the
+  entry of an interrupt (two; the value is a record that is there or not,
+  of which the code keeps two fields in registers); the deepest sleep
+  (two; two values, and one of the two loops loads nothing, so it is made
+  for a case); a loop with a loop of the model inside (two); waking tasks
+  (one; it stores). None of those was tried.
+- **A table of two entries, where the model reads it by a number.** The
+  second read of the table is only covered in the unrolled form, where
+  the place is the first entry or the second.
 - **The debug information is taken as a hint, and only what the loop
   uses of it is tested.** A wrong case number or place for a field that
   the loop asks for makes a statement that Lean refuses; one for a field

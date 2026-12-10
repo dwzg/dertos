@@ -29,10 +29,10 @@ structure Entry (s : State) (p : Word) (t : Task) : Prop where
   f0 : Told s.word p t.state
 
 theorem Entry.of_word {s u : State} {p q : Word} {t t' : Task} (h : Entry s p t)
-    (hw : ∀ a, u.word a = s.word a) (ep : q = p) (et : t' = t) : Entry u q t' := by
+    (hw : ∀ a, u.word a = s.word a) (hm : u.mem = s.mem) (ep : q = p) (et : t' = t) : Entry u q t' := by
   subst ep et
   have e : u.word = s.word := funext hw
-  exact ⟨by rw [e]; exact h.f0⟩
+  exact ⟨by first | (rw [e]; exact h.f0) | (rw [hm]; exact h.f0)⟩
 
 /-- At the first instruction, with entries left. -/
 structure Head (tasks : Slice Task) (last : U64) (x : Bool × Usize) (s : State) : Prop where
@@ -57,6 +57,7 @@ def R (tasks : Slice Task) (last : U64) (x : Bool × Usize) (s : State) : Prop :
 
 def Q (r : Bool) (s : State) : Prop := s.pc = 0x80004e86#32 ∧ (s.get 11#5 = if r then 1#32 else 0#32)
 
+set_option hygiene false in
 /-- The value that the model has now is the one in the registers. -/
 local macro "value_holds" : tactic => `(tactic| first
   | (tidy; done)
@@ -67,9 +68,15 @@ set_option hygiene false in
 local macro "one_round" : tactic => `(tactic| (
   try simp only [hst, Told] at hf0
   try casesm* _ ∧ _
-  simp only [hi0] at hturn
+  simp only [hi0] at hturn 
   try simp only [hst, bind_ok, lift, timer.wake_time]
-  repeat' first | split | simp only [bind_ok, lift, timer.wake_time]
+  repeat' first
+    | simp only [bind_ok, bind_assoc_eq, Aeneas.Std.bind_assoc, lift, ↓reduceIte, eq_self, Bool.true_eq_false, Bool.false_eq_true, timer.wake_time]
+    | split
+    | (with_reducible refine Gen.Returns.bind (index_returns _ _) fun _ hb => ?_
+       obtain ⟨hb, rfl⟩ := hb
+       rw [hcount] at hb
+       rcases first_or_second hb with hb0 | hb0 <;> simp only [hb0] at *)
   all_goals (
     try simp only [bind_ok, lift]
     refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_
@@ -78,19 +85,21 @@ local macro "one_round" : tactic => `(tactic| (
     walk_all 0x80004e86#32, 0x80004e2e#32
     all_goals (
       subst_vars
+      try simp only [hi0] at *
       try simp only [ones_or, BitVec.zero_or, UScalar.lt_equiv, Nat.not_lt, bne_iff_ne, ne_eq,
         Decidable.not_not, UScalar.eq_equiv_bv_eq] at *
       first
+      | (exfalso; omega)
       | (refine Leads.here (Or.inr ⟨by tidy, ?_, by scalar_tac⟩)
          value_holds)
       | (refine Leads.here (Or.inl ⟨by is_loaded, by tidy, ?_, ?_, ?_, hcount, by scalar_tac, ?_, ?_⟩)
          · value_holds
-         · first | (tidy; done) | (tidy; with_reducible assumption)
-         · first | (tidy; done) | (tidy; with_reducible assumption)
+         · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩
+         · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩
          · tidy; first | rfl | (rw [show i2.val = 1 by scalar_tac])
          · intro j hj
            obtain rfl : j = 0 := by scalar_tac
-           exact (htable 1 (by scalar_tac)).of_word (fun a => by tidy)
+           exact (htable 1 (by scalar_tac)).of_word (fun a => by tidy) (by first | rfl | tidy)
              (by simp only [↓reduceIte, Nat.succ_ne_zero]; tidy) (getElem_congr_idx (by scalar_tac)))))))
 
 

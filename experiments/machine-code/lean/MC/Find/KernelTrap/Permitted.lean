@@ -20,10 +20,10 @@ structure Entry (s : State) (p : Word) (t : Channel) : Prop where
   f1 : (s.word (p)).toNat = t.to.val
 
 theorem Entry.of_word {s u : State} {p q : Word} {t t' : Channel} (h : Entry s p t)
-    (hw : ∀ a, u.word a = s.word a) (ep : q = p) (et : t' = t) : Entry u q t' := by
+    (hw : ∀ a, u.word a = s.word a) (hm : u.mem = s.mem) (ep : q = p) (et : t' = t) : Entry u q t' := by
   subst ep et
   have e : u.word = s.word := funext hw
-  exact ⟨by rw [e]; exact h.f0, by rw [e]; exact h.f1⟩
+  exact ⟨by first | (rw [e]; exact h.f0) | (rw [hm]; exact h.f0), by first | (rw [e]; exact h.f1) | (rw [hm]; exact h.f1)⟩
 
 /-- At the first instruction, with entries left. -/
 structure Head (channels : Slice Channel) («from» : Usize) («to» : Usize) (x : Bool × Usize) (s : State) : Prop where
@@ -47,6 +47,7 @@ def R (channels : Slice Channel) («from» : Usize) («to» : Usize) (x : Bool �
 
 def Q (r : Bool) (s : State) : Prop := s.pc = 0x80004ede#32 ∧ (s.get 9#5 = if r then 1#32 else 0#32)
 
+set_option hygiene false in
 /-- The value that the model has now is the one in the registers. -/
 local macro "value_holds" : tactic => `(tactic| first
   | (tidy; done)
@@ -57,7 +58,11 @@ set_option hygiene false in
 local macro "one_round" : tactic => `(tactic| (
   try casesm* _ ∧ _
   try simp only [hst, bind_ok, lift]
-  repeat' first | split | simp only [bind_ok, lift]
+  repeat' first
+    | simp only [bind_ok, bind_assoc_eq, Aeneas.Std.bind_assoc, lift, ↓reduceIte, eq_self, Bool.true_eq_false, Bool.false_eq_true]
+    | split
+    | (with_reducible refine Gen.Returns.bind (index_returns _ _) fun _ hb => ?_
+       obtain ⟨hb, rfl⟩ := hb)
   all_goals (
     try simp only [bind_ok, lift]
     refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_
@@ -69,6 +74,7 @@ local macro "one_round" : tactic => `(tactic| (
       try simp only [ones_or, BitVec.zero_or, UScalar.lt_equiv, Nat.not_lt, bne_iff_ne, ne_eq,
         Decidable.not_not, UScalar.eq_equiv_bv_eq] at *
       first
+      | (exfalso; omega)
       | (have harr : s.get 11#5 + 8#32 = s.get 12#5 := by with_reducible assumption
          have one := Steps.one hrest (by omega) (by decide) harr
          clear harr
@@ -79,12 +85,12 @@ local macro "one_round" : tactic => `(tactic| (
          clear harr
          refine Leads.here (Or.inl ⟨by is_loaded, by tidy, ?_, ?_, ?_, ?_, by scalar_tac, ?_⟩)
          · value_holds
-         · first | (tidy; done) | (tidy; with_reducible assumption)
-         · first | (tidy; done) | (tidy; with_reducible assumption)
+         · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩
+         · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩
          · exact Steps.of_eq rest (by tidy) (by tidy) (by simp only []; scalar_tac)
          · intro j hj
            simp only [] at hj
-           exact (htable (j + 1) (by scalar_tac)).of_word (fun a => by tidy)
+           exact (htable (j + 1) (by scalar_tac)).of_word (fun a => by tidy) (by first | rfl | tidy)
              (by tidy; bv_omega) (getElem_congr_idx (by scalar_tac)))))))
 
 

@@ -24,8 +24,11 @@ loop of the proven core the tool puts a description together:
 
 What is left open is which carried registers hold the model's value and
 which one moves, and which registers hold the values that the model only
-reads. A value takes one register, two for a number of 64 bits, three for
-such a number that is there or not. Every way is written out as a Lean
+reads. A value takes one register, two for a number of 64 bits or for a
+number that is there or not, three for a number of 64 bits that is there
+or not. A value that the model only reads and that is there or not may
+also be in no register: then the code is made for the case that it is
+not there. Every way is written out as a Lean
 file from one template, with one proof script for all, and Lean says
 which one holds. The file that passes is kept as
 `lean/MC/Find/<Image>/<Name>.lean`. A loop that is not of the template's
@@ -72,11 +75,15 @@ def held(form, registers, v):
 
 # A value that is there or not, in three registers: whether, and the two
 # words of it.
-KEPT = """/-- A time that is there or not, in three words. -/
+KEPT = {"Option U64": """/-- A time that is there or not, in three words. -/
 def Kept (there low high : Word) : Option U64 → Prop
   | .none => there = 0#32
   | .some x => there = 1#32 ∧ wide low high = x.val
-"""
+""", "Option Usize": """/-- A number that is there or not, in two words. -/
+def Kept (there word : Word) : Option Usize → Prop
+  | .none => there = 0#32
+  | .some x => there = 1#32 ∧ word = BitVec.ofNat 32 x.val
+"""}
 
 
 def place(offset):
@@ -111,6 +118,9 @@ class Layout:
             return [f"(w ({place(base)})).toNat = {v}.val"]
         if kind == "Std.U32":
             return [f"w ({place(base)}) = {v}.bv"]
+        if kind == "Std.U8":
+            self.words.add(base)
+            return [f"(b ({place(base)})).toNat = {v}.val"]
         if kind == "Std.U64":
             self.words.add(base + 4)
             return [f"wide (w ({place(base)})) (w ({place(base + 4)})) = {v}.val"]
@@ -119,7 +129,7 @@ class Layout:
     def arms(self, die, kind, base):
         """Every form of a value of the type, as a pattern for a definition,
         a pattern for `rcases`, and what the words are for it."""
-        if kind in ("Std.Usize", "Std.U32", "Std.U64"):
+        if kind in ("Std.Usize", "Std.U32", "Std.U64", "Std.U8"):
             self.count += 1
             v = f"x{self.count}"
             return [(v, v, self.scalar(kind, base, v))]
@@ -175,7 +185,10 @@ class Layout:
 MODEL = HERE.parent.parent / "proofs/DeRTOS/Extracted/DertosCore.lean"
 # How many registers hold a value of a type of the model, and how.
 HELD = {"Std.Usize": ("number", 1), "Std.U32": ("bits", 1), "Bool": ("flag", 1), "Std.U64": ("wide", 2),
-        "Option Std.U64": ("maybe", 3)}
+        "Option Std.U64": ("maybe", 3), "Option Std.Usize": ("maybe", 2)}
+# A value that the model only reads and that is there or not: the code is
+# made for one of the two, so no register says which.
+CASE = {"Option Std.Usize": "number"}
 MOST = 120
 
 
@@ -237,7 +250,7 @@ def describe(program, symbol, rows):
             no("the model's loop is not over one slice with a counter")
             continue
         (slice_, element), (value, kind), reads = slices[0], arguments[-2], arguments[1:-2]
-        if kind != m.group(2).strip("()") or kind != m.group(3).strip("()") or any(ty not in HELD for _, ty in reads + [(value, kind)]):
+        if kind != m.group(2).strip("()") or kind != m.group(3).strip("()") or kind not in HELD or any(ty not in HELD and ty not in CASE for _, ty in reads):
             no("a value of the model is of a type without a form in a word")
             continue
         # The machine: one way round, by a `bne` of a register that one
@@ -265,6 +278,8 @@ def describe(program, symbol, rows):
                 if len(succ[a]) != 1 or at[a][0] in ("j", "jal", "jalr"):
                     break
                 tail.insert(0, a)
+                if any(a in succ[b] for b in body if after.get(b) != a):
+                    break
             last = {reg: a for a in tail for reg in uses[a][1]}
             test = at[last[asked]] if asked in last else ("", "")
             turn = test[1].split(",")[1] if test[0] == "andi" and test[1].split(",")[2:] == ["1"] else None
@@ -273,7 +288,8 @@ def describe(program, symbol, rows):
             move = at[last[base]] if base in last else ("", "")
             if (turn and [at[a] for a in writes[turn]] == [("li", f"{turn},1")] and last.get(turn, 0) > last[asked]
                     and move[0] == "mv" and move[1].split(",")[1] not in writes):
-                twice = (turn, move[1].split(",")[1])
+                ones = sorted(reg for reg in before[head] if reg in last and at[last[reg]] == ("li", f"{reg},1"))
+                twice = (turn, move[1].split(",")[1], [reg for reg in ones if reg != turn])
                 moved, end = base, None
         if twice is None and (len(loop["round"]) != 1 or op != "bne" or len(moving) != 1):
             no("the loop does not go round by one register that moves to an end")
@@ -311,7 +327,7 @@ def describe(program, symbol, rows):
         # Where the moving register points inside an entry: every word
         # that the loop loads is a word of a field, and the first word of
         # every field is loaded.
-        loads = {int(g.group(1), 0) for a in body if at[a][0] == "lw" and (g := re.search(rf",(-?\w+)\({moved}\)", at[a][1]))}
+        loads = {int(g.group(1), 0) for a in body if at[a][0] in ("lw", "lbu") and (g := re.search(rf",(-?\w+)\({moved}\)", at[a][1]))}
         shifts = [d for d in range(stride) if loads <= {w - d for w in lay.words} and {w - d for w in first} <= loads]
         if len(shifts) != 1:
             no("what the loop loads is not the fields that the model reads")
@@ -321,8 +337,13 @@ def describe(program, symbol, rows):
         # Which carried register holds the value and which one moves is
         # for Lean to say, and which of the registers that the loop only
         # reads holds which of the values that the model only reads.
-        kept = sorted(reg for reg in before[head] if reg in writes and not (twice and reg in (twice[0], moved)))
-        inputs = sorted({reg for a in body for reg in uses[a][0]} - set(writes) - {end, "sp"} - set(twice or ()))
+        kept = sorted(reg for reg in before[head] if reg in writes and not (twice and reg in (twice[0], moved, *twice[2])))
+        inputs = sorted({reg for a in body for reg in uses[a][0]} - set(writes) - {end, "sp"} - set(twice[:2] if twice else ()))
+        # A register that the loop only reads and adds to another to make
+        # an address holds where the table begins.
+        added = {reg for a in body if at[a][0] == "add" for reg in at[a][1].split(",")[1:]} & set(inputs)
+        whole = added.pop() if twice and len(added) == 1 else None
+        inputs = [reg for reg in inputs if reg != whole]
         # A register that the loop only reads and that the straight code
         # before it sets to a number holds that number.
         order = [a for a, _, _ in code]
@@ -334,17 +355,19 @@ def describe(program, symbol, rows):
                     fixed[reg] = int(at[order[k]][1].split(",")[1], 0) % 2**32
             k -= 1
         inputs = [reg for reg in inputs if reg not in fixed]
-        wide = sum(HELD[ty][1] for _, ty in reads)
+        choices = [[(reg,) for reg in inputs + ["-"]] if ty in CASE else itertools.permutations(inputs, HELD[ty][1]) for _, ty in reads]
+        reading = [sum(c, ()) for c in itertools.product(*choices)]
+        reading = [rs for rs in reading if len(set(rs) - {"-"}) == len([x for x in rs if x != "-"])]
         if twice:
-            ways = [first + (moved,) + rs for first in itertools.permutations(kept, HELD[kind][1]) for rs in itertools.permutations(inputs, wide)]
+            ways = [first + (moved,) + rs for first in itertools.permutations(kept, HELD[kind][1]) for rs in reading]
         else:
-            ways = [first + rs for first in itertools.permutations(kept, HELD[kind][1] + 1) for rs in itertools.permutations(inputs, wide)]
+            ways = [first + rs for first in itertools.permutations(kept, HELD[kind][1] + 1) for rs in reading]
         if not ways or len(ways) > MOST:
             no(f"{len(ways)} ways to place the values")
             continue
         found[name] = dict(
             head=head, leaves=after[loop["round"][0]], source=row["source"], model=path, slice=(slice_, element.split(".")[-1]),
-            reads=[(v, ty.removeprefix("Std."), HELD[ty][0], HELD[ty][1]) for v, ty in reads],
+            reads=[(v, ty.replace("Std.", ""), *(("case", 1) if ty in CASE else HELD[ty])) for v, ty in reads], whole=whole,
             value=(value, kind.replace("Std.", ""), HELD[kind][0], HELD[kind][1]), stride=stride, end=end, entry=entry, shift=shifts[0],
             called=called, fixed=sorted(fixed.items()), twice=twice, ways=ways)
     return found
@@ -356,6 +379,7 @@ def r(name):
 
 def text(image, name, loop, *registers):
     """The Lean file for one way to place the model's values."""
+    nl = "\n"
     slice_, element = loop["slice"]
     value, kind, form, width = loop["value"]
     value_in, moving, read_in = registers[:width], registers[width], registers[width + 1:]
@@ -370,11 +394,11 @@ def text(image, name, loop, *registers):
     held_ = lambda v: held(form, value_in, v)
     # The fields of an entry, seen from the moving register; a field with
     # cases gets a definition of its own.
-    fields, definitions, told = [], [KEPT] if form == "maybe" else [], None
+    fields, definitions, told = [], [KEPT[kind]] if form == "maybe" else [], None
     for n, (f, ty, _, arms) in enumerate(loop["entry"]):
         shifted = lambda text: re.sub(r"\bp \+ (\d+)#32|\bp\b", lambda g: place(int(g.group(1) or 0) - loop["shift"]), text)
         if len(arms) == 1:
-            said = [shifted(c).replace("w (", "s.word (").replace(arms[0][0], f"t.{f}") for c in arms[0][2]]
+            said = [shifted(c).replace("w (", "s.word (").replace("b (", "s.mem (").replace(arms[0][0], f"t.{f}") for c in arms[0][2]]
             fields.append((f"f{n}", " ∧ ".join(said)))
         else:
             lines = "\n".join(f"  | {d} => {shifted(' ∧ '.join(cs)) or 'True'}" for d, _, cs in arms)
@@ -382,37 +406,58 @@ def text(image, name, loop, *registers):
                                f"def Told (w : Word → Word) (p : Word) : {ty} → Prop\n{lines}\n")
             fields.append((f"f{n}", f"Told s.word p t.{f}"))
             told = (n, f, arms[0][1])
-    read_fields = [(f"r{n}", held(how, regs, v)) for n, (v, _, how, regs) in enumerate(reads)]
+    read_fields, opened = [], ""
+    for n, (v, _, how, regs) in enumerate(reads):
+        if how != "case":
+            read_fields.append((f"r{n}", held(how, regs, v)))
+        elif regs == ("-",):
+            read_fields.append((f"r{n}", f"{v} = none"))
+            opened += f"\n    subst hr{n}"
+        else:
+            read_fields.append((f"r{n}", f"∃ x, {v} = some x ∧ (s.get {r(regs[0])}).toNat = x.val"))
+            opened += f"\n    obtain ⟨_, rfl, hr{n}⟩ := hr{n}"
     read_fields += [(f"c{n}", f"s.get {r(reg)} = {c}#32") for n, (reg, c) in enumerate(loop["fixed"])]
     read_args = " ".join(f"({v} : {ty})" for v, ty, _, _ in reads)
     read_names = " ".join(v for v, _, _, _ in reads)
+    shown = " ".join("_" if how == "case" else v for v, _, how, _ in reads)
     known = f"\n  try simp only [hst, Told] at hf{told[0]}" if told else ""
     known += "\n  try simp only [Kept] at hl" if form == "maybe" else ""
     known += "\n  try casesm* _ ∧ _"
     parts = [f"rcases hst : {slice_}.val[i.val].{told[1]} with {told[2]}"] if told else []
     parts += [f"rcases {value} with _ | {value}"] if form == "maybe" else []
     holes = ", ".join(["?_"] * (1 + len(read_fields)))
-    keep_reads = "".join("\n         · first | (tidy; done) | (tidy; with_reducible assumption)" for _ in read_fields)
+    keep = "first | rfl | (tidy; done) | (tidy; with_reducible assumption)"
+    keep_reads = "".join(f"\n         · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by {keep}⟩"
+                         for _ in read_fields)
     looked = "".join(f", {c}" for c in loop["called"])
     if twice:
-        turn, other = (f"s.get {r(reg)}" for reg in twice)
+        turn, other = (f"s.get {r(reg)}" for reg in twice[:2])
+        ones = [f"one{n}" for n in range(len(twice[2]))]
+        whole = loop["whole"]
+        alls = ["all0", "all1"] if whole else []
         progress = f"""  count : {slice_}.val.length = 2
   more : x.2.val < {slice_}.val.length
   turn : {turn} = BitVec.ofNat 32 x.2.val
-  table : ∀ j (h : x.2.val + j < {slice_}.val.length),
+{"".join(f"  {one} : s.get {r(reg)} = BitVec.ofNat 32 x.2.val{nl}" for one, reg in zip(ones, twice[2]))}  table : ∀ j (h : x.2.val + j < {slice_}.val.length),
     Entry s (if j = 0 then {p} else {other}) {slice_}.val[x.2.val + j]"""
-        names = "hcount, hmore, hturn, htable"
+        for k in range(2 if whole else 0):
+            progress += f"\n  all{k} : ∀ h : {k} < {slice_}.val.length, Entry s ({place(k * stride + loop['shift']).replace('p', f's.get {r(whole)}', 1)}) {slice_}.val[{k}]"
+        names = ", ".join(["hcount, hmore, hturn"] + [f"h{one}" for one in ones] + ["htable"] + [f"h{a}" for a in alls])
         parts.append("rcases (show i.val = 0 ∨ i.val = 1 by omega) with hi0 | hi0")
-        known += "\n  simp only [hi0] at hturn"
+        known += f"\n  simp only [hi0] at hturn {' '.join(f'h{one}' for one in ones)}"
+        for k in range(2 if whole else 0):
+            known += f"\n  have ⟨{', '.join(f'hz{k}_{n}' for n in range(len(fields)))}⟩ := hall{k} (by omega)"
+            known += f"\n  try simp only [BitVec.add_assoc, BitVec.reduceAdd] at {' '.join(f'hz{k}_{n}' for n in range(len(fields)))}"
+        count = "\n         · tidy; first | rfl | (rw [show i2.val = 1 by scalar_tac])"
         close = f"""      first
+      | (exfalso; omega)
       | (refine Leads.here (Or.inr ⟨by tidy, ?_, by scalar_tac⟩)
          value_holds)
-      | (refine Leads.here (Or.inl ⟨by is_loaded, by tidy, {holes}, hcount, by scalar_tac, ?_, ?_⟩)
-         · value_holds{keep_reads}
-         · tidy; first | rfl | (rw [show i2.val = 1 by scalar_tac])
+      | (refine Leads.here (Or.inl ⟨by is_loaded, by tidy, {holes}, hcount, by scalar_tac, {", ".join(["?_"] * (2 + len(ones)))}{"".join(f", fun h => (h{a} h).of_word (fun a => by tidy) (by first | rfl | tidy) (by tidy) rfl" for a in alls)}⟩)
+         · value_holds{keep_reads}{count * (1 + len(ones))}
          · intro j hj
            obtain rfl : j = 0 := by scalar_tac
-           exact (htable 1 (by scalar_tac)).of_word (fun a => by tidy)
+           exact (htable 1 (by scalar_tac)).of_word (fun a => by tidy) (by first | rfl | tidy)
              (by simp only [↓reduceIte, Nat.succ_ne_zero]; tidy) (getElem_congr_idx (by scalar_tac)))))))
 
 """
@@ -423,6 +468,7 @@ def text(image, name, loop, *registers):
     Entry s ({p} + BitVec.ofNat 32 ({stride} * j)) {slice_}.val[x.2.val + j]"""
         names = "hrest, hmore, htable"
         close = f"""      first
+      | (exfalso; omega)
       | (have harr : {p} + {stride}#32 = {end} := by with_reducible assumption
          have one := Steps.one hrest (by omega) (by decide) harr
          clear harr
@@ -436,13 +482,19 @@ def text(image, name, loop, *registers):
          · exact Steps.of_eq rest (by tidy) (by tidy) (by simp only []; scalar_tac)
          · intro j hj
            simp only [] at hj
-           exact (htable (j + 1) (by scalar_tac)).of_word (fun a => by tidy)
+           exact (htable (j + 1) (by scalar_tac)).of_word (fun a => by tidy) (by first | rfl | tidy)
              (by tidy; bv_omega) (getElem_congr_idx (by scalar_tac)))))))
 
 """
+    # In a table of two entries, an entry that the model reads by a number
+    # is the first or the second.
+    which = """
+       rw [hcount] at hb
+       rcases first_or_second hb with hb0 | hb0 <;> simp only [hb0] at *""" if twice else ""
+    late = "\n      try simp only [hi0] at *" if twice else ""
     split = "    " + " <;> ".join(parts + ["one_round"])
     maybe = """
-  | (simp only [Kept]; first | (tidy; done) | (refine ⟨by tidy, ?_⟩; tidy; first | (with_reducible assumption) | choices) | (exfalso; choices))""" if form == "maybe" else ""
+  | (simp only [Kept]; (try simp only [hi0]); first | (tidy; done) | (refine ⟨by tidy, ?_⟩; tidy; first | (with_reducible assumption) | choices) | (exfalso; choices))""" if form == "maybe" else ""
     nl = "\n"
     return f"""import MC.Image.{image}
 import MC.Find.Loop
@@ -465,10 +517,10 @@ structure Entry (s : State) (p : Word) (t : {element}) : Prop where
 {nl.join(f"  {f} : {what}" for f, what in fields)}
 
 theorem Entry.of_word {{s u : State}} {{p q : Word}} {{t t' : {element}}} (h : Entry s p t)
-    (hw : ∀ a, u.word a = s.word a) (ep : q = p) (et : t' = t) : Entry u q t' := by
+    (hw : ∀ a, u.word a = s.word a) (hm : u.mem = s.mem) (ep : q = p) (et : t' = t) : Entry u q t' := by
   subst ep et
   have e : u.word = s.word := funext hw
-  exact ⟨{", ".join(f"by rw [e]; exact h.{f}" for f, _ in fields)}⟩
+  exact ⟨{", ".join(f"by first | (rw [e]; exact h.{f}) | (rw [hm]; exact h.{f})" for f, _ in fields)}⟩
 
 /-- At the first instruction, with entries left. -/
 structure Head ({slice_} : Slice {element}) {read_args} (x : {kind} × Usize) (s : State) : Prop where
@@ -487,6 +539,7 @@ def R ({slice_} : Slice {element}) {read_args} (x : {kind} × Usize) (s : State)
 
 def Q (r : {kind}) (s : State) : Prop := s.pc = {leaves} ∧ ({held_("r")})
 
+set_option hygiene false in
 /-- The value that the model has now is the one in the registers. -/
 local macro "value_holds" : tactic => `(tactic| first
   | (tidy; done)
@@ -496,15 +549,19 @@ set_option hygiene false in
 /-- One round, for an entry of which what the model asks is known. -/
 local macro "one_round" : tactic => `(tactic| ({known}
   try simp only [hst, bind_ok, lift{looked}]
-  repeat' first | split | simp only [bind_ok, lift{looked}]
+  repeat' first
+    | simp only [bind_ok, bind_assoc_eq, Aeneas.Std.bind_assoc, lift, ↓reduceIte, eq_self, Bool.true_eq_false, Bool.false_eq_true{looked}]
+    | split
+    | (with_reducible refine Gen.Returns.bind (index_returns _ _) fun _ hb => ?_
+       obtain ⟨hb, rfl⟩ := hb{which})
   all_goals (
     try simp only [bind_ok, lift]
     refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_
-    show Leads s (R {slice_} {read_names} (_, i2))
+    show Leads s (R {slice_} {shown} (_, i2))
     mstep
     walk_all {leaves}, {head}
     all_goals (
-      subst_vars
+      subst_vars{late}
       try simp only [ones_or, BitVec.zero_or, UScalar.lt_equiv, Nat.not_lt, bne_iff_ne, ne_eq,
         Decidable.not_not, UScalar.eq_equiv_bv_eq] at *
 {close}
@@ -514,7 +571,7 @@ theorem round ({slice_} : Slice {element}) {read_args} : ∀ x s, R {slice_} {re
     Gen.Returns ({loop['model']}.body {slice_} {read_names} x.1 x.2) (Goes (R {slice_} {read_names}) Q s) := by
   rintro ⟨{value}, i⟩ s (h | ⟨hpc, hl, hi⟩)
   · obtain ⟨hload, hpc, hl, {"".join(f"h{f}, " for f, _ in read_fields)}{names}⟩ := h
-    have he := htable 0 (by omega)
+    have he := htable 0 (by omega){opened}
     simp only [Nat.mul_zero, Nat.add_zero, BitVec.add_zero, ↓reduceIte] at he
     obtain ⟨{", ".join(f"hf{n}" for n in range(len(fields)))}⟩ := he
     simp only at hl {names.replace(",", "")} ⊢

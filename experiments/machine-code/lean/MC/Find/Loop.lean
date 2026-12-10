@@ -87,6 +87,9 @@ theorem flag_zero (c : Prop) [Decidable c] : (if c then 1#32 else 0#32) = 0#32 �
 theorem flag_one (c : Prop) [Decidable c] : (if c then 1#32 else 0#32) = 1#32 ↔ c := by
   by_cases h : c <;> simp [h]
 
+/-- A place in a table of two entries is the first or the second. -/
+theorem first_or_second {n : Nat} (h : n < 2) : n = 0 ∨ n = 1 := by omega
+
 theorem zero_u32 : (0#u32).bv = 0#32 := rfl
 
 /-- The bits `b` without those of `x` are none: every bit of `b` is one of `x`. -/
@@ -119,7 +122,7 @@ macro "choices" : tactic => `(tactic|
         simp only [UScalar.eq_equiv_bv_eq, UScalar.bv_and] at *
         simp_all; done)
      | (exfalso
-        simp only [wide, ← BitVec.toNat_inj, BitVec.lt_def, BitVec.le_def, UScalar.bv_toNat, UScalar.eq_equiv, not_and] at *
+        simp only [wide, ← BitVec.toNat_inj, BitVec.lt_def, BitVec.le_def, BitVec.toNat_setWidth, UScalar.bv_toNat, UScalar.eq_equiv, not_and] at *
         first | (simp_all; done) | omega)))
 
 end MC.Find

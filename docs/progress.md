@@ -203,11 +203,12 @@ application. It comes after the phase with real hardware.
   the model, the instructions and the debug information, the layout of a
   task's state included. Eight loops of the source are found in each of
   two kernels, where the compiler put them at other places, in other
-  registers and two of them in another form: 112 ways, sixteen proven, 96
-  refused. The template covers a loop that moves a register through a
-  table and one unrolled for two entries, and values of one, two and
-  three registers. The other loops of the core, 11 of 19 and 7 of 15, are
-  not tried.
+  registers and two of them in another form, and four more in one of the
+  two: 122 ways, twenty proven, 102 refused. The template covers a loop
+  that moves a register through a table and one unrolled for two entries,
+  values of one, two and three registers, and a second read of the table
+  at a place that the value names. The other loops of the core, 7 of 19
+  and 7 of 15, are not tried.
 
 ## The phase with real hardware (begun)
 
