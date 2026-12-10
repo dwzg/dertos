@@ -1103,6 +1103,7 @@ addresses, in other registers, and two of them in the other form:
 | the same, where no time is left to keep to | 0x800059ac | 1 | 1 | 0 | 0x800059ea | 1 | 1 | 0 |
 | `idle::expected`: a task waits for a device that can wake it (a second table) | 0x80005942 | 6 | 1 | 5 | 0x80005980 | 2 | 1 | 1 |
 | `kernel::waits_permitted`: every waiting task has a channel (the loop of `permitted` inside) | 0x80004ea8 | 1 | 1 | 0 | 0x80004f64 | 2 | 1 | 1 |
+| `timer::wake_expired`: tasks whose time has come can run again (it stores; unrolled in `check`) | 0x8000578c | | | | 0x800057b0 | 2 | 1 | 1 |
 
 In the kernel of `ipc` the debug information ties no loop of the machine
 to the most urgent task; why was not looked into.
@@ -1131,14 +1132,30 @@ tool reads that sum off the instructions and proves once per file that
 it is the place of the entry. In `check` there was one way to try, so
 nothing was refused there.
 
-Thirty-two loops, 483 ways, thirty-two proven, two more that say
-less, and 449 refused; for no loop two ways that do not differ in what they
+The last row is a loop that stores: it changes the state of an entry of
+its table. Its value in the model is the table itself, so there the
+theorem says what memory holds: behind the loop every entry of the
+slice that the model returns lies in the table, memory outside the table
+is as it was, and so is every register that the loop does not write. It
+is stated for a table that does not go round the end of the address
+space and for code that lies apart from the table; both are assumptions
+about the state at the first instruction. The proof of a round shows
+that the words stored are words of the entry of that round, that they
+are what the model's new entry is in memory, and that every other entry
+is apart from them. That entries of a table are apart is proven once,
+not per file. In `check` the compiler unrolled this loop for two
+entries; that form with stores is not covered.
+
+Thirty-three loops, 485 ways, thirty-three proven, two more that say
+less, and 450 refused; for no loop two ways that do not differ in what they
 say. Each theorem says: from a state at the first instruction in which
 the table lies in memory as described and the registers hold the model's
 values, if the loop that Aeneas made of the source returns a value, the
 machine arrives behind the loop with that value in the registers, with
-memory as it was, and with no register changed but those that the
-statement lists. Three axioms of Lean, no solver.
+memory as it was (for the loop that stores: with the model's table in
+memory, and memory outside the table as it was), and with no register
+changed but those that the statement lists. Three axioms of Lean, no
+solver.
 
 A way that does not hold is refused at the first case of a round that
 fails, in about ten seconds; a way that holds takes up to a minute. With
@@ -1152,10 +1169,9 @@ of that: the compiler made one form of them in `check` and the other in
 
 What this does not show:
 
-- **The last loop of the core.** 1 of 19 in `check`, 1 of 15 in `ipc`,
-  listed by the tool with the reason: waking tasks, which stores. It was
-  not tried: its value is the table itself, so the statement has to say
-  what memory holds afterwards.
+- **One loop of the core in `check`.** 18 of 19 there, 15 of 15 in
+  `ipc`. The one left is listed by the tool with the reason: waking
+  tasks, which stores and which the compiler unrolled for two entries.
 - **A value that is not kept.** Where the code drops a value of the
   model, the theorem says nothing of it. That the code after the loop
   does not need it is not shown.
@@ -1170,8 +1186,14 @@ What this does not show:
   numbers that the tool read off the code before it; that this code makes
   that state, and what the code after the loop does with the result, is
   the walk of the sections above, which is still by hand.
-- **Memory that changes.** The theorems say that memory is as it was;
-  for a loop that stores there is no statement yet.
+- **Memory that changes, in one form only.** The loop that stores is
+  covered where a register moves through the entries and the stores are
+  words of the entry at that register, and where an entry is one field
+  with cases. The area that the theorem leaves open is as long as the
+  table and ends where the register stops, which is as far behind the
+  table's end as the register points into an entry (24 bytes here): of
+  those bytes the theorem says nothing, though the loop does not write
+  them.
 - **Two builds of one compiler.** Another version of the compiler, or
   another target, is not tried.
 

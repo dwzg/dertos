@@ -203,16 +203,19 @@ application. It comes after the phase with real hardware.
   the model, the instructions and the debug information, the layout of a
   task's state included. Fourteen loops of the source are found in each of
   two kernels, where the compiler put them at other places, in other
-  registers and some in another form, and four more in one of the two:
-  483 ways, thirty-two proven, 449 refused. A theorem also says that
-  memory is as it was and which registers were written. The template covers a loop
+  registers and some in another form, four more in one of the two and
+  one in the other: 485 ways, thirty-three proven, 450 refused. A theorem
+  also says that memory is as it was and which registers were written;
+  for the loop that stores, that the table in memory is the model's
+  result and that memory outside it is as it was. The template covers a loop
   that moves a register through a table, one that counts in a register
   and one unrolled for two entries; values of one, two and three
   registers, two values at once, a record of which the code keeps some
   fields, a value that the code does not keep; a second read of the
   table at a place that the value names, a second table, and a loop
   inside a loop, proven with the theorem that the tool found for the
-  inner one. One loop of the core in each kernel is not tried: it stores.
+  inner one. Every loop of the core in the kernel of `ipc` is proven; in
+  that of `check` one is not tried: it stores and is unrolled.
 
 ## The phase with real hardware (begun)
 
