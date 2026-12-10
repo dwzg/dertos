@@ -1100,10 +1100,10 @@ values, if the loop that Aeneas made of the source returns a value, the
 machine arrives behind the loop with that value in the registers. Three
 axioms of Lean, no solver.
 
-The search is slow where it is refused: a way that does not hold is given
-up only when the script has run out, so `ipc` takes 29 minutes with six
-checks at once and `check` twelve. Checking the twenty files that
-were kept is part of `./check.sh`.
+A way that does not hold is refused at the first case of a round that
+fails, in about ten seconds; a way that holds takes up to a minute. With
+six checks at once `check` takes six and a half minutes and `ipc` four.
+Checking the twenty files that were kept is part of `./check.sh`.
 
 Nothing differs between the two kernels: not the template, not the
 script, not the part that is proven once. The last two rows are the test

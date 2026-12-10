@@ -117,7 +117,7 @@ theorem round (tasks : Slice Task)  : ∀ x s, R tasks  x s →
     case isFalse hc => exact absurd (by scalar_tac) hc
     refine Gen.Returns.bind (index_returns _ _) fun entry ⟨_, he⟩ => ?_
     subst he
-    rcases hst : tasks.val[i.val].state with _ | x2 | _ | (_ | x3) | x4 | x5 <;> one_round
+    first | (rcases hst : tasks.val[i.val].state with _ | x2 | _ | (_ | x3) | x4 | x5 <;> one_round) | fail "refused"
   · try simp only at hl hi ⊢
     unfold idle.bound_loop.body
     try simp only []

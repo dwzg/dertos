@@ -492,7 +492,9 @@ def text(image, name, loop, *registers):
        rw [hcount] at hb
        rcases first_or_second hb with hb0 | hb0 <;> simp only [hb0] at *""" if twice else ""
     late = "\n      try simp only [hi0] at *" if twice else ""
-    split = "    " + " <;> ".join(parts + ["one_round"])
+    # Inside `first` the first case that fails ends the whole attempt: a
+    # way that does not hold is refused without the other cases being run.
+    split = "    first | (" + " <;> ".join(parts + ["one_round"]) + ') | fail "refused"'
     maybe = """
   | (simp only [Kept]; (try simp only [hi0]); first | (tidy; done) | (refine ⟨by tidy, ?_⟩; tidy; first | (with_reducible assumption) | choices) | (exfalso; choices))""" if form == "maybe" else ""
     nl = "\n"

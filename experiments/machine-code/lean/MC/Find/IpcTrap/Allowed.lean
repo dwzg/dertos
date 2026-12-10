@@ -113,7 +113,7 @@ theorem round (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits
     case isFalse hc => exact absurd (by scalar_tac) hc
     refine Gen.Returns.bind (index_returns _ _) fun entry ⟨_, he⟩ => ?_
     subst he
-    one_round
+    first | (one_round) | fail "refused"
   · try simp only at hl hi ⊢
     unfold kernel.allowed_loop.body
     try simp only []
