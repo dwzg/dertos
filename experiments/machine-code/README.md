@@ -1013,7 +1013,7 @@ here. That, and not the search, is the open question now.
 <system> [table.md]` repeats it; `table.json` is written by `hints.py`
 beside its table, and the emulator is `qemu-system-riscv32`.
 
-### Six loops found, and found again in another build
+### Loops found by trying, in two builds
 
 The question that the two counts left: does one of the candidates prove,
 without text written for that loop, and again when the compiler has made
@@ -1032,24 +1032,39 @@ function.
 places and with nothing typed in:
 
 - from the file that Aeneas made, by the name of the function that the
-  debug information gives for the loop: the model's loop, its values, and
-  the fields that it reads of an entry;
-- from the instructions: where the loop begins and leaves, the register
-  that moves through the entries, by how much and up to which register,
-  the registers that the loop carries and those that it only reads;
+  debug information gives for the loop: the model's loop, its values, the
+  fields that it reads of an entry, and the functions of the model that
+  it calls;
+- from the instructions: where the loop begins and leaves, how it goes
+  round, the registers that it carries and those that it only reads, and
+  the numbers that the code before the loop puts into such a register;
 - from the debug information: the size of an entry and the places of its
-  fields; and from what the loop loads, where the moving register points
-  inside an entry.
+  fields; for a field with cases (the state of a task), which number in
+  memory is which case and where each case keeps what it carries; and
+  from what the loop loads, where the register points inside an entry.
 
-What is open is which carried register holds the model's value and which
-one moves, and which register holds which value that the model only
-reads. The tool writes every way out as a Lean file from one template,
-the statement and one proof script for all, and keeps the file that Lean
+What is open is which carried registers hold the model's value and which
+one moves, and which registers hold the values that the model only reads.
+The tool writes every way out as a Lean file from one template, the
+statement and one proof script for all, and keeps the file that Lean
 accepts.
 
-For the kernel of the system `check`, and for the kernel of the system
-`ipc`, where the same loops of the source are at other addresses and
-partly in other registers:
+The template covers three things that the compiler does:
+
+- **How the loop goes round.** A register moves through the entries up to
+  another register; or, for a table of two entries, the loop is unrolled
+  around a register that is zero in the first round, and the address of
+  the second entry waits in another register.
+- **How a value is held.** A number, a set of bits or a yes-or-no in one
+  register; a number of 64 bits in two; such a number that is there or
+  not in three.
+- **What an entry is.** Fields that are numbers, and one field with
+  cases, laid out as the debug information says, cases inside cases
+  included (a task that receives, with a time limit or without).
+
+For the kernel of the system `check` (two tasks), and for the kernel of
+the system `ipc`, where the same loops of the source are at other
+addresses, in other registers, and two of them in the other form:
 
 | Of the source | `check`: loop | ways | proven | refused | `ipc`: loop | ways | proven | refused |
 |---|---|---|---|---|---|---|---|---|
@@ -1059,34 +1074,45 @@ partly in other registers:
 | `kernel::permitted`: a channel between two tasks | 0x80004ec6 | 4 | 1 | 3 | 0x80004f8e | 4 | 1 | 3 |
 | the same, a second time | 0x80005586 | 4 | 1 | 3 | 0x8000560a | 4 | 1 | 3 |
 | `kernel::allowed`: a signal lets a task set notifications | 0x80005516 | 12 | 1 | 11 | 0x80005592 | 12 | 1 | 11 |
+| `kernel::settled`: no task's time to wake is past (unrolled in `check`) | 0x80004e2e | 6 | 1 | 5 | 0x80004ee8 | 24 | 1 | 23 |
+| `timer::next_deadline`: the earliest time that a task waits for (unrolled in `check`) | 0x80005832 | 6 | 1 | 5 | 0x8000581c | 24 | 1 | 23 |
 
-Twelve loops, 52 ways, twelve proven and forty refused; for no loop two
+Sixteen loops, 112 ways, sixteen proven and 96 refused; for no loop two
 ways. Each theorem says: from a state at the first instruction in which
 the table lies in memory as described and the registers hold the model's
 values, if the loop that Aeneas made of the source returns a value, the
-machine arrives behind the loop with that value in the register. Three
-axioms of Lean, no solver. A kernel takes three minutes with six checks
-at once, after a minute for the debug information. In four of the six
-the result is one that the debug information does not place, and in all
-six the counter is.
+machine arrives behind the loop with that value in the registers. Three
+axioms of Lean, no solver.
 
-Nothing was changed between the first kernel and the second: not the
-template, not the script, not the part that is proven once.
+The search is slow where it is refused: a way that does not hold is given
+up only when the script has run out, so `ipc` takes 27 minutes with six
+checks at once and `check` seven. Checking the sixteen files that
+were kept is part of `./check.sh`.
+
+Nothing differs between the two kernels: not the template, not the
+script, not the part that is proven once. The last two rows are the test
+of that: the compiler made one form of them in `check` and the other in
+`ipc`, and the tool found which.
 
 What this does not show:
 
-- **One shape of loop.** A register that moves through the entries of a
-  slice to an end, one value carried, nothing stored. The tool lists the
-  other loops of the core with the reason: 13 of 19 in `check`, 9 of 15
-  in `ipc`. They are unrolled for the tasks of the system, have a result
-  of two words or an optional one, store, or have a loop or a call
-  inside. None of those was tried.
-- **Which number is which case** of a task's state is `MC.Layout.tag`,
-  written by hand for the earlier proofs. The debug information has it,
-  and the count above found the two to agree; the tool does not make it.
-- **The loop alone.** The state before the loop is assumed; that the code
-  before it makes that state, and what the code after it does with the
-  result, is the walk of the sections above, which is still by hand.
+- **The other loops of the core.** 11 of 19 in `check`, 7 of 15 in `ipc`,
+  listed by the tool with the reason. Read in `check`, they are: the most
+  urgent task (four times; the code goes back into the table at the entry
+  of the best task so far, by an address that it computes); the entry of
+  an interrupt (two; the value is a record that is there or not, of which
+  the code keeps two fields in registers); the deepest sleep (two; two
+  values, and one of the two loops loads nothing, so it is made for a
+  case); a loop with a loop of the model inside (two); waking tasks (one;
+  it stores). None of those was tried.
+- **The debug information is taken as a hint, and only what the loop
+  uses of it is tested.** A wrong case number or place for a field that
+  the loop asks for makes a statement that Lean refuses; one for a field
+  that it does not ask for is not noticed.
+- **The loop alone.** The state before the loop is assumed, with the
+  numbers that the tool read off the code before it; that this code makes
+  that state, and what the code after the loop does with the result, is
+  the walk of the sections above, which is still by hand.
 - **Memory.** The theorems say where the machine arrives and what the
   result is, not that memory is unchanged.
 - **Two builds of one compiler.** Another version of the compiler, or

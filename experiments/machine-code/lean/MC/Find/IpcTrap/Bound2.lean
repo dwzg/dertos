@@ -1,6 +1,5 @@
 import MC.Image.IpcTrap
 import MC.Find.Loop
-import MC.Proof.Layout
 
 /-!
 # The loop at 0x800059b2 against `idle.bound_loop`
@@ -9,20 +8,32 @@ Written by `tools/find.py` for `crates/dertos-core/src/idle.rs:19`: `least` in `
 through `a1`.
 -/
 
-open MC MC.Image.IpcTrap MC.Layout
+open MC MC.Image.IpcTrap
 open Aeneas Aeneas.Std Result ControlFlow dertos_core dertos_core.task dertos_core.config
 
 namespace MC.Find.IpcTrap.Bound2
 
+/-- How `state` of an entry lies in memory, seen from the register that the loop
+moves, by what the debug information says. -/
+def Told (w : Word → Word) (p : Word) : task.TaskState → Prop
+  | .Runnable => w (p + 4294967252#32) = 2#32 ∧ w (p + 4294967256#32) = 0#32
+  | .Sleeping x2 => w (p + 4294967252#32) = 3#32 ∧ w (p + 4294967256#32) = 0#32 ∧ wide (w (p + 4294967260#32)) (w (p + 4294967264#32)) = x2.val
+  | .Faulted => w (p + 4294967252#32) = 4#32 ∧ w (p + 4294967256#32) = 0#32
+  | .Receiving .none => w (p + 4294967252#32) = 0#32 ∧ w (p + 4294967256#32) = 0#32
+  | .Receiving (.some x3) => w (p + 4294967252#32) = 1#32 ∧ w (p + 4294967256#32) = 0#32 ∧ wide (w (p + 4294967260#32)) (w (p + 4294967264#32)) = x3.val
+  | .Sending x4 => w (p + 4294967252#32) = 6#32 ∧ w (p + 4294967256#32) = 0#32 ∧ (w (p + 4294967260#32)).toNat = x4.val
+  | .Awaiting x5 => w (p + 4294967252#32) = 7#32 ∧ w (p + 4294967256#32) = 0#32 ∧ (w (p + 4294967260#32)).toNat = x5.val
+
 /-- One entry, seen from the register that the loop moves. -/
 structure Entry (s : State) (p : Word) (t : Task) : Prop where
-  f0 : (s.word p).toNat = t.depth.val
-  f1 : s.word (p + 0xffffffd4#32) = tag t.state
-  f2 : s.word (p + 0xffffffd8#32) = 0#32
+  f0 : (s.word (p)).toNat = t.depth.val
+  f1 : Told s.word p t.state
 
 theorem Entry.of_word {s u : State} {p q : Word} {t t' : Task} (h : Entry s p t)
     (hw : ∀ a, u.word a = s.word a) (ep : q = p) (et : t' = t) : Entry u q t' := by
-  subst ep et; exact ⟨by rw [hw, h.f0], by rw [hw, h.f1], by rw [hw, h.f2]⟩
+  subst ep et
+  have e : u.word = s.word := funext hw
+  exact ⟨by rw [e]; exact h.f0, by rw [e]; exact h.f1⟩
 
 /-- At the first instruction, with entries left. -/
 structure Head (tasks : Slice Task)  (x : Usize × Usize) (s : State) : Prop where
@@ -44,10 +55,16 @@ def R (tasks : Slice Task)  (x : Usize × Usize) (s : State) : Prop :=
 
 def Q (r : Usize) (s : State) : Prop := s.pc = 0x800059e0#32 ∧ ((s.get 8#5).toNat = r.val)
 
+/-- The value that the model has now is the one in the registers. -/
+local macro "value_holds" : tactic => `(tactic| first
+  | (tidy; done)
+  | (tidy; first | (with_reducible assumption) | bv_omega | choices))
+
 set_option hygiene false in
 /-- One round, for an entry of which what the model asks is known. -/
 local macro "one_round" : tactic => `(tactic| (
-  try simp only [hst, tag] at hf1
+  try simp only [hst, Told] at hf1
+  try casesm* _ ∧ _
   try simp only [hst, bind_ok, lift]
   repeat' first | split | simp only [bind_ok, lift]
   all_goals (
@@ -61,30 +78,32 @@ local macro "one_round" : tactic => `(tactic| (
       try simp only [ones_or, BitVec.zero_or, UScalar.lt_equiv, Nat.not_lt, bne_iff_ne, ne_eq,
         Decidable.not_not, UScalar.eq_equiv_bv_eq] at *
       first
-      | (have harr : s.get 11#5 + 80#32 = s.get 12#5 := by assumption
+      | (have harr : s.get 11#5 + 80#32 = s.get 12#5 := by with_reducible assumption
          have one := Steps.one hrest (by omega) (by decide) harr
          clear harr
          refine Leads.here (Or.inr ⟨by tidy, ?_, by scalar_tac⟩)
-         first | (tidy; done) | (tidy; first | assumption | bv_omega | choices))
-      | (have harr : ¬s.get 11#5 + 80#32 = s.get 12#5 := by assumption
+         value_holds)
+      | (have harr : ¬s.get 11#5 + 80#32 = s.get 12#5 := by with_reducible assumption
          have ⟨rest, two⟩ := Steps.step hrest (by omega) harr
          clear harr
          refine Leads.here (Or.inl ⟨by is_loaded, by tidy, ?_, ?_, by scalar_tac, ?_⟩)
-         · first | (tidy; done) | (tidy; first | assumption | bv_omega | choices)
+         · value_holds
          · exact Steps.of_eq rest (by tidy) (by tidy) (by simp only []; scalar_tac)
          · intro j hj
            simp only [] at hj
            exact (htable (j + 1) (by scalar_tac)).of_word (fun a => by tidy)
              (by tidy; bv_omega) (getElem_congr_idx (by scalar_tac)))))))
 
+
+set_option maxRecDepth 8000 in
 set_option maxHeartbeats 3200000 in
 theorem round (tasks : Slice Task)  : ∀ x s, R tasks  x s →
     Gen.Returns (idle.bound_loop.body tasks  x.1 x.2) (Goes (R tasks ) Q s) := by
   rintro ⟨least, i⟩ s (h | ⟨hpc, hl, hi⟩)
   · obtain ⟨hload, hpc, hl, hrest, hmore, htable⟩ := h
     have he := htable 0 (by omega)
-    simp only [Nat.mul_zero, Nat.add_zero, BitVec.add_zero] at he
-    obtain ⟨hf0, hf1, hf2⟩ := he
+    simp only [Nat.mul_zero, Nat.add_zero, BitVec.add_zero, ↓reduceIte] at he
+    obtain ⟨hf0, hf1⟩ := he
     simp only at hl hrest hmore htable ⊢
     unfold idle.bound_loop.body
     simp only []
@@ -92,9 +111,7 @@ theorem round (tasks : Slice Task)  : ∀ x s, R tasks  x s →
     case isFalse hc => exact absurd (by scalar_tac) hc
     refine Gen.Returns.bind (index_returns _ _) fun entry ⟨_, he⟩ => ?_
     subst he
-    cases hst : tasks.val[i.val].state with
-    | Receiving limit => cases limit <;> one_round
-    | _ => one_round
+    rcases hst : tasks.val[i.val].state with _ | x2 | _ | (_ | x3) | x4 | x5 <;> one_round
   · try simp only at hl hi ⊢
     unfold idle.bound_loop.body
     try simp only []

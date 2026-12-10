@@ -80,6 +80,13 @@ theorem ones_or (v : Word) : 4294967295#32 ||| v = 4294967295#32 := by
 theorem lt_one (v : Word) : v < 1#32 ↔ v = 0#32 := by
   constructor <;> intro h <;> bv_omega
 
+/-- What a comparison leaves in a register, read back. -/
+theorem flag_zero (c : Prop) [Decidable c] : (if c then 1#32 else 0#32) = 0#32 ↔ ¬c := by
+  by_cases h : c <;> simp [h]
+
+theorem flag_one (c : Prop) [Decidable c] : (if c then 1#32 else 0#32) = 1#32 ↔ c := by
+  by_cases h : c <;> simp [h]
+
 theorem zero_u32 : (0#u32).bv = 0#32 := rfl
 
 /-- The bits `b` without those of `x` are none: every bit of `b` is one of `x`. -/
@@ -93,21 +100,26 @@ theorem andn_zero (x b : Word) : (x ^^^ 4294967295#32) &&& b = 0#32 ↔ b &&& x 
     simp only [BitVec.getElem_and, BitVec.getElem_not, BitVec.getElem_zero] at this ⊢
     cases hb : b[i] <;> cases hx : x[i] <;> simp_all
 
+/-- The number that two words hold, the low one first. A name of its own,
+so that nothing computes with it before it is asked to. -/
+def wide (low high : Word) : Nat := low.toNat + 4294967296 * high.toNat
+
 /-- Closes a goal about a value that is a choice between words, by taking
 every choice apart; where a choice cannot be, by what the words are as
 bits, and then as numbers. -/
 macro "choices" : tactic => `(tactic|
-  (simp only [lt_one, zero_u32, BitVec.or_eq_zero_iff, BitVec.xor_eq_zero_iff, andn_zero] at *
+  (try simp only [lt_one, flag_zero, flag_one, zero_u32, BitVec.or_eq_zero_iff, BitVec.xor_eq_zero_iff, andn_zero] at *
    repeat' split
    all_goals first
-     | rfl
-     | contradiction
+     | (with_reducible rfl)
+     | decide
+     | (with_reducible contradiction)
      | (simp_all; done)
      | (exfalso
         simp only [UScalar.eq_equiv_bv_eq, UScalar.bv_and] at *
         simp_all; done)
      | (exfalso
-        simp only [← BitVec.toNat_inj, UScalar.bv_toNat, UScalar.eq_equiv, not_and] at *
+        simp only [wide, ← BitVec.toNat_inj, BitVec.lt_def, BitVec.le_def, UScalar.bv_toNat, UScalar.eq_equiv, not_and] at *
         first | (simp_all; done) | omega)))
 
 end MC.Find

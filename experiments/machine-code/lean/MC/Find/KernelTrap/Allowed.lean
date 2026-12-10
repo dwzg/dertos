@@ -1,6 +1,5 @@
 import MC.Image.KernelTrap
 import MC.Find.Loop
-import MC.Proof.Layout
 
 /-!
 # The loop at 0x80005516 against `kernel.allowed_loop`
@@ -9,20 +8,23 @@ Written by `tools/find.py` for `crates/dertos-core/src/kernel.rs:445`: `found` i
 through `a1`, `from` in `a6`, `to` in `a2`, `bits` in `a3`.
 -/
 
-open MC MC.Image.KernelTrap MC.Layout
+open MC MC.Image.KernelTrap
 open Aeneas Aeneas.Std Result ControlFlow dertos_core dertos_core.task dertos_core.config
 
 namespace MC.Find.KernelTrap.Allowed
 
+
 /-- One entry, seen from the register that the loop moves. -/
 structure Entry (s : State) (p : Word) (t : Signal) : Prop where
-  f0 : s.word p = t.bits.bv
-  f1 : (s.word (p + 0xfffffff8#32)).toNat = t.from.val
-  f2 : (s.word (p + 0xfffffffc#32)).toNat = t.to.val
+  f0 : s.word (p) = t.bits.bv
+  f1 : (s.word (p + 4294967288#32)).toNat = t.from.val
+  f2 : (s.word (p + 4294967292#32)).toNat = t.to.val
 
 theorem Entry.of_word {s u : State} {p q : Word} {t t' : Signal} (h : Entry s p t)
     (hw : ∀ a, u.word a = s.word a) (ep : q = p) (et : t' = t) : Entry u q t' := by
-  subst ep et; exact ⟨by rw [hw, h.f0], by rw [hw, h.f1], by rw [hw, h.f2]⟩
+  subst ep et
+  have e : u.word = s.word := funext hw
+  exact ⟨by rw [e]; exact h.f0, by rw [e]; exact h.f1, by rw [e]; exact h.f2⟩
 
 /-- At the first instruction, with entries left. -/
 structure Head (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) (x : Bool × Usize) (s : State) : Prop where
@@ -47,9 +49,15 @@ def R (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) 
 
 def Q (r : Bool) (s : State) : Prop := s.pc = 0x8000553c#32 ∧ (s.get 10#5 = if r then 1#32 else 0#32)
 
+/-- The value that the model has now is the one in the registers. -/
+local macro "value_holds" : tactic => `(tactic| first
+  | (tidy; done)
+  | (tidy; first | (with_reducible assumption) | bv_omega | choices))
+
 set_option hygiene false in
 /-- One round, for an entry of which what the model asks is known. -/
 local macro "one_round" : tactic => `(tactic| (
+  try casesm* _ ∧ _
   try simp only [hst, bind_ok, lift]
   repeat' first | split | simp only [bind_ok, lift]
   all_goals (
@@ -63,32 +71,34 @@ local macro "one_round" : tactic => `(tactic| (
       try simp only [ones_or, BitVec.zero_or, UScalar.lt_equiv, Nat.not_lt, bne_iff_ne, ne_eq,
         Decidable.not_not, UScalar.eq_equiv_bv_eq] at *
       first
-      | (have harr : s.get 11#5 + 12#32 = s.get 14#5 := by assumption
+      | (have harr : s.get 11#5 + 12#32 = s.get 14#5 := by with_reducible assumption
          have one := Steps.one hrest (by omega) (by decide) harr
          clear harr
          refine Leads.here (Or.inr ⟨by tidy, ?_, by scalar_tac⟩)
-         first | (tidy; done) | (tidy; first | assumption | bv_omega | choices))
-      | (have harr : ¬s.get 11#5 + 12#32 = s.get 14#5 := by assumption
+         value_holds)
+      | (have harr : ¬s.get 11#5 + 12#32 = s.get 14#5 := by with_reducible assumption
          have ⟨rest, two⟩ := Steps.step hrest (by omega) harr
          clear harr
          refine Leads.here (Or.inl ⟨by is_loaded, by tidy, ?_, ?_, ?_, ?_, ?_, by scalar_tac, ?_⟩)
-         · first | (tidy; done) | (tidy; first | assumption | bv_omega | choices)
-         · first | (tidy; done) | (tidy; assumption)
-         · first | (tidy; done) | (tidy; assumption)
-         · first | (tidy; done) | (tidy; assumption)
+         · value_holds
+         · first | (tidy; done) | (tidy; with_reducible assumption)
+         · first | (tidy; done) | (tidy; with_reducible assumption)
+         · first | (tidy; done) | (tidy; with_reducible assumption)
          · exact Steps.of_eq rest (by tidy) (by tidy) (by simp only []; scalar_tac)
          · intro j hj
            simp only [] at hj
            exact (htable (j + 1) (by scalar_tac)).of_word (fun a => by tidy)
              (by tidy; bv_omega) (getElem_congr_idx (by scalar_tac)))))))
 
+
+set_option maxRecDepth 8000 in
 set_option maxHeartbeats 3200000 in
 theorem round (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) : ∀ x s, R signals «from» «to» bits x s →
     Gen.Returns (kernel.allowed_loop.body signals «from» «to» bits x.1 x.2) (Goes (R signals «from» «to» bits) Q s) := by
   rintro ⟨found, i⟩ s (h | ⟨hpc, hl, hi⟩)
   · obtain ⟨hload, hpc, hl, hr0, hr1, hr2, hrest, hmore, htable⟩ := h
     have he := htable 0 (by omega)
-    simp only [Nat.mul_zero, Nat.add_zero, BitVec.add_zero] at he
+    simp only [Nat.mul_zero, Nat.add_zero, BitVec.add_zero, ↓reduceIte] at he
     obtain ⟨hf0, hf1, hf2⟩ := he
     simp only at hl hrest hmore htable ⊢
     unfold kernel.allowed_loop.body
