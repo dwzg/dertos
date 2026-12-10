@@ -89,8 +89,8 @@ local macro "one_round" : tactic => `(tactic| (
       | (first | (have harr : ¬s.get 22#5 = s.get 12#5 + 1#32 := by with_reducible assumption) | (have harr : ¬s.get 12#5 + 1#32 = s.get 22#5 := by with_reducible assumption)
          refine Leads.here (Or.inl ⟨by is_loaded, by tidy, by wrote, ?_, ?_, ?_, ?_, ?_, by first | bv_omega | scalar_tac⟩)
          · value_holds
-         · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩
-         · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩
+         · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩ | (simp only [Given]; first | (tidy; done) | (tidy; with_reducible assumption) | (and_intros <;> first | (tidy; done) | (tidy; with_reducible assumption)))
+         · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩ | (simp only [Given]; first | (tidy; done) | (tidy; with_reducible assumption) | (and_intros <;> first | (tidy; done) | (tidy; with_reducible assumption)))
          · tidy; first | bv_omega | scalar_tac
          · first | (tidy; done) | (tidy; with_reducible assumption))))))
 

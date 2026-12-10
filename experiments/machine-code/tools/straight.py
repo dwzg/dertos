@@ -97,7 +97,7 @@ class Run:
         for p in sorted((HERE / f"lean/MC/Find/{image}/Before").glob("*.lean")):
             try:
                 every.append(Stretch(image, p.stem))
-            except AttributeError:
+            except (AttributeError, OSError):
                 pass        # a stretch in a form that is not used here
         self.params, self.body = definition(function)
         begins = [k for k, line in enumerate(self.body) if re.search(rf"← {re.escape(first)}\b", line)]
@@ -366,7 +366,7 @@ theorem chain {params} (s : State) (h : Before {free} s) :
 
 def main():
     image, program, function, first, last = sys.argv[1:6]
-    _, code = outline.function(program, "dertos_trap")
+    _, code = outline.function(program, enter.SYMBOL)
     try:
         run = Run(image, code, function, first, last)
         lean = run.text()

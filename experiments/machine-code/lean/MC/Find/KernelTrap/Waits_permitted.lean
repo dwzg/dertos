@@ -139,7 +139,7 @@ local macro "one_round" : tactic => `(tactic| (
          value_holds)
       | (refine Leads.here (Or.inl ⟨by is_loaded, by tidy, by wrote, ?_, ?_, hcount, by scalar_tac, ?_, ?_, ?_, hin_more, Steps.of_eq hin_rest (by tidy) (by tidy) rfl, fun j hj => (hin_table j hj).of_word (fun a => by tidy) (by first | rfl | tidy) (by tidy) rfl, by first | (tidy; done) | (tidy; with_reducible assumption)⟩)
          · value_holds
-         · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩
+         · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩ | (simp only [Given]; first | (tidy; done) | (tidy; with_reducible assumption) | (and_intros <;> first | (tidy; done) | (tidy; with_reducible assumption)))
          · tidy; first | rfl | (rw [show i2.val = 1 by scalar_tac])
          · tidy; first | rfl | (rw [show i2.val = 1 by scalar_tac])
          · intro j hj

@@ -812,7 +812,7 @@ end MC.Find.{image}.Chain{short}
 def main():
     image, program, function = sys.argv[1:4]
     picked = dict(a.split("=") for a in sys.argv[4:])
-    _, code = outline.function(program, "dertos_trap")
+    _, code = outline.function(program, enter.SYMBOL)
     try:
         chain = Chain(image, code, function, picked)
         wide_names, pairs = chain.wide()

@@ -228,8 +228,14 @@ application. It comes after the phase with real hardware.
   in the middle of `kernel::decide`, in the kernel of `check`, with
   nothing assumed of the two later stretches; for that the storing
   loop's theorem now states every field of an entry, in both kernels.
-  The kernel of `ipc` calls a function between those stretches, which
-  is not followed. The template covers a loop
+  The kernel of `ipc` calls a function between those stretches
+  (`sched::most_urgent`, left as a function by the compiler). That
+  function is proven from its first instruction to its return against
+  the model's function, and each of its four calls in the entry in the
+  form of a stretch (`tools/call.py`); its loop reads the table a second
+  time at the entry that a value names, which the template now covers.
+  The calls are not yet joined with the stretches around them: that
+  needs tables of any length in a chain. The template covers a loop
   that moves a register through a table, one that counts in a register
   and one unrolled for two entries; values of one, two and three
   registers, two values at once, a record of which the code keeps some

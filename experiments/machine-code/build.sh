@@ -85,4 +85,14 @@ if [ -f "$KERNEL" ]; then
   python3 tools/enter.py IpcTrap "$OTHER"
   python3 tools/chain.py IpcTrap "$OTHER" idle.rest due=none
   python3 tools/chain.py IpcTrap "$OTHER" idle.rest "due=some «at»"
+  # A function with a loop that the compiler left as a function in this
+  # kernel: its loop, the code before it, its return, and every call of it
+  # in the entry, each call in the form of a stretch.
+  URGENT=dertos_core5sched11most_urgent
+  python3 tools/image.py ipc-urgent IpcUrgent "$OTHER" $URGENT
+  python3 tools/compare.py ipc-urgent IpcUrgent "$OTHER"
+  python3 tools/hints.py "$OTHER" $URGENT img/ipc-urgent.md > /dev/null
+  MC_SYMBOL=$URGENT python3 tools/find.py IpcUrgent "$OTHER" img/ipc-urgent.json
+  MC_SYMBOL=$URGENT python3 tools/enter.py IpcUrgent "$OTHER"
+  python3 tools/call.py IpcTrap "$OTHER" IpcUrgent $URGENT Most_urgent
 fi

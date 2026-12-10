@@ -25,6 +25,8 @@ import trial
 HERE = pathlib.Path(__file__).resolve().parent.parent
 MODEL = HERE.parent.parent / "proofs/DeRTOS/Extracted/DertosCore.lean"
 PROOFS = HERE.parent.parent / "proofs/DeRTOS/Proofs"
+# The function of the program that the image `<Image>` is: the kernel's entry, or the one named.
+SYMBOL = os.environ.get("MC_SYMBOL", "dertos_trap")
 REG = outline.REG if isinstance(outline.REG, (list, tuple)) else outline.REG.split()
 WORD = 2**32
 SIGN = {"add": "+", "sub": "-", "and": "&&&", "or": "|||", "xor": "^^^"}
@@ -370,7 +372,7 @@ def checked(module):
 def main():
     image, program = sys.argv[1:3]
     only = sys.argv[3:]
-    _, code = outline.function(program, "dertos_trap")
+    _, code = outline.function(program, SYMBOL)
     files = sorted(p.stem for p in (HERE / f"lean/MC/Find/{image}").glob("*.lean"))
     cases, lines = [], []
     for name in files:
