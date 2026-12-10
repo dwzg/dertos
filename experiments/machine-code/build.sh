@@ -74,6 +74,7 @@ if [ -f "$KERNEL" ]; then
   # One stretch after another, against a function of the model that
   # calls several functions with a loop.
   python3 tools/chain.py KernelTrap "$KERNEL" idle.rest due=none
+  python3 tools/chain.py KernelTrap "$KERNEL" idle.rest "due=some «at»"
   OTHER=../../target/riscv32imac-unknown-none-elf/release/ipc
   python3 tools/image.py ipc-trap IpcTrap "$OTHER" dertos_trap
   python3 tools/compare.py ipc-trap IpcTrap "$OTHER"
@@ -81,4 +82,5 @@ if [ -f "$KERNEL" ]; then
   python3 tools/find.py IpcTrap "$OTHER" img/ipc.json
   python3 tools/enter.py IpcTrap "$OTHER"
   python3 tools/chain.py IpcTrap "$OTHER" idle.rest due=none
+  python3 tools/chain.py IpcTrap "$OTHER" idle.rest "due=some «at»"
 fi

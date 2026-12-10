@@ -219,7 +219,11 @@ application. It comes after the phase with real hardware.
   for `idle::rest` without a time to wake for, three stretches and the
   branches and stores between them, in both kernels, where the compiler
   kept the two results the other way round (one in a register, one in
-  the stack); the theorem is joined with `rest_spec`. The template covers a loop
+  the stack); the theorem is joined with `rest_spec`. The arm with a time to
+  wake for is found too: `timer::span` is taken by its specification,
+  the checked subtraction behind the last loop by what it returns, and
+  the machine's arithmetic on two words, which is not in the model's
+  order, is shown to give both. The template covers a loop
   that moves a register through a table, one that counts in a register
   and one unrolled for two entries; values of one, two and three
   registers, two values at once, a record of which the code keeps some

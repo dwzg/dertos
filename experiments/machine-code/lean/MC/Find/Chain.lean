@@ -51,4 +51,22 @@ theorem WroteIn.then {xs ys zs : List Reg} {a : Word} {n : Nat} {t u v : State} 
   ⟨fun x hx => (h2.1 x hx).trans (h1.1 x hx), fun q hq =>
     (h2.2 q fun m => hq (hb m)).trans (h1.2 q fun m => hq (ha m))⟩
 
+/-- A checked subtraction of the model that returns a value returns the
+difference, and nothing was borrowed. -/
+theorem sub_returns {ty} (x y : UScalar ty) :
+    Gen.Returns (x - y) fun z => y.val ≤ x.val ∧ z.val = x.val - y.val := by
+  refine Gen.Returns.iff.mpr fun z h => ?_
+  have := UScalar.sub_equiv x y
+  rw [h] at this
+  have h1 := this.1
+  have h2 := this.2.1
+  exact ⟨h1, by omega⟩
+
+/-- What a mask made of a comparison lets through: nothing, or all. -/
+theorem pick_none (x : Word) : (1#32 + 4294967295#32) &&& x = 0#32 := by
+  rw [show (1#32 + 4294967295#32 : Word) = 0#32 from rfl, BitVec.zero_and]
+
+theorem pick_all (x : Word) : (0#32 + 4294967295#32) &&& x = x := by
+  rw [show (0#32 + 4294967295#32 : Word) = BitVec.allOnes 32 from rfl, BitVec.allOnes_and]
+
 end MC.Find

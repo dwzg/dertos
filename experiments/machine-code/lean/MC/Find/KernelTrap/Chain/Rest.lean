@@ -86,20 +86,20 @@ theorem chain (tasks : Slice task.Task) (interrupts : Slice config.Interrupt) (s
         first
         | (refine ⟨⟨by is_loaded, by tidy, ?_, ?_, ?_, ?_⟩, by wrote_since hc0⟩
            · first
-             | ((first | (tidy; done) | (tidy; exact hv0) | (have := h.first.more; have := h.first.rows; first | bv_omega | omega | scalar_tac)); trace "FREE bound2_value")
+             | ((first | (tidy; done) | (tidy; exact hv0) | (have := h.first.more; have := h.first.rows; first | bv_omega | omega | scalar_tac) | (tidy; have := h.first.more; have := h.first.rows; first | assumption | bv_omega | omega) | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done)) | (refine ⟨_, rfl, ?_⟩; (tidy; have := h.first.more; have := h.first.rows; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega))); trace "FREE bound2_value")
              | (tidy; exact h.bound2_value)
              | (tidy; simp only [Slice.len_val]; exact h.bound2_value)
              | exact Steps.of_eq h.bound2_value (by tidy) (by tidy) rfl
              | (intro j hj; exact (h.bound2_value j hj).of_word (fun a => by tidy; exact hc0.word a) (by tidy; exact hc0.1) (by tidy) rfl)
            · first
-             | ((first | (tidy; done) | (tidy; exact hv0) | (have := h.first.more; have := h.first.rows; have := h.bound2_value; first | bv_omega | omega | scalar_tac)); trace "FREE bound2_rest")
+             | ((first | (tidy; done) | (tidy; exact hv0) | (have := h.bound2_value; have := h.first.more; have := h.first.rows; first | bv_omega | omega | scalar_tac) | (tidy; have := h.bound2_value; have := h.first.more; have := h.first.rows; first | assumption | bv_omega | omega) | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done)) | (refine ⟨_, rfl, ?_⟩; (tidy; have := h.bound2_value; have := h.first.more; have := h.first.rows; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega))); trace "FREE bound2_rest")
              | (tidy; exact h.bound2_rest)
              | (tidy; simp only [Slice.len_val]; exact h.bound2_rest)
              | exact Steps.of_eq h.bound2_rest (by tidy) (by tidy) rfl
              | (intro j hj; exact (h.bound2_rest j hj).of_word (fun a => by tidy; exact hc0.word a) (by tidy; exact hc0.1) (by tidy) rfl)
-           · first | (tidy; done) | (tidy; exact hv0) | (have := h.first.more; have := h.first.rows; have := h.bound2_value; first | bv_omega | omega | scalar_tac)
+           · first | (tidy; done) | (tidy; exact hv0) | (have := h.bound2_value; have := h.first.more; have := h.first.rows; first | bv_omega | omega | scalar_tac) | (tidy; have := h.bound2_value; have := h.first.more; have := h.first.rows; first | assumption | bv_omega | omega) | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done)) | (refine ⟨_, rfl, ?_⟩; (tidy; have := h.bound2_value; have := h.first.more; have := h.first.rows; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega))
            · first
-             | ((first | (tidy; done) | (tidy; exact hv0) | (have := h.first.more; have := h.first.rows; have := h.bound2_value; first | bv_omega | omega | scalar_tac)); trace "FREE bound2_table")
+             | ((first | (tidy; done) | (tidy; exact hv0) | (have := h.bound2_value; have := h.first.more; have := h.first.rows; first | bv_omega | omega | scalar_tac) | (tidy; have := h.bound2_value; have := h.first.more; have := h.first.rows; first | assumption | bv_omega | omega) | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done)) | (refine ⟨_, rfl, ?_⟩; (tidy; have := h.bound2_value; have := h.first.more; have := h.first.rows; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega))); trace "FREE bound2_table")
              | (tidy; exact h.bound2_table)
              | (tidy; simp only [Slice.len_val]; exact h.bound2_table)
              | exact Steps.of_eq h.bound2_table (by tidy) (by tidy) rfl
@@ -123,26 +123,26 @@ theorem chain (tasks : Slice task.Task) (interrupts : Slice config.Interrupt) (s
         try beta_reduce
         first
         | (refine Or.inl ⟨?_, show Behind s (some 0#usize, none) _ from ⟨by tidy, by wrote_since hc1, Or.inl ⟨_, rfl, ?_, ?_⟩⟩⟩
-           · (have := h.first.more; have := h.first.rows; have := h.bound2_value; first | bv_omega | omega | scalar_tac)
+           · (have := h.bound2_value; have := h.first.more; have := h.first.rows; first | bv_omega | omega | scalar_tac)
            · first | (tidy; done) | (tidy; simp only [put_word_same]; done)
            · first | (tidy; done) | (tidy; exact hv2) | (tidy; rw [ht2]; exact hv2) | (tidy; simp only [put_word_same]; done) | (tidy; simp only [put_word_same]; exact hv2) | (tidy; simp only [put_word_same]; rw [ht2]; exact hv2) | (tidy; rfl) | (tidy; simp only [put_word_same]; rfl) | (tidy; simp [put_word_same]; done) | (tidy; scalar_tac))
         | (refine Or.inr ⟨⟨by is_loaded, by tidy, ?_, ?_, ?_, ?_⟩, by wrote_since hc1, ?_⟩
-           · first | (tidy; done) | (tidy; exact hv0) | (tidy; exact hv1) | (have := h.first.more; have := h.first.rows; have := h.bound2_value; first | bv_omega | omega | scalar_tac)
-           · first | (tidy; done) | (tidy; exact hv0) | (tidy; exact hv1) | (have := h.first.more; have := h.first.rows; have := h.bound2_value; first | bv_omega | omega | scalar_tac)
+           · first | (tidy; done) | (tidy; exact hv0) | (tidy; exact hv1) | (have := h.bound2_value; have := h.first.more; have := h.first.rows; first | bv_omega | omega | scalar_tac) | (tidy; have := h.bound2_value; have := h.first.more; have := h.first.rows; first | assumption | bv_omega | omega) | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done)) | (refine ⟨_, rfl, ?_⟩; (tidy; have := h.bound2_value; have := h.first.more; have := h.first.rows; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega))
+           · first | (tidy; done) | (tidy; exact hv0) | (tidy; exact hv1) | (have := h.bound2_value; have := h.first.more; have := h.first.rows; first | bv_omega | omega | scalar_tac) | (tidy; have := h.bound2_value; have := h.first.more; have := h.first.rows; first | assumption | bv_omega | omega) | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done)) | (refine ⟨_, rfl, ?_⟩; (tidy; have := h.bound2_value; have := h.first.more; have := h.first.rows; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega))
            · first
-             | ((first | (tidy; done) | (tidy; exact hv0) | (tidy; exact hv1) | (have := h.first.more; have := h.first.rows; first | bv_omega | omega | scalar_tac)); trace "FREE deepest_len")
+             | ((first | (tidy; done) | (tidy; exact hv0) | (tidy; exact hv1) | (have := h.first.more; have := h.first.rows; first | bv_omega | omega | scalar_tac) | (tidy; have := h.first.more; have := h.first.rows; first | assumption | bv_omega | omega) | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done)) | (refine ⟨_, rfl, ?_⟩; (tidy; have := h.first.more; have := h.first.rows; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega))); trace "FREE deepest_len")
              | (tidy; exact h.bound2_value)
              | (tidy; simp only [Slice.len_val]; exact h.bound2_value)
              | exact Steps.of_eq h.bound2_value (by tidy) (by tidy) rfl
              | (intro j hj; exact (h.bound2_value j hj).of_word (fun a => by tidy; exact hc1.word a) (by tidy; exact hc1.1) (by tidy) rfl)
-           · first | (tidy; done) | (tidy; exact hv0) | (tidy; exact hv1) | (have := h.first.more; have := h.first.rows; have := h.bound2_value; first | bv_omega | omega | scalar_tac)
+           · first | (tidy; done) | (tidy; exact hv0) | (tidy; exact hv1) | (have := h.bound2_value; have := h.first.more; have := h.first.rows; first | bv_omega | omega | scalar_tac) | (tidy; have := h.bound2_value; have := h.first.more; have := h.first.rows; first | assumption | bv_omega | omega) | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done)) | (refine ⟨_, rfl, ?_⟩; (tidy; have := h.bound2_value; have := h.first.more; have := h.first.rows; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega))
            · first | (tidy; done) | (tidy; simp only [put_word_same]; done)))
     refine returns_after link2 fun w2 hl2 => ?_
     rcases hl2 with ⟨hz2, he2⟩ | ⟨hb2, hcw2, hf2_0⟩
     · rw [deepest_empty sleeps i1 none hz2]
       refine Gen.Returns.bind (p := fun r => r = (0#usize, 0#u64)) (Gen.Returns.ok_iff.mpr rfl) fun r hr => ?_
       subst hr
-      exact Gen.Returns.ok_iff.mpr (Leads.here he2)
+      exact Gen.Returns.ok_iff.mpr (Leads.here (he2))
     · skip
       refine returns_then (Deepest.called sleeps i1 none w2 hb2) fun r2 u2 hq2 => ?_
       obtain ⟨depth, _x2⟩ := r2
