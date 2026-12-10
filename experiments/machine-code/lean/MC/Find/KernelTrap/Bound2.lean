@@ -6,6 +6,8 @@ import MC.Find.Loop
 
 Written by `tools/find.py` for `crates/dertos-core/src/idle.rs:19`: `least` in `a0`, the entries
 through `a1`.
+
+Registers: a0 a1
 -/
 
 open MC MC.Image.KernelTrap
@@ -35,10 +37,12 @@ theorem Entry.of_word {s u : State} {p q : Word} {t t' : Task} (h : Entry s p t)
   have e : u.word = s.word := funext hw
   exact ⟨by first | (rw [e]; exact h.f0) | (rw [hm]; exact h.f0), by first | (rw [e]; exact h.f1) | (rw [hm]; exact h.f1)⟩
 
+
 /-- At the first instruction, with entries left. -/
-structure Head (tasks : Slice Task)  (x : Usize × Usize) (s : State) : Prop where
+structure Head (s0 : State) (tasks : Slice Task)  (x : Usize × Usize) (s : State) : Prop where
   loaded : Loaded s.mem entry code
   pc : s.pc = 0x80005972#32
+  wrote : Wrote [9#5, 10#5, 11#5, 13#5, 14#5, 15#5] s0 s
   value : (s.get 10#5).toNat = x.1.val
   rest : Steps (s.get 11#5) (s.get 12#5) 80 (tasks.val.length - x.2.val)
   more : x.2.val < tasks.val.length
@@ -47,13 +51,16 @@ structure Head (tasks : Slice Task)  (x : Usize × Usize) (s : State) : Prop whe
 
 /-- Behind the loop, with no entry left. The machine asks at the end of a
 round whether one is left, the model at its beginning. -/
-def Out (tasks : Slice Task) (x : Usize × Usize) (s : State) : Prop :=
-  s.pc = 0x800059a0#32 ∧ ((s.get 10#5).toNat = x.1.val) ∧ x.2.val = tasks.val.length
+def Out (s0 : State) (tasks : Slice Task) (x : Usize × Usize) (s : State) : Prop :=
+  s.pc = 0x800059a0#32 ∧ Wrote [9#5, 10#5, 11#5, 13#5, 14#5, 15#5] s0 s ∧ ((s.get 10#5).toNat = x.1.val) ∧ x.2.val = tasks.val.length
 
-def R (tasks : Slice Task)  (x : Usize × Usize) (s : State) : Prop :=
-  Head tasks  x s ∨ Out tasks x s
+def R (s0 : State) (tasks : Slice Task)  (x : Usize × Usize) (s : State) : Prop :=
+  Head s0 tasks  x s ∨ Out s0 tasks x s
 
-def Q (r : Usize) (s : State) : Prop := s.pc = 0x800059a0#32 ∧ ((s.get 10#5).toNat = r.val)
+/-- Behind the loop: the result in the registers, and of the state `s0`
+that the loop began in the memory and every register that the loop does
+not write. -/
+def Q (s0 : State) (r : Usize) (s : State) : Prop := s.pc = 0x800059a0#32 ∧ Wrote [9#5, 10#5, 11#5, 13#5, 14#5, 15#5] s0 s ∧ ((s.get 10#5).toNat = r.val)
 
 set_option hygiene false in
 /-- The value that the model has now is the one in the registers. -/
@@ -69,6 +76,7 @@ local macro "one_round" : tactic => `(tactic| (
   try simp only [hst, bind_ok, lift]
   repeat' first
     | simp only [bind_ok, bind_assoc_eq, Aeneas.Std.bind_assoc, lift, ↓reduceIte, eq_self, Bool.true_eq_false, Bool.false_eq_true]
+
     | split
     | (with_reducible refine Gen.Returns.bind (index_returns _ _) fun _ hb => ?_
        obtain ⟨hb, rfl⟩ := hb)
@@ -80,7 +88,7 @@ local macro "one_round" : tactic => `(tactic| (
          try simp only [bind_ok, lift]
          refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
       | (refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
-    show Leads s (R tasks  (_, i2))
+    show Leads _ (R s0 tasks  (_, i2))
     mstep
     walk_all 0x800059a0#32, 0x80005972#32
     all_goals (
@@ -92,12 +100,12 @@ local macro "one_round" : tactic => `(tactic| (
       | (have harr : s.get 11#5 + 80#32 = s.get 12#5 := by with_reducible assumption
          have one := Steps.one hrest (by omega) (by decide) harr
          clear harr
-         refine Leads.here (Or.inr ⟨by tidy, ?_, by scalar_tac⟩)
+         refine Leads.here (Or.inr ⟨by tidy, by wrote, ?_, by scalar_tac⟩)
          value_holds)
       | (have harr : ¬s.get 11#5 + 80#32 = s.get 12#5 := by with_reducible assumption
          have ⟨rest, two⟩ := Steps.step hrest (by omega) harr
          clear harr
-         refine Leads.here (Or.inl ⟨by is_loaded, by tidy, ?_, ?_, by scalar_tac, ?_⟩)
+         refine Leads.here (Or.inl ⟨by is_loaded, by tidy, by wrote, ?_, ?_, by scalar_tac, ?_⟩)
          · value_holds
          · exact Steps.of_eq rest (by tidy) (by tidy) (by simp only []; scalar_tac)
          · intro j hj
@@ -108,10 +116,10 @@ local macro "one_round" : tactic => `(tactic| (
 
 set_option maxRecDepth 8000 in
 set_option maxHeartbeats 3200000 in
-theorem round (tasks : Slice Task)  : ∀ x s, R tasks  x s →
-    Gen.Returns (idle.bound_loop.body tasks  x.1 x.2) (Goes (R tasks ) (Q ) s) := by
-  rintro ⟨least, i⟩ s (h | ⟨hpc, hl, hi⟩)
-  · obtain ⟨hload, hpc, hl, hrest, hmore, htable⟩ := h
+theorem round (s0 : State) (tasks : Slice Task)  : ∀ x s, R s0 tasks  x s →
+    Gen.Returns (idle.bound_loop.body tasks x.1 x.2) (Goes (R s0 tasks ) (Q s0 ) s) := by
+  rintro ⟨least, i⟩ s (h | ⟨hpc, hwrote, hl, hi⟩)
+  · obtain ⟨hload, hpc, hwrote, hl, hrest, hmore, htable⟩ := h
     have he := htable 0 (by omega)
     simp only [Nat.mul_zero, Nat.add_zero, BitVec.add_zero, ↓reduceIte] at he
     obtain ⟨hf0, hf1⟩ := he
@@ -128,14 +136,15 @@ theorem round (tasks : Slice Task)  : ∀ x s, R tasks  x s →
     try simp only []
     split
     case isTrue hc => exact absurd hc (by scalar_tac)
-    exact Gen.Returns.ok_iff.mpr (Leads.here ⟨hpc, hl⟩)
+    exact Gen.Returns.ok_iff.mpr (Leads.here ⟨hpc, hwrote, hl⟩)
 
 /-- The loop: where the model's loop returns a value, the machine arrives
-behind the loop with what this file says of that value in the registers. -/
-theorem loop (tasks : Slice Task)  (least : Usize) (i : Usize) (s : State)
-    (h : R tasks  (least, i) s) :
-    Gen.Returns (idle.bound_loop tasks  least i) fun r => Leads s (Q r) :=
-  loop_leads _ (R tasks ) (Q ) (fun ⟨a, b⟩ s h => round tasks  (a, b) s h) (least, i) s h
+behind the loop with what this file says of that value in the registers,
+and has written nothing else. -/
+theorem loop (tasks : Slice Task)  (least : Usize) (i : Usize) (s0 s : State)
+    (h : R s0 tasks  (least, i) s) :
+    Gen.Returns (idle.bound_loop tasks least i) fun r => Leads s (Q s0 r) :=
+  loop_leads _ (R s0 tasks ) (Q s0 ) (fun ⟨a, b⟩ s h => round s0 tasks  (a, b) s h) (least, i) s h
 
 #print axioms loop
 

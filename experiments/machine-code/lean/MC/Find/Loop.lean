@@ -16,6 +16,35 @@ open Aeneas Aeneas.Std Result ControlFlow MC
 
 namespace MC.Find
 
+/-- The state `u` has the memory of `t`, and its registers but for those
+of `rs`: what code without stores leaves of the state it began in. -/
+def Wrote (rs : List Reg) (t u : State) : Prop :=
+  u.mem = t.mem ∧ ∀ q, q ∉ rs → u.reg q = t.reg q
+
+theorem Wrote.none (rs : List Reg) (t : State) : Wrote rs t t := ⟨rfl, fun _ _ => rfl⟩
+
+theorem Wrote.jump {rs : List Reg} {t u : State} (h : Wrote rs t u) (p : Word) :
+    Wrote rs t (u.jump p) :=
+  ⟨by rw [State.jump_mem]; exact h.1, fun q hq => by rw [State.jump_reg]; exact h.2 q hq⟩
+
+theorem Wrote.set {rs : List Reg} {t u : State} (h : Wrote rs t u) {r : Reg} (hr : r ∈ rs)
+    (v : Word) : Wrote rs t (u.set r v) :=
+  ⟨by rw [State.set_mem]; exact h.1, fun q hq => by
+    have ne : q ≠ r := fun e => hq (e ▸ hr)
+    rw [State.set_reg _ _ ne]; exact h.2 q hq⟩
+
+/-- Such a state is the one it began in with those registers written and
+the program counter moved. -/
+theorem Wrote.eq {rs : List Reg} {t u : State} (h : Wrote rs t u) (hz : 0#5 ∉ rs) :
+    u = (rs.foldl (fun w r => w.set r (u.get r)) t).jump u.pc :=
+  State.frame rs hz h.2 h.1
+
+/-- A state reached by writes to registers of the list has written no
+other. -/
+macro "wrote" : tactic => `(tactic|
+  (repeat (with_reducible first | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _)
+   with_reducible assumption))
+
 /-- Where the machine gets to in a round: to a state for the next round,
 or to one for the result. -/
 def Goes {α β : Type} (R : α → State → Prop) (Q : β → State → Prop) (s : State) :

@@ -6,6 +6,8 @@ import MC.Find.Loop
 
 Written by `tools/find.py` for `crates/dertos-core/src/kernel.rs:706`: `ok1` in `a1`, the entries
 through `a5`, `last` in `s7 and s11`.
+
+Registers: a1 a5 s7 s11
 -/
 
 open MC MC.Image.KernelTrap
@@ -34,10 +36,12 @@ theorem Entry.of_word {s u : State} {p q : Word} {t t' : Task} (h : Entry s p t)
   have e : u.word = s.word := funext hw
   exact ⟨by first | (rw [e]; exact h.f0) | (rw [hm]; exact h.f0)⟩
 
+
 /-- At the first instruction, with entries left. -/
-structure Head (tasks : Slice Task) (last : U64) (x : Bool × Usize) (s : State) : Prop where
+structure Head (s0 : State) (tasks : Slice Task) (last : U64) (x : Bool × Usize) (s : State) : Prop where
   loaded : Loaded s.mem entry code
   pc : s.pc = 0x80004e2e#32
+  wrote : Wrote [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 17#5] s0 s
   value : s.get 11#5 = if x.1 then 1#32 else 0#32
   r0 : wide (s.get 23#5) (s.get 27#5) = last.val
   c0 : s.get 16#5 = 1#32
@@ -49,13 +53,16 @@ structure Head (tasks : Slice Task) (last : U64) (x : Bool × Usize) (s : State)
 
 /-- Behind the loop, with no entry left. The machine asks at the end of a
 round whether one is left, the model at its beginning. -/
-def Out (tasks : Slice Task) (x : Bool × Usize) (s : State) : Prop :=
-  s.pc = 0x80004e86#32 ∧ (s.get 11#5 = if x.1 then 1#32 else 0#32) ∧ x.2.val = tasks.val.length
+def Out (s0 : State) (tasks : Slice Task) (x : Bool × Usize) (s : State) : Prop :=
+  s.pc = 0x80004e86#32 ∧ Wrote [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 17#5] s0 s ∧ (s.get 11#5 = if x.1 then 1#32 else 0#32) ∧ x.2.val = tasks.val.length
 
-def R (tasks : Slice Task) (last : U64) (x : Bool × Usize) (s : State) : Prop :=
-  Head tasks last x s ∨ Out tasks x s
+def R (s0 : State) (tasks : Slice Task) (last : U64) (x : Bool × Usize) (s : State) : Prop :=
+  Head s0 tasks last x s ∨ Out s0 tasks x s
 
-def Q (r : Bool) (s : State) : Prop := s.pc = 0x80004e86#32 ∧ (s.get 11#5 = if r then 1#32 else 0#32)
+/-- Behind the loop: the result in the registers, and of the state `s0`
+that the loop began in the memory and every register that the loop does
+not write. -/
+def Q (s0 : State) (r : Bool) (s : State) : Prop := s.pc = 0x80004e86#32 ∧ Wrote [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 17#5] s0 s ∧ (s.get 11#5 = if r then 1#32 else 0#32)
 
 set_option hygiene false in
 /-- The value that the model has now is the one in the registers. -/
@@ -72,6 +79,7 @@ local macro "one_round" : tactic => `(tactic| (
   try simp only [hst, bind_ok, lift, timer.wake_time]
   repeat' first
     | simp only [bind_ok, bind_assoc_eq, Aeneas.Std.bind_assoc, lift, ↓reduceIte, eq_self, Bool.true_eq_false, Bool.false_eq_true, timer.wake_time]
+
     | split
     | (with_reducible refine Gen.Returns.bind (index_returns _ _) fun _ hb => ?_
        obtain ⟨hb, rfl⟩ := hb
@@ -85,7 +93,7 @@ local macro "one_round" : tactic => `(tactic| (
          try simp only [bind_ok, lift]
          refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
       | (refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
-    show Leads s (R tasks last (_, i2))
+    show Leads _ (R s0 tasks last (_, i2))
     mstep
     walk_all 0x80004e86#32, 0x80004e2e#32
     all_goals (
@@ -95,9 +103,9 @@ local macro "one_round" : tactic => `(tactic| (
         Decidable.not_not, UScalar.eq_equiv_bv_eq] at *
       first
       | (exfalso; omega)
-      | (refine Leads.here (Or.inr ⟨by tidy, ?_, by scalar_tac⟩)
+      | (refine Leads.here (Or.inr ⟨by tidy, by wrote, ?_, by scalar_tac⟩)
          value_holds)
-      | (refine Leads.here (Or.inl ⟨by is_loaded, by tidy, ?_, ?_, ?_, hcount, by scalar_tac, ?_, ?_⟩)
+      | (refine Leads.here (Or.inl ⟨by is_loaded, by tidy, by wrote, ?_, ?_, ?_, hcount, by scalar_tac, ?_, ?_⟩)
          · value_holds
          · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩
          · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩
@@ -110,10 +118,10 @@ local macro "one_round" : tactic => `(tactic| (
 
 set_option maxRecDepth 8000 in
 set_option maxHeartbeats 3200000 in
-theorem round (tasks : Slice Task) (last : U64) : ∀ x s, R tasks last x s →
-    Gen.Returns (kernel.settled_loop.body tasks last x.1 x.2) (Goes (R tasks last) (Q ) s) := by
-  rintro ⟨ok1, i⟩ s (h | ⟨hpc, hl, hi⟩)
-  · obtain ⟨hload, hpc, hl, hr0, hc0, hcount, hmore, hturn, htable⟩ := h
+theorem round (s0 : State) (tasks : Slice Task) (last : U64) : ∀ x s, R s0 tasks last x s →
+    Gen.Returns (kernel.settled_loop.body tasks last x.1 x.2) (Goes (R s0 tasks last) (Q s0 ) s) := by
+  rintro ⟨ok1, i⟩ s (h | ⟨hpc, hwrote, hl, hi⟩)
+  · obtain ⟨hload, hpc, hwrote, hl, hr0, hc0, hcount, hmore, hturn, htable⟩ := h
     have he := htable 0 (by omega)
     simp only [Nat.mul_zero, Nat.add_zero, BitVec.add_zero, ↓reduceIte] at he
     obtain ⟨hf0⟩ := he
@@ -130,14 +138,15 @@ theorem round (tasks : Slice Task) (last : U64) : ∀ x s, R tasks last x s →
     try simp only []
     split
     case isTrue hc => exact absurd hc (by scalar_tac)
-    exact Gen.Returns.ok_iff.mpr (Leads.here ⟨hpc, hl⟩)
+    exact Gen.Returns.ok_iff.mpr (Leads.here ⟨hpc, hwrote, hl⟩)
 
 /-- The loop: where the model's loop returns a value, the machine arrives
-behind the loop with what this file says of that value in the registers. -/
-theorem loop (tasks : Slice Task) (last : U64) (ok1 : Bool) (i : Usize) (s : State)
-    (h : R tasks last (ok1, i) s) :
-    Gen.Returns (kernel.settled_loop tasks last ok1 i) fun r => Leads s (Q r) :=
-  loop_leads _ (R tasks last) (Q ) (fun ⟨a, b⟩ s h => round tasks last (a, b) s h) (ok1, i) s h
+behind the loop with what this file says of that value in the registers,
+and has written nothing else. -/
+theorem loop (tasks : Slice Task) (last : U64) (ok1 : Bool) (i : Usize) (s0 s : State)
+    (h : R s0 tasks last (ok1, i) s) :
+    Gen.Returns (kernel.settled_loop tasks last ok1 i) fun r => Leads s (Q s0 r) :=
+  loop_leads _ (R s0 tasks last) (Q s0 ) (fun ⟨a, b⟩ s h => round s0 tasks last (a, b) s h) (ok1, i) s h
 
 #print axioms loop
 

@@ -6,6 +6,8 @@ import MC.Find.Loop
 
 Written by `tools/find.py` for `crates/dertos-core/src/kernel.rs:445`: `found` in `a0`, the entries
 through `a1`, `from` in `s8`, `to` in `s7`, `bits` in `s3`.
+
+Registers: a0 a1 s8 s7 s3
 -/
 
 open MC MC.Image.IpcTrap
@@ -26,10 +28,12 @@ theorem Entry.of_word {s u : State} {p q : Word} {t t' : Signal} (h : Entry s p 
   have e : u.word = s.word := funext hw
   exact ⟨by first | (rw [e]; exact h.f0) | (rw [hm]; exact h.f0), by first | (rw [e]; exact h.f1) | (rw [hm]; exact h.f1), by first | (rw [e]; exact h.f2) | (rw [hm]; exact h.f2)⟩
 
+
 /-- At the first instruction, with entries left. -/
-structure Head (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) (x : Bool × Usize) (s : State) : Prop where
+structure Head (s0 : State) (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) (x : Bool × Usize) (s : State) : Prop where
   loaded : Loaded s.mem entry code
   pc : s.pc = 0x80005592#32
+  wrote : Wrote [10#5, 11#5, 13#5, 14#5, 15#5] s0 s
   value : s.get 10#5 = if x.1 then 1#32 else 0#32
   r0 : (s.get 24#5).toNat = «from».val
   r1 : (s.get 23#5).toNat = «to».val
@@ -41,13 +45,16 @@ structure Head (signals : Slice Signal) («from» : Usize) («to» : Usize) (bit
 
 /-- Behind the loop, with no entry left. The machine asks at the end of a
 round whether one is left, the model at its beginning. -/
-def Out (signals : Slice Signal) (x : Bool × Usize) (s : State) : Prop :=
-  s.pc = 0x800055bc#32 ∧ (s.get 10#5 = if x.1 then 1#32 else 0#32) ∧ x.2.val = signals.val.length
+def Out (s0 : State) (signals : Slice Signal) (x : Bool × Usize) (s : State) : Prop :=
+  s.pc = 0x800055bc#32 ∧ Wrote [10#5, 11#5, 13#5, 14#5, 15#5] s0 s ∧ (s.get 10#5 = if x.1 then 1#32 else 0#32) ∧ x.2.val = signals.val.length
 
-def R (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) (x : Bool × Usize) (s : State) : Prop :=
-  Head signals «from» «to» bits x s ∨ Out signals x s
+def R (s0 : State) (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) (x : Bool × Usize) (s : State) : Prop :=
+  Head s0 signals «from» «to» bits x s ∨ Out s0 signals x s
 
-def Q (r : Bool) (s : State) : Prop := s.pc = 0x800055bc#32 ∧ (s.get 10#5 = if r then 1#32 else 0#32)
+/-- Behind the loop: the result in the registers, and of the state `s0`
+that the loop began in the memory and every register that the loop does
+not write. -/
+def Q (s0 : State) (r : Bool) (s : State) : Prop := s.pc = 0x800055bc#32 ∧ Wrote [10#5, 11#5, 13#5, 14#5, 15#5] s0 s ∧ (s.get 10#5 = if r then 1#32 else 0#32)
 
 set_option hygiene false in
 /-- The value that the model has now is the one in the registers. -/
@@ -62,6 +69,7 @@ local macro "one_round" : tactic => `(tactic| (
   try simp only [hst, bind_ok, lift]
   repeat' first
     | simp only [bind_ok, bind_assoc_eq, Aeneas.Std.bind_assoc, lift, ↓reduceIte, eq_self, Bool.true_eq_false, Bool.false_eq_true]
+
     | split
     | (with_reducible refine Gen.Returns.bind (index_returns _ _) fun _ hb => ?_
        obtain ⟨hb, rfl⟩ := hb)
@@ -73,7 +81,7 @@ local macro "one_round" : tactic => `(tactic| (
          try simp only [bind_ok, lift]
          refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
       | (refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
-    show Leads s (R signals «from» «to» bits (_, i2))
+    show Leads _ (R s0 signals «from» «to» bits (_, i2))
     mstep
     walk_all 0x800055bc#32, 0x80005592#32
     all_goals (
@@ -85,12 +93,12 @@ local macro "one_round" : tactic => `(tactic| (
       | (have harr : s.get 11#5 + 12#32 = s.get 12#5 := by with_reducible assumption
          have one := Steps.one hrest (by omega) (by decide) harr
          clear harr
-         refine Leads.here (Or.inr ⟨by tidy, ?_, by scalar_tac⟩)
+         refine Leads.here (Or.inr ⟨by tidy, by wrote, ?_, by scalar_tac⟩)
          value_holds)
       | (have harr : ¬s.get 11#5 + 12#32 = s.get 12#5 := by with_reducible assumption
          have ⟨rest, two⟩ := Steps.step hrest (by omega) harr
          clear harr
-         refine Leads.here (Or.inl ⟨by is_loaded, by tidy, ?_, ?_, ?_, ?_, ?_, by scalar_tac, ?_⟩)
+         refine Leads.here (Or.inl ⟨by is_loaded, by tidy, by wrote, ?_, ?_, ?_, ?_, ?_, by scalar_tac, ?_⟩)
          · value_holds
          · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩
          · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩
@@ -104,10 +112,10 @@ local macro "one_round" : tactic => `(tactic| (
 
 set_option maxRecDepth 8000 in
 set_option maxHeartbeats 3200000 in
-theorem round (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) : ∀ x s, R signals «from» «to» bits x s →
-    Gen.Returns (kernel.allowed_loop.body signals «from» «to» bits x.1 x.2) (Goes (R signals «from» «to» bits) (Q ) s) := by
-  rintro ⟨found, i⟩ s (h | ⟨hpc, hl, hi⟩)
-  · obtain ⟨hload, hpc, hl, hr0, hr1, hr2, hrest, hmore, htable⟩ := h
+theorem round (s0 : State) (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) : ∀ x s, R s0 signals «from» «to» bits x s →
+    Gen.Returns (kernel.allowed_loop.body signals «from» «to» bits x.1 x.2) (Goes (R s0 signals «from» «to» bits) (Q s0 ) s) := by
+  rintro ⟨found, i⟩ s (h | ⟨hpc, hwrote, hl, hi⟩)
+  · obtain ⟨hload, hpc, hwrote, hl, hr0, hr1, hr2, hrest, hmore, htable⟩ := h
     have he := htable 0 (by omega)
     simp only [Nat.mul_zero, Nat.add_zero, BitVec.add_zero, ↓reduceIte] at he
     obtain ⟨hf0, hf1, hf2⟩ := he
@@ -124,14 +132,15 @@ theorem round (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits
     try simp only []
     split
     case isTrue hc => exact absurd hc (by scalar_tac)
-    exact Gen.Returns.ok_iff.mpr (Leads.here ⟨hpc, hl⟩)
+    exact Gen.Returns.ok_iff.mpr (Leads.here ⟨hpc, hwrote, hl⟩)
 
 /-- The loop: where the model's loop returns a value, the machine arrives
-behind the loop with what this file says of that value in the registers. -/
-theorem loop (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) (found : Bool) (i : Usize) (s : State)
-    (h : R signals «from» «to» bits (found, i) s) :
-    Gen.Returns (kernel.allowed_loop signals «from» «to» bits found i) fun r => Leads s (Q r) :=
-  loop_leads _ (R signals «from» «to» bits) (Q ) (fun ⟨a, b⟩ s h => round signals «from» «to» bits (a, b) s h) (found, i) s h
+behind the loop with what this file says of that value in the registers,
+and has written nothing else. -/
+theorem loop (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) (found : Bool) (i : Usize) (s0 s : State)
+    (h : R s0 signals «from» «to» bits (found, i) s) :
+    Gen.Returns (kernel.allowed_loop signals «from» «to» bits found i) fun r => Leads s (Q s0 r) :=
+  loop_leads _ (R s0 signals «from» «to» bits) (Q s0 ) (fun ⟨a, b⟩ s h => round s0 signals «from» «to» bits (a, b) s h) (found, i) s h
 
 #print axioms loop
 

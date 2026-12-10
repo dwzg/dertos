@@ -1055,7 +1055,7 @@ The tool writes every way out as a Lean file from one template, the
 statement and one proof script for all, and keeps the file that Lean
 accepts.
 
-The template covers three things that the compiler does:
+The template covers four things that the compiler does:
 
 - **How the loop goes round.** A register moves through the entries up to
   another register; or, for a table of two entries, the loop is unrolled
@@ -1072,7 +1072,12 @@ The template covers three things that the compiler does:
 - **What the model does in a round.** It may call functions of the model
   that only decide, and read the table a second time at a place that its
   value names; the code does that by an address that it computes from
-  where the table begins.
+  where the table begins. It may read a second table, of up to eight
+  entries, at a place that an entry of the first names. And it may run a
+  loop of the model: then the proof goes to the first instruction of the
+  machine's loop for that one, uses the theorem that the tool found for
+  it, and goes on from the state behind it, which is the state before
+  with the registers written that the inner theorem names.
 
 For the kernel of the system `check` (two tasks), and for the kernel of
 the system `ipc`, where the same loops of the source are at other
@@ -1096,6 +1101,8 @@ addresses, in other registers, and two of them in the other form:
 | the same, where only the owner is used afterwards | 0x8000547e | 48 | 1 | 46 | 0x800054fa | 48 | 1 | 46 |
 | `idle::deepest`: the deepest sleep that is in time | 0x800059e8 | 54 | 1 | 53 | 0x8000592e | 54 | 1 | 53 |
 | the same, where no time is left to keep to | 0x800059ac | 1 | 1 | 0 | 0x800059ea | 1 | 1 | 0 |
+| `idle::expected`: a task waits for a device that can wake it (a second table) | 0x80005942 | 6 | 1 | 5 | 0x80005980 | 2 | 1 | 1 |
+| `kernel::waits_permitted`: every waiting task has a channel (the loop of `permitted` inside) | 0x80004ea8 | 1 | 1 | 0 | 0x80004f64 | 2 | 1 | 1 |
 
 In the kernel of `ipc` the debug information ties no loop of the machine
 to the most urgent task; why was not looked into.
@@ -1115,17 +1122,27 @@ time that is there or not. In the last row the code is made for the case
 that this time is not there: it loads nothing and keeps the depth alone,
 so there is one way, and the theorem says nothing of the second value.
 
-Twenty-eight loops, 472 ways, twenty-eight proven, two more that say
-less, and 442 refused; for no loop two ways that do not differ in what they
+The loop with a loop inside is the first whose proof rests on another
+theorem that the tool found: the file for it imports the file of the
+inner loop. In `ipc` the compiler made it in the counting form with the
+place of an entry computed from the counter (sixteen times the counter
+and sixty-four times the counter, added to where the table begins); the
+tool reads that sum off the instructions and proves once per file that
+it is the place of the entry. In `check` there was one way to try, so
+nothing was refused there.
+
+Thirty-two loops, 483 ways, thirty-two proven, two more that say
+less, and 449 refused; for no loop two ways that do not differ in what they
 say. Each theorem says: from a state at the first instruction in which
 the table lies in memory as described and the registers hold the model's
 values, if the loop that Aeneas made of the source returns a value, the
-machine arrives behind the loop with that value in the registers. Three
-axioms of Lean, no solver.
+machine arrives behind the loop with that value in the registers, with
+memory as it was, and with no register changed but those that the
+statement lists. Three axioms of Lean, no solver.
 
 A way that does not hold is refused at the first case of a round that
 fails, in about ten seconds; a way that holds takes up to a minute. With
-six checks at once `check` takes eleven minutes and `ipc` nine.
+six checks at once `check` takes about fourteen minutes and `ipc` eleven.
 Checking the files that were kept is part of `./check.sh`.
 
 Nothing differs between the two kernels: not the template, not the
@@ -1135,11 +1152,10 @@ of that: the compiler made one form of them in `check` and the other in
 
 What this does not show:
 
-- **The other loops of the core.** 3 of 19 in `check`, 3 of 15 in `ipc`,
-  listed by the tool with the reason. Read in `check`, they are: a loop
-  with a loop of the model inside (two); waking tasks (one; it stores).
-  None of those was tried: the first needs the theorem of one loop used
-  inside another, the second a statement about memory.
+- **The last loop of the core.** 1 of 19 in `check`, 1 of 15 in `ipc`,
+  listed by the tool with the reason: waking tasks, which stores. It was
+  not tried: its value is the table itself, so the statement has to say
+  what memory holds afterwards.
 - **A value that is not kept.** Where the code drops a value of the
   model, the theorem says nothing of it. That the code after the loop
   does not need it is not shown.
@@ -1154,8 +1170,8 @@ What this does not show:
   numbers that the tool read off the code before it; that this code makes
   that state, and what the code after the loop does with the result, is
   the walk of the sections above, which is still by hand.
-- **Memory.** The theorems say where the machine arrives and what the
-  result is, not that memory is unchanged.
+- **Memory that changes.** The theorems say that memory is as it was;
+  for a loop that stores there is no statement yet.
 - **Two builds of one compiler.** Another version of the compiler, or
   another target, is not tried.
 

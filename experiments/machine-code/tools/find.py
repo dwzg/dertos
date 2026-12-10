@@ -43,6 +43,7 @@ import itertools
 import json
 import pathlib
 import re
+import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
@@ -226,16 +227,21 @@ def describe(program, symbol, rows):
     at = {a: (op, args) for a, op, args in code}
     after = {a: b for (a, _, _), (b, _, _) in zip(code, code[1:])}
     dies = None
-    found, names = {}, {}
+    found, names, named_ = {}, {}, {}
+    rows = [row for row in rows if row["kind"] == "core"]
     for row in rows:
-        if row["kind"] != "core":
-            continue
+        short = row["function"].split("::")[-1].capitalize()
+        names[short] = names.get(short, 0) + 1
+        named_[row["head"]] = short + ("" if names[short] == 1 else str(names[short]))
+    # A loop with a loop inside after that one: it uses its description.
+    for row in sorted(rows, key=lambda row: len(loops[row["head"]]["body"])):
         head, loop = row["head"], loops[row["head"]]
         body = sorted(loop["body"])
         path = row["function"].removeprefix("dertos_core::").replace("::", ".") + "_loop"
-        short = path.split(".")[-1].removesuffix("_loop").capitalize()
-        names[short] = names.get(short, 0) + 1
-        name = short + ("" if names[short] == 1 else str(names[short]))
+        name = named_[head]
+        inner_heads = [h for h in loops if h != head and h in loop["body"]]
+        # The instructions of the loop itself, without those of a loop inside.
+        own = [a for a in body if not any(a in loops[h]["body"] for h in inner_heads)]
 
         def no(why):
             found[name] = (head, row["source"], why)
@@ -249,10 +255,17 @@ def describe(program, symbol, rows):
         kinds = [k.strip("()") for k in m.group(2).split(" × ")]
         arguments = re.findall(r"\((\S+) : ([^()]+)\)", m.group(1))
         slices = [(v, ty.removeprefix("Slice ")) for v, ty in arguments if ty.startswith("Slice ")]
-        if len(slices) != 1 or arguments[0][0] != slices[0][0] or arguments[-1] != ("i", "Std.Usize") or len(arguments) < 2 + len(kinds):
+        # The slice that the loop goes through; one more may be a table
+        # that the model reads at a place that an entry names.
+        through_ = re.search(r"← Slice\.index_usize (\S+) i\n", inner)
+        looped = [x for x in slices if through_ and x[0] == through_.group(1)]
+        if len(looped) != 1 or len(slices) > 2 or arguments[-1] != ("i", "Std.Usize") or len(arguments) < 2 + len(kinds):
             no("the model's loop is not over one slice with a counter")
             continue
-        (slice_, element), values, reads = slices[0], arguments[-1 - len(kinds):-1], arguments[1:-1 - len(kinds)]
+        (slice_, element), values = looped[0], arguments[-1 - len(kinds):-1]
+        reads = [x for x in arguments[:-1 - len(kinds)] if x[0] != slice_]
+        applied = " ".join(v for v, _ in arguments[:-1 - len(kinds)])
+        tables = [x for x in slices if x[0] != slice_]
         value, kind = values[0]
         # A value that is a record that is there or not: a register says
         # whether, and a field of it is in a register, is equal to a value
@@ -262,7 +275,7 @@ def describe(program, symbol, rows):
             HELD[kind] = ("record", 1 + len(fields_of))
         if ([ty for _, ty in values] != kinds or [k.strip("()") for k in m.group(3).strip("()").split(" × ")] != kinds
                 or any(k not in HELD for k in kinds) or (len(kinds) > 1 and any(HELD[k][0] in ("maybe", "record") for k in kinds))
-                or any(ty not in HELD and ty not in CASE for _, ty in reads)):
+                or any(ty not in HELD and ty not in CASE and not ty.startswith("Slice ") for _, ty in reads)):
             no("a value of the model is of a type without a form in a word")
             continue
         # The machine: one way round, by a `bne` of a register that one
@@ -286,7 +299,7 @@ def describe(program, symbol, rows):
             # the second entry, which another register holds.
             asked = args.split(",")[0]
             tail = []
-            for a in reversed([a for a in body if a < loop["round"][0]]):
+            for a in reversed([a for a in own if a < loop["round"][0]]):
                 if len(succ[a]) != 1 or at[a][0] in ("j", "jal", "jalr"):
                     break
                 tail.insert(0, a)
@@ -295,7 +308,7 @@ def describe(program, symbol, rows):
             last = {reg: a for a in tail for reg in uses[a][1]}
             test = at[last[asked]] if asked in last else ("", "")
             turn = test[1].split(",")[1] if test[0] == "andi" and test[1].split(",")[2:] == ["1"] else None
-            based = {g.group(1) for a in body if at[a][0] == "lw" and (g := re.search(r"\((\w+)\)$", at[a][1]))} - {"sp"}
+            based = {g.group(1) for a in own if at[a][0] == "lw" and (g := re.search(r"\((\w+)\)$", at[a][1]))} - {"sp"}
             base = next(iter(based)) if len(based) == 1 else None
             move = at[last[base]] if base in last else ("", "")
             if (turn and [at[a] for a in writes[turn]] == [("li", f"{turn},1")] and last.get(turn, 0) > last[asked]
@@ -306,22 +319,53 @@ def describe(program, symbol, rows):
         if twice is None and (len(loop["round"]) != 1 or op != "bne" or len(moving) != 1):
             no("the loop does not go round by one register that moves to an end")
             continue
-        count = None
+        count = indexed = None
         if twice is None and at[writes[moving[0][0]][0]][1].split(",")[-1] in ("1", "0x1"):
             # A register that counts the rounds up to one that holds how
             # many there are; the entries, if the loop loads any, through
             # one more register that one `addi` moves.
             count, end = tuple(moving[0]), None
-            bases = {g.group(1) for a in body if at[a][0] in ("lw", "lbu") and (g := re.search(r"\((\w+)\)$", at[a][1]))}
+            bases = {g.group(1) for a in own if at[a][0] in ("lw", "lbu") and (g := re.search(r"\((\w+)\)$", at[a][1]))}
             # The loop may load through a copy of the register that moves.
             copies = {b: at[a][1].split(",")[1] for b in bases for a in writes.get(b, []) if at[a][0] == "mv"}
             bases = {copies.get(b, b) for b in bases}
-            if len(bases) > 1 or any(len(writes.get(b, [])) != 1 or at[writes[b][0]][0] != "addi"
-                                     or at[writes[b][0]][1].split(",")[-2] != b for b in bases):
+            moves_ = lambda b: len(writes.get(b, [])) == 1 and at[writes[b][0]][0] == "addi" and at[writes[b][0]][1].split(",")[-2] == b
+            if len(bases) == 1 and not moves_(min(bases)):
+                # The place of an entry made from the counter and a
+                # register that the loop does not write: read off the
+                # instructions from the first one to the first load.
+                via, made = min(bases), {}
+                term = lambda reg: made.get(reg, reg)
+                wrap = lambda t: f"({t})" if " " in t else t
+                for a in sorted(own):
+                    op_, ops = at[a][0], at[a][1].split(",")
+                    if a < head or len(succ[a]) != 1:
+                        continue
+                    if op_ in ("lw", "lbu") and at[a][1].endswith(f"({via})"):
+                        first_load = a
+                        break
+                    if op_ == "slli":
+                        made[ops[0]] = f"{wrap(term(ops[-2]))} <<< {int(ops[-1], 0)}"
+                    elif op_ == "add":
+                        made[ops[0]] = f"{term(ops[-2])} + {wrap(term(ops[-1]))}"
+                    elif op_ == "mv":
+                        made[ops[0]] = term(ops[1])
+                    else:
+                        for reg in uses[a][1]:
+                            made[reg] = "?"
+                atoms = set(re.findall(r"[a-z]\w*", made.get(via, "?")))
+                rest_ = atoms - {count[0]}
+                if "?" in made.get(via, "?") or len(rest_) != 1 or min(rest_) in writes or count[0] not in atoms:
+                    no("the loop does not load through one register that moves")
+                    continue
+                indexed = dict(via=via, base=min(rest_), load=first_load, place=re.sub(r"[a-z]\w*", lambda g: "c" if g.group(0) == count[0] else "b", made[via]))
+                moved, stride = None, None
+            elif len(bases) > 1 or any(not moves_(b) for b in bases):
                 no("the loop does not load through one register that moves")
                 continue
-            moved = bases.pop() if bases else None
-            stride = int(at[writes[moved][0]][1].split(",")[-1], 0) if moved else 0
+            else:
+                moved = bases.pop() if bases else None
+                stride = int(at[writes[moved][0]][1].split(",")[-1], 0) if moved else 0
         elif twice is None:
             (moved, end), = moving
             stride = int(at[writes[moved][0]][1].split(",")[-1], 0)
@@ -335,12 +379,12 @@ def describe(program, symbol, rows):
             # The model takes the entry as a whole: all of its fields.
             fields = sorted(record(model, element) or {})
         dies = dies or hints.dies(program)
-        if moved is None:
+        if moved is None and not indexed:
             fields = []
         laid = layout(dies, element.split(".")[-1], fields) if fields and all(bare(f) in types for f in fields) else None
-        if laid and twice:
+        if laid and (twice or indexed):
             stride = laid[0]
-        if moved is not None and (not laid or laid[0] != stride):
+        if (moved is not None or indexed) and (not laid or laid[0] != stride):
             no("the entries are not of the size by which the register moves")
             continue
         # How each field lies in memory, from the first byte of an entry.
@@ -356,15 +400,15 @@ def describe(program, symbol, rows):
             if f in named:
                 first.add(laid[1][f])
             entry.append((f, types[bare(f)], laid[1][f], arms))
-        if entry is None or (moved is not None and not entry) or sum(len(arms) > 1 for _, _, _, arms in entry) > 1:
+        if entry is None or ((moved is not None or indexed) and not entry) or sum(len(arms) > 1 for _, _, _, arms in entry) > 1:
             no("the model reads a field of a type without a form in memory")
             continue
         # Where the moving register points inside an entry: every word
         # that the loop loads is a word of a field, and the first word of
         # every field is loaded.
-        through = [moved] + ([b for b, c in copies.items() if c == moved] if count else [])
-        loads = {int(g.group(1), 0) for a in body if at[a][0] in ("lw", "lbu") and (g := re.search(rf",(-?\w+)\(({'|'.join(map(str, through))})\)", at[a][1]))}
-        shifts = [0] if moved is None else [d for d in range(stride) if loads <= {w - d for w in lay.words} and {w - d for w in first} <= loads]
+        through = [indexed["via"]] if indexed else [moved] + ([b for b, c in copies.items() if c == moved] if count else [])
+        loads = {int(g.group(1), 0) for a in own if at[a][0] in ("lw", "lbu") and (g := re.search(rf",(-?\w+)\(({'|'.join(map(str, through))})\)", at[a][1]))}
+        shifts = [0] if moved is None and not indexed else [d for d in range(stride) if loads <= {w - d for w in lay.words} and {w - d for w in first} <= loads]
         if len(shifts) != 1:
             no("what the loop loads is not the fields that the model reads")
             continue
@@ -380,8 +424,31 @@ def describe(program, symbol, rows):
         # A register that the loop only reads and adds to another to make
         # an address holds where the table begins.
         added = {reg for a in body if at[a][0] == "add" for reg in at[a][1].split(",")[1:]} & set(inputs)
-        whole = added.pop() if twice and len(added) == 1 else None
-        inputs = [reg for reg in inputs if reg != whole]
+        whole = added.pop() if (twice or tables) and len(added) == 1 else None
+        inputs = [reg for reg in inputs if reg != whole and not (indexed and reg == indexed["base"])]
+        # A loop inside: the model calls a function that is the loop of
+        # the model that the loop inside was found for. What that loop
+        # needs at its first instruction, the loop around it keeps: its
+        # table, from a register that the loop around does not write, and
+        # that the table is not empty.
+        inside = None
+        if inner_heads:
+            inn = found.get(named_.get(inner_heads[0]))
+            texts = [g.group(1) for c in called if (g := re.search(rf"^def {re.escape(c)}\n((?:.*\n)+?)\n", model, re.M))]
+            if (len(inner_heads) != 1 or not isinstance(inn, dict) or inn["twice"] or inn["count"] or inn["table"] or len(tables) != 1
+                    or inn["slice"][0] != tables[0][0] or not any(inn["model"] + " " in t for t in texts)):
+                no("the loop inside is not one with a theorem of the form that can be used")
+                continue
+            before_ = max(a for a in own if a < inner_heads[0])
+            source = at[before_][1].split(",")[1] if at[before_][0] == "mv" and at[before_][1].split(",")[0] == inn["moved"] else inn["moved"]
+            guards = sorted({at[a][1].split(",")[0] for a in own if at[a][0] in ("beqz", "bnez")
+                             or at[a][0] in ("beq", "bne") and at[a][1].split(",")[1] == "zero"} & set(inputs))
+            if source in writes or inn["end"] in writes:
+                no("the table of the loop inside is not in registers that the loop keeps")
+                continue
+            inside = dict(name=named_[inner_heads[0]], loop=inn, source=source, guards=guards)
+            inputs = [reg for reg in inputs if reg not in (source, inn["end"], *guards)]
+            tables = []
         # A register that the loop only reads and that the straight code
         # before it sets to a number holds that number.
         order = [a for a, _, _ in code]
@@ -393,7 +460,29 @@ def describe(program, symbol, rows):
                     fixed[reg] = int(at[order[k]][1].split(",")[1], 0) % 2**32
             k -= 1
         inputs = [reg for reg in inputs if reg not in fixed]
-        choices = [[*itertools.permutations(inputs, CASE[ty][1]), ("-",) * CASE[ty][1]] if ty in CASE
+        # A table of two rows, which begin where a register says that the
+        # loop adds to a place; of a row, the fields that the functions
+        # called read, laid out by the debug information.
+        table = None
+        if tables:
+            tname, telement = tables[0]
+            texts = [g.group(1) for c in called if (g := re.search(rf"^def {re.escape(c)}\n((?:.*\n)+?)\n", model, re.M))]
+            tfields = sorted({f for t in texts for v in re.findall(r"let (\S+) ← Slice\.index_usize \S+ \S+\n", t)
+                              for f in re.findall(rf"\b{re.escape(v)}\.(«?\w+»?)", t)})
+            ttypes = {bare(f): ty for f, ty in (record(model, telement) or {}).items()}
+            tlaid = layout(dies, telement.split(".")[-1], tfields) if tfields and all(bare(f) in ttypes for f in tfields) else None
+            tmembers = {c.name(): c for die in dies.values() if die.tag == "DW_TAG_structure_type"
+                        and die.name() == telement.split(".")[-1] for c in die.children if c.tag == "DW_TAG_member"}
+            rows = tlaid and [(f, ttypes[bare(f)], tlaid[1][f], Layout(dies, model).arms(Layout(dies, model).of(tmembers[bare(f)]), ttypes[bare(f)], tlaid[1][f]))
+                              for f in tfields]
+            # How many rows: one more than the number that a place is
+            # compared with before the table is read there.
+            most = {fixed[reg] + 1 for a in body if at[a][0] in ("bltu", "bgeu") for reg in at[a][1].split(",")[:2] if reg in fixed}
+            if not whole or len(most) != 1 or not 2 <= min(most) <= 8 or not rows or any(a is None for _, _, _, a in rows) or twice:
+                no("the model reads a second table in a way without a form")
+                continue
+            table = dict(name=tname, element=telement.split(".")[-1], size=tlaid[0], entry=rows, base=whole, rows=most.pop())
+        choices = [[()] if ty.startswith("Slice ") else [*itertools.permutations(inputs, CASE[ty][1]), ("-",) * CASE[ty][1]] if ty in CASE
                    else itertools.permutations(inputs, HELD[ty][1]) for _, ty in reads]
         reading = [sum(c, ()) for c in itertools.product(*choices)]
         reading = [rs for rs in reading if len(set(rs) - {"-"}) == len([x for x in rs if x != "-"])]
@@ -413,17 +502,17 @@ def describe(program, symbol, rows):
                     (strong if all(holds) else weak).extend(way + (moved or "-",) + rs for rs in reading)
             ways, tier = strong + weak, len(strong)
         elif HELD[kind][0] == "record" and not twice:
-            inside = list(fields_of)
-            same = {f: [f"={v}" for v, ty in reads if ty == fields_of[f]] for f in inside}
+            within = list(fields_of)
+            same = {f: [f"={v}" for v, ty in reads if ty == fields_of[f]] for f in within}
             strong, weak = [], []
             for there, moving_ in itertools.permutations(kept, 2):
                 rest = [reg for reg in kept if reg not in (there, moving_)]
-                for held_in in itertools.permutations(inside, len(rest)):
+                for held_in in itertools.permutations(within, len(rest)):
                     places = dict(zip(held_in, rest))
-                    others = [f for f in inside if f not in places]
+                    others = [f for f in within if f not in places]
                     for claims in itertools.product(*[same[f] + ["?"] for f in others]):
                         said = {**places, **dict(zip(others, claims))}
-                        way = (there, *[said[f] for f in inside], moving_)
+                        way = (there, *[said[f] for f in within], moving_)
                         strongest = all(c != "?" or not same[f] for f, c in zip(others, claims))
                         (strong if strongest else weak).extend(way + rs for rs in reading)
             ways, tier = strong + weak, len(strong)
@@ -438,12 +527,19 @@ def describe(program, symbol, rows):
             continue
         found[name] = dict(
             head=head, leaves=after[loop["round"][0]], source=row["source"], model=path, slice=(slice_, element.split(".")[-1]),
-            reads=[(v, ty.replace("Std.", ""), *(("case", CASE[ty][1]) if ty in CASE else HELD[ty])) for v, ty in reads], whole=whole,
+            reads=[(v, ty.replace("Std.", ""), *(("table", 0) if ty.startswith("Slice ") else ("case", CASE[ty][1]) if ty in CASE else HELD[ty]))
+                   for v, ty in reads], whole=whole, table=table, applied=applied,
+            wrote=sorted(set(writes) - {'zero'}, key=REG.index), moved=moved, inside=inside, indexed=indexed,
             values=[(v, k.replace("Std.", ""), *HELD[k]) for v, k in values], count=count,
             value=(value, kind.replace("Std.", ""), HELD[kind][0], HELD[kind][1]), stride=stride, end=end, entry=entry, shift=shifts[0],
             called=called, fixed=sorted(fixed.items()), twice=twice, ways=ways,
             tier=tier if tier is not None else len(ways), record=list((fields_of or {}).items()))
     return found
+
+
+def proven_way(image, name):
+    """The way that was found for a loop, from the file written for it."""
+    return re.search(r"^Registers: (.*)$", (HERE / f"lean/MC/Find/{image}/{name}.lean").read_text(), re.M).group(1).split()
 
 
 def r(name):
@@ -485,21 +581,31 @@ def text(image, name, loop, *registers):
     qargs = qnames = ""
     # The fields of an entry, seen from the moving register; a field with
     # cases gets a definition of its own.
-    fields, definitions, told = [], [KEPT[kind]] if form == "maybe" else [], None
+    definitions = [KEPT[kind]] if form == "maybe" else []
     maybe_ = form in ("maybe", "record")
-    for n, (f, ty, _, arms) in enumerate(loop["entry"]):
-        shifted = lambda text: re.sub(r"\bp \+ (\d+)#32|\bp\b", lambda g: place(int(g.group(1) or 0) - loop["shift"]), text)
-        if len(arms) == 1:
-            said = [shifted(c).replace("w (", "s.word (").replace("b (", "s.mem (").replace(arms[0][0], f"t.{f}") for c in arms[0][2]]
-            fields.append((f"f{n}", " ∧ ".join(said)))
-        else:
-            lines = "\n".join(f"  | {d} => {shifted(' ∧ '.join(cs)) or 'True'}" for d, _, cs in arms)
-            definitions.append(f"/-- How `{f}` of an entry lies in memory, seen from the register that the loop\nmoves, by what the debug information says. -/\n"
-                               f"def Told (w : Word → Word) (p : Word) : {ty} → Prop\n{lines}\n")
-            fields.append((f"f{n}", f"Told s.word p t.{f}"))
-            told = (n, f, arms[0][1])
+
+    def facts(entry, shift, name_):
+        fields, told = [], None
+        for n, (f, ty, _, arms) in enumerate(entry):
+            shifted = lambda text: re.sub(r"\bp \+ (\d+)#32|\bp\b", lambda g: place(int(g.group(1) or 0) - shift), text)
+            if len(arms) == 1:
+                said = [shifted(c).replace("w (", "s.word (").replace("b (", "s.mem (").replace(arms[0][0], f"t.{f}") for c in arms[0][2]]
+                fields.append((f"f{n}", " ∧ ".join(said)))
+            else:
+                lines = "\n".join(f"  | {d} => {shifted(' ∧ '.join(cs)) or 'True'}" for d, _, cs in arms)
+                definitions.append(f"/-- How `{f}` of an entry lies in memory, seen from the register that the loop\nmoves, by what the debug information says. -/\n"
+                                   f"def {name_} (w : Word → Word) (p : Word) : {ty} → Prop\n{lines}\n")
+                fields.append((f"f{n}", f"{name_} s.word p t.{f}"))
+                told = (n, f, arms[0][1])
+        return fields, told
+
+    fields, told = facts(loop["entry"], loop["shift"], "Told")
+    table = loop["table"]
+    rows, told2 = facts(table["entry"], 0, "Told2") if table else ([], None)
     read_fields, opened = [], ""
     for n, (v, _, how, regs) in enumerate(reads):
+        if how == "table":
+            continue
         if how != "case":
             read_fields.append((f"r{n}", held(how, regs, v)))
         elif set(regs) == {"-"}:
@@ -528,6 +634,9 @@ def text(image, name, loop, *registers):
     known = f"\n  try simp only [hst, Told] at hf{told[0]}" if told else ""
     known += "\n  try simp only [Kept] at hl" if maybe_ else ""
     known += "\n  try casesm* _ ∧ _"
+    if loop["indexed"]:
+        # The facts of the entry in the form in which the machine adds.
+        known += "\n  try simp only [BitVec.add_assoc, BitVec.reduceAdd] at *"
     parts = [f"rcases hst : {slice_}.val[i.val].{told[1]} with {told[2]}"] if told else []
     parts += [f"rcases {value} with _ | {value}"] if maybe_ else []
     holes = ", ".join(["?_"] * (1 + len(read_fields)))
@@ -535,31 +644,42 @@ def text(image, name, loop, *registers):
     keep_reads = "".join(f"\n         · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by {keep}⟩"
                          for _ in read_fields)
     looked = "".join(f", {c}" for c in loop["called"])
+    indexed = loop["indexed"]
+    # The place of an entry is made by the first instructions of a round:
+    # the machine goes to the first load, and the values it made are put
+    # back as what they were made from, which is the form of the table.
+    to_load = lambda n: "".join(f"\n{' ' * n}{line}" for line in ("mstep", f"walk_all {indexed['load']:#x}#32", "subst_vars")) if indexed else ""
+    # Only from the head: behind a loop inside, the round is past its loads.
+    first_load = f"\n    try (show Leads s _; mstep; walk_all {indexed['load']:#x}#32; subst_vars)" if indexed else ""
     if count:
         c, n_ = (f"s.get {r(reg)}" for reg in count)
-        table = f"""
+        table_ = f"""
   table : ∀ j (h : {xi}.val + j < {slice_}.val.length),
-    Entry s ({p} + BitVec.ofNat 32 ({stride} * j)) {slice_}.val[{xi}.val + j]""" if p else ""
+    Entry s ({p} + BitVec.ofNat 32 ({stride} * j)) {slice_}.val[{xi}.val + j]""" if p else f"""
+  table : ∀ j (h : j < {slice_}.val.length),
+    Entry s (s.get {r(indexed['base'])} + BitVec.ofNat 32 ({stride} * j)) {slice_}.val[j]""" if indexed else ""
         progress = f"""  cnt : ({c}).toNat = {xi}.val
   len : ({n_}).toNat = {slice_}.val.length
-  more : {xi}.val < {slice_}.val.length{table}"""
-        names = "hcnt, hlen, hmore" + (", htable" if p else "")
+  more : {xi}.val < {slice_}.val.length{table_}"""
+        names = "hcnt, hlen, hmore" + (", htable" if p or indexed else "")
         counts = "first | bv_omega | scalar_tac"
         moves = f"""
          · intro j hj
            simp only [] at hj
            exact (htable (j + 1) (by scalar_tac)).of_word (fun a => by tidy) (by first | rfl | tidy)
-             (by tidy; bv_omega) (getElem_congr_idx (by scalar_tac))""" if p else ""
+             (by tidy; bv_omega) (getElem_congr_idx (by scalar_tac))""" if p else """
+         · intro j hj
+           exact (htable j hj).of_word (fun a => by tidy) (by first | rfl | tidy) (by tidy) rfl""" if indexed else ""
         close = f"""      try simp only [one_usize] at *
       have hi1 : i2.val = i.val + 1 := by scalar_tac
       first
       | (exfalso; omega)
       | (exfalso; bv_omega)
-      | (have harr : {n_} = {c} + 1#32 := by with_reducible assumption
-         refine Leads.here (Or.inr ⟨by tidy, ?_, by {counts}⟩)
+      | (first | (have harr : {n_} = {c} + 1#32 := by with_reducible assumption) | (have harr : {c} + 1#32 = {n_} := by with_reducible assumption)
+         refine Leads.here (Or.inr ⟨by tidy, by wrote, ?_, by {counts}⟩)
          value_holds)
-      | (have harr : ¬{n_} = {c} + 1#32 := by with_reducible assumption
-         refine Leads.here (Or.inl ⟨by is_loaded, by tidy, {holes}, ?_, ?_, by {counts}{", ?_" if p else ""}⟩)
+      | (first | (have harr : ¬{n_} = {c} + 1#32 := by with_reducible assumption) | (have harr : ¬{c} + 1#32 = {n_} := by with_reducible assumption)
+         refine Leads.here (Or.inl ⟨by is_loaded, by tidy, by wrote, {holes}, ?_, ?_, by {counts}{", ?_" if p or indexed else ""}@TABLE@⟩)
          · value_holds{keep_reads}
          · tidy; {counts}
          · first | (tidy; done) | (tidy; with_reducible assumption){moves})))))
@@ -586,9 +706,9 @@ def text(image, name, loop, *registers):
         count = "\n         · tidy; first | rfl | (rw [show i2.val = 1 by scalar_tac])"
         close = f"""      first
       | (exfalso; omega)
-      | (refine Leads.here (Or.inr ⟨by tidy, ?_, by scalar_tac⟩)
+      | (refine Leads.here (Or.inr ⟨by tidy, by wrote, ?_, by scalar_tac⟩)
          value_holds)
-      | (refine Leads.here (Or.inl ⟨by is_loaded, by tidy, {holes}, hcount, by scalar_tac, {", ".join(["?_"] * (2 + len(ones)))}{"".join(f", fun h => (h{a} h).of_word (fun a => by tidy) (by first | rfl | tidy) (by tidy) rfl" for a in alls)}⟩)
+      | (refine Leads.here (Or.inl ⟨by is_loaded, by tidy, by wrote, {holes}, hcount, by scalar_tac, {", ".join(["?_"] * (2 + len(ones)))}{"".join(f", fun h => (h{a} h).of_word (fun a => by tidy) (by first | rfl | tidy) (by tidy) rfl" for a in alls)}@TABLE@⟩)
          · value_holds{keep_reads}{count * (1 + len(ones))}
          · intro j hj
            obtain rfl : j = 0 := by scalar_tac
@@ -607,12 +727,12 @@ def text(image, name, loop, *registers):
       | (have harr : {p} + {stride}#32 = {end} := by with_reducible assumption
          have one := Steps.one hrest (by omega) (by decide) harr
          clear harr
-         refine Leads.here (Or.inr ⟨by tidy, ?_, by scalar_tac⟩)
+         refine Leads.here (Or.inr ⟨by tidy, by wrote, ?_, by scalar_tac⟩)
          value_holds)
       | (have harr : ¬{p} + {stride}#32 = {end} := by with_reducible assumption
          have ⟨rest, two⟩ := Steps.step hrest (by omega) harr
          clear harr
-         refine Leads.here (Or.inl ⟨by is_loaded, by tidy, {holes}, ?_, by scalar_tac, ?_⟩)
+         refine Leads.here (Or.inl ⟨by is_loaded, by tidy, by wrote, {holes}, ?_, by scalar_tac, ?_@TABLE@⟩)
          · value_holds{keep_reads}
          · exact Steps.of_eq rest (by tidy) (by tidy) (by simp only []; scalar_tac)
          · intro j hj
@@ -626,6 +746,82 @@ def text(image, name, loop, *registers):
     which = """
        rw [hcount] at hb
        rcases first_or_second hb with hb0 | hb0 <;> simp only [hb0] at *""" if twice else ""
+    a_row = ttail = ""
+    if table:
+        tname, base = table["name"], f"s.get {r(table['base'])}"
+        many = table["rows"]
+        ys = [[f"hy{k}_{n}" for n in range(len(rows))] for k in range(many)]
+        opens = ["skip" if not told2 else f"rcases hst2 : {tname}.val[{k}].{told2[1]} with {told2[2]} <;> simp only [hst2, Told2, BitVec.add_assoc, BitVec.reduceAdd] at {ys[k][told2[0]]} ⊢ <;> (try casesm* _ ∧ _)"
+                 for k in range(many)]
+        which = f"""
+       rw [hrows] at hb
+       rcases below hb with {" | ".join(f"hk{k}" for k in range(many))} <;> (first {" ".join(f"| simp only [hk{k}] at *" for k in range(many))}) <;> (try simp only [{", ".join(f"word_{k}" for k in range(many))}] at *) <;> first {" ".join(f"| (have := hk{k}; {opens[k]})" for k in range(many))}"""
+        a_row = f"""/-- A place in the table is one of its rows. -/
+theorem below {{n : Nat}} (h : n < {many}) : {" ∨ ".join(f"n = {k}" for k in range(many))} := by omega
+
+{nl.join(f"theorem word_{k} (x : Word) : x.toNat = {k} ↔ x = {k}#32 := by constructor <;> intro h <;> bv_omega" for k in range(many))}
+
+/-- One row of the table that the model reads at a place that an entry names. -/
+structure Row (s : State) (p : Word) (t : {table['element']}) : Prop where
+{nl.join(f"  {f} : {what}" for f, what in rows)}
+
+theorem Row.of_word {{s u : State}} {{p q : Word}} {{t t' : {table['element']}}} (h : Row s p t)
+    (hw : ∀ a, u.word a = s.word a) (hm : u.mem = s.mem) (ep : q = p) (et : t' = t) : Row u q t' := by
+  subst ep et
+  have e : u.word = s.word := funext hw
+  exact ⟨{", ".join(f"by first | (rw [e]; exact h.{f}) | (rw [hm]; exact h.{f})" for f, _ in rows)}⟩
+"""
+        progress += f"\n  rows : {tname}.val.length = {many}"
+        for k in range(many):
+            progress += f"\n  row{k} : ∀ h : {k} < {tname}.val.length, Row s ({place(k * table['size']).replace('p', base, 1)}) {tname}.val[{k}]"
+            known += f"\n  have ⟨{', '.join(ys[k])}⟩ := hrow{k} (by omega)"
+        names += ", hrows" + "".join(f", hrow{k}" for k in range(many))
+        ttail = ", hrows" + "".join(f", fun h => (hrow{k} h).of_word (fun a => by tidy) (by first | rfl | tidy) (by tidy) rfl" for k in range(many))
+        # An entry that names no row of the table.
+        close = close.replace("      | (exfalso; omega)\n", "      | (exfalso; omega)\n      | (exfalso; simp only [Slice.len_val, Slice.length] at *; bv_omega)\n", 1)
+    # A loop inside: the machine goes to its first instruction, its
+    # theorem takes it behind that loop, and the state there is the one
+    # before with the registers written that the loop inside writes.
+    inside, nested, more_imports = loop["inside"], "", ""
+    if inside:
+        inn = inside["loop"]
+        way = inside.get("way") or proven_way(image, inside["name"])
+        home = f"MC.Find.{image}.{inside['name']}"
+        more_imports = f"import MC.Find.Nested\nimport {home}\n"
+        from_, to_ = f"s.get {r(inside['source'])}", f"s.get {r(inn['end'])}"
+        islice, istride = inn["slice"][0], inn["stride"]
+        progress += f"""
+  inner_more : 0 < {islice}.val.length
+  inner_rest : Steps ({from_}) ({to_}) {istride} {islice}.val.length
+  inner_table : ∀ j (h : j < {islice}.val.length),
+    {home}.Entry s ({from_} + BitVec.ofNat 32 ({istride} * j)) {islice}.val[j]"""
+        progress += "".join(f"\n  guard{n} : s.get {r(g)} ≠ 0#32" for n, g in enumerate(inside["guards"]))
+        names += ", hin_more, hin_rest, hin_table" + "".join(f", hguard{n}" for n in range(len(inside["guards"])))
+        ttail += (", hin_more, Steps.of_eq hin_rest (by tidy) (by tidy) rfl, fun j hj => (hin_table j hj).of_word (fun a => by tidy) (by first | rfl | tidy) (by tidy) rfl"
+                  + ", by first | (tidy; done) | (tidy; with_reducible assumption)" * len(inside["guards"]))
+        asked = len([x for x in inn["reads"] if x[2] != "table"]) + len(inn["fixed"])
+        blanks = "_ " * (2 + len(inn["reads"]) + len(inn["values"]))
+        closer = "first | rfl | (tidy; done) | (tidy; with_reducible assumption) | (tidy; bv_omega)"
+        nested = f"""
+    | (show Gen.Returns (Bind.bind ({inn['model']} {blanks.strip()}) _) _
+       refine returns_from ?_ (fun _ h => h){to_load(7)}
+       mstep
+       walk_all {inn['head']:#x}#32
+       subst_vars
+       refine Leads.here ?_
+       beta_reduce
+       refine returns_through ({home}.loop _ {blanks}_ (Or.inl ⟨by is_loaded, by tidy, Wrote.none _ _, {", ".join(["?_"] * (4 + asked))}⟩)) fun b u hq => ?_
+{"".join(f"       · {closer}{nl}" for _ in range(1 + asked))}       · exact Steps.of_eq hin_rest (by tidy) (by tidy) (by simp)
+       · simpa using hin_more
+       · intro j hj
+         exact (hin_table j (by simpa using hj)).of_word (fun a => by tidy) (by first | rfl | tidy) (by tidy) (getElem_congr_idx (by simp))
+       obtain ⟨hpcu, hwu, hvu⟩ := hq
+       have hu := hwu.eq (by decide)
+       simp only [List.foldl] at hu
+       rw [hpcu] at hu
+{"".join(f"       generalize u.get {r(reg)} = v{REG.index(reg)} at hu hvu{nl}" for reg in inn["wrote"])}       clear hwu hpcu
+       subst hu)"""
+    close = close.replace("@TABLE@", ttail)
     late = "\n      try simp only [hi0] at *" if twice else ""
     # Inside `first` the first case that fails ends the whole attempt: a
     # way that does not hold is refused without the other cases being run.
@@ -636,10 +832,14 @@ def text(image, name, loop, *registers):
   | (and_intros <;> (first | (tidy; done) | (tidy; (first | (with_reducible assumption) | bv_omega | choices | scalar_tac))))
   | (exfalso; choices)""" if several else ""
     nl = "\n"
+    wrote_ = "Wrote [" + ", ".join(r(reg) for reg in loop["wrote"]) + "] s0 s"
     he = f"""
     have he := htable 0 (by omega){opened}
     simp only [Nat.mul_zero, Nat.add_zero, BitVec.add_zero, ↓reduceIte] at he
-    obtain ⟨{", ".join(f"hf{n}" for n in range(len(fields)))}⟩ := he""" if p else opened
+    obtain ⟨{", ".join(f"hf{n}" for n in range(len(fields)))}⟩ := he""" if p else f"""
+    have he := htable i.val (by omega){opened}
+    simp only [row_at _ _ _ hcnt, BitVec.add_assoc, BitVec.reduceAdd] at he
+    obtain ⟨{", ".join(f"hf{n}" for n in range(len(fields)))}⟩ := he""" if indexed else opened
     an_entry = f"""/-- One entry, seen from the register that the loop moves. -/
 structure Entry (s : State) (p : Word) (t : {element}) : Prop where
 {nl.join(f"  {f} : {what}" for f, what in fields)}
@@ -649,18 +849,27 @@ theorem Entry.of_word {{s u : State}} {{p q : Word}} {{t t' : {element}}} (h : E
   subst ep et
   have e : u.word = s.word := funext hw
   exact ⟨{", ".join(f"by first | (rw [e]; exact h.{f}) | (rw [hm]; exact h.{f})" for f, _ in fields)}⟩
-""" if p else ""
+""" if p or indexed else ""
+    if indexed:
+        an_entry += f"""
+/-- The place of an entry, as the code makes it from the counter. -/
+theorem row_at (c b : Word) (n : Nat) (h : c.toNat = n) :
+    b + BitVec.ofNat 32 ({stride} * n) = {indexed['place']} := by
+  subst h; bv_omega
+"""
     spans = [value_in[sum(x[3] for x in values[:n]):][:values[n][3]] for n in range(len(values))]
     wrote = (", ".join(f"`{v}` " + ("not kept" if regs[0] == "?" else f"in `{' and '.join(regs)}`") for (v, _, _, _), regs in zip(values, spans))
              if count else f"`{value}` in `{' and '.join(value_in)}`")
     return f"""import MC.Image.{image}
 import MC.Find.Loop
-
+{more_imports}
 /-!
 # The loop at {loop['head']:#x} against `{loop['model']}`
 
 Written by `tools/find.py` for `{loop['source']}`: {wrote}, the entries
-through `{moving}`{''.join(f', `{bare(v)}` in `{' and '.join(regs)}`' for v, _, _, regs in reads)}.
+through `{moving}`{''.join(f', `{bare(v)}` in `{' and '.join(regs)}`' for v, _, _, regs in reads if regs)}.
+
+Registers: {' '.join(registers)}
 -/
 
 open MC MC.Image.{image}
@@ -670,22 +879,27 @@ namespace MC.Find.{image}.{name}
 
 {nl.join(definitions)}
 {an_entry}
+{a_row}
 /-- At the first instruction, with entries left. -/
-structure Head ({slice_} : Slice {element}) {read_args} (x : {xtype}) (s : State) : Prop where
+structure Head (s0 : State) ({slice_} : Slice {element}) {read_args} (x : {xtype}) (s : State) : Prop where
   loaded : Loaded s.mem entry code
   pc : s.pc = {head}
+  wrote : {wrote_}
   value : {held_("x.1")}
 {"".join(f"  {f} : {what}{nl}" for f, what in read_fields)}{progress}
 
 /-- Behind the loop, with no entry left. The machine asks at the end of a
 round whether one is left, the model at its beginning. -/
-def Out ({slice_} : Slice {element}) {qargs}(x : {xtype}) (s : State) : Prop :=
-  s.pc = {leaves} ∧ ({held_("x.1")}) ∧ {xi}.val = {slice_}.val.length
+def Out (s0 : State) ({slice_} : Slice {element}) {qargs}(x : {xtype}) (s : State) : Prop :=
+  s.pc = {leaves} ∧ {wrote_} ∧ ({held_("x.1")}) ∧ {xi}.val = {slice_}.val.length
 
-def R ({slice_} : Slice {element}) {read_args} (x : {xtype}) (s : State) : Prop :=
-  Head {slice_} {read_names} x s ∨ Out {slice_} {qnames}x s
+def R (s0 : State) ({slice_} : Slice {element}) {read_args} (x : {xtype}) (s : State) : Prop :=
+  Head s0 {slice_} {read_names} x s ∨ Out s0 {slice_} {qnames}x s
 
-def Q {qargs}(r : {rtype}) (s : State) : Prop := s.pc = {leaves} ∧ ({held_("r")})
+/-- Behind the loop: the result in the registers, and of the state `s0`
+that the loop began in the memory and every register that the loop does
+not write. -/
+def Q (s0 : State) {qargs}(r : {rtype}) (s : State) : Prop := s.pc = {leaves} ∧ {wrote_} ∧ ({held_("r")})
 
 set_option hygiene false in
 /-- The value that the model has now is the one in the registers. -/
@@ -699,6 +913,7 @@ local macro "one_round" : tactic => `(tactic| ({known}
   try simp only [hst, bind_ok, lift{looked}]
   repeat' first
     | simp only [bind_ok, bind_assoc_eq, Aeneas.Std.bind_assoc, lift, ↓reduceIte, eq_self, Bool.true_eq_false, Bool.false_eq_true{looked}]
+{nested}
     | split
     | (with_reducible refine Gen.Returns.bind (index_returns _ _) fun _ hb => ?_
        obtain ⟨hb, rfl⟩ := hb{which})
@@ -710,9 +925,9 @@ local macro "one_round" : tactic => `(tactic| ({known}
          try simp only [bind_ok, lift]
          refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
       | (refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
-    show Leads s (R {slice_} {shown} ({'_, ' * len(values)}i2))
+    show Leads _ (R s0 {slice_} {shown} ({'_, ' * len(values)}i2)){first_load}
     mstep
-    walk_all {leaves}, {head}
+    walk_all {leaves}, {head}{f", {inside['loop']['head']:#x}#32" if inside else ""}
     all_goals (
       subst_vars{late}
       try simp only [ones_or, BitVec.zero_or, UScalar.lt_equiv, Nat.not_lt, bne_iff_ne, ne_eq,
@@ -720,10 +935,10 @@ local macro "one_round" : tactic => `(tactic| ({known}
 {close}
 set_option maxRecDepth 8000 in
 set_option maxHeartbeats 3200000 in
-theorem round ({slice_} : Slice {element}) {read_args} : ∀ x s, R {slice_} {read_names} x s →
-    Gen.Returns ({loop['model']}.body {slice_} {read_names} {' '.join(in_x)} {xi}) (Goes (R {slice_} {read_names}) (Q {qnames.strip()}) s) := by
-  rintro ⟨{', '.join(vnames)}, i⟩ s (h | ⟨hpc, hl, hi⟩)
-  · obtain ⟨hload, hpc, hl, {"".join(f"h{f}, " for f, _ in read_fields)}{names}⟩ := h{he}
+theorem round (s0 : State) ({slice_} : Slice {element}) {read_args} : ∀ x s, R s0 {slice_} {read_names} x s →
+    Gen.Returns ({loop['model']}.body {loop['applied']} {' '.join(in_x)} {xi}) (Goes (R s0 {slice_} {read_names}) (Q s0 {qnames.strip()}) s) := by
+  rintro ⟨{', '.join(vnames)}, i⟩ s (h | ⟨hpc, hwrote, hl, hi⟩)
+  · obtain ⟨hload, hpc, hwrote, hl, {"".join(f"h{f}, " for f, _ in read_fields)}{names}⟩ := h{he}
     simp only at hl {names.replace(",", "")} ⊢
     unfold {loop['model']}.body
     simp only []
@@ -737,14 +952,15 @@ theorem round ({slice_} : Slice {element}) {read_args} : ∀ x s, R {slice_} {re
     try simp only []
     split
     case isTrue hc => exact absurd hc (by scalar_tac)
-    exact Gen.Returns.ok_iff.mpr (Leads.here ⟨hpc, hl⟩)
+    exact Gen.Returns.ok_iff.mpr (Leads.here ⟨hpc, hwrote, hl⟩)
 
 /-- The loop: where the model's loop returns a value, the machine arrives
-behind the loop with what this file says of that value in the registers. -/
-theorem loop ({slice_} : Slice {element}) {read_args} {' '.join(f"({v} : {k})" for v, k, _, _ in values)} (i : Usize) (s : State)
-    (h : R {slice_} {read_names} ({', '.join(vnames)}, i) s) :
-    Gen.Returns ({loop['model']} {slice_} {read_names} {' '.join(vnames)} i) fun r => Leads s (Q {qnames}r) :=
-  loop_leads _ (R {slice_} {read_names}) (Q {qnames.strip()}) (fun ⟨a, b⟩ s h => round {slice_} {read_names} (a, b) s h) ({', '.join(vnames)}, i) s h
+behind the loop with what this file says of that value in the registers,
+and has written nothing else. -/
+theorem loop ({slice_} : Slice {element}) {read_args} {' '.join(f"({v} : {k})" for v, k, _, _ in values)} (i : Usize) (s0 s : State)
+    (h : R s0 {slice_} {read_names} ({', '.join(vnames)}, i) s) :
+    Gen.Returns ({loop['model']} {loop['applied']} {' '.join(vnames)} i) fun r => Leads s (Q s0 {qnames}r) :=
+  loop_leads _ (R s0 {slice_} {read_names}) (Q s0 {qnames.strip()}) (fun ⟨a, b⟩ s h => round s0 {slice_} {read_names} (a, b) s h) ({', '.join(vnames)}, i) s h
 
 #print axioms loop
 
@@ -758,7 +974,10 @@ def main():
     rows = json.loads(pathlib.Path(table).read_text())
     loops = describe(program, "dertos_trap", rows)
     failed, lines = False, []
-    for name, loop in loops.items():
+    # A loop with a loop inside uses the theorem of that loop: it comes last.
+    order = sorted(loops, key=lambda name: not isinstance(loops[name], tuple) and bool(loops[name]["inside"]))
+    for name in order:
+        loop = loops[name]
         if only and name not in only:
             continue
         if isinstance(loop, tuple):
@@ -766,6 +985,14 @@ def main():
             lines.append(f"| {head:#x} | `{source}` | | | | {why} |")
             continue
         module = f"MC/Find/{image}/{name}"
+        if loop["inside"]:
+            inner = HERE / f"lean/MC/Find/{image}/{loop['inside']['name']}.lean"
+            if not inner.exists():
+                lines.append(f"| {loop['head']:#x} | `{loop['source']}` | | | | the loop inside it has no theorem |")
+                failed = True
+                continue
+            # What the trials import has to be compiled.
+            subprocess.run([HERE / "check.sh", f"MC/Find/{image}/{loop['inside']['name']}"], check=True, capture_output=True)
 
         def verdict(way):
             return trial.Trial(module, text(image, name, loop, *way)).verdict(module, 900)
@@ -791,7 +1018,7 @@ def main():
         else:
             failed = True
     print("\n| Loop | Of the source | Ways | Proven | Refused | Registers, or why it is not tried |\n|---|---|---|---|---|---|")
-    print("\n".join(lines))
+    print("\n".join(sorted(lines)))
     sys.exit(failed)
 
 
