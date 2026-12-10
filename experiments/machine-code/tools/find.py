@@ -327,11 +327,8 @@ def describe(program, symbol, rows):
         if twice is None and (len(loop["round"]) != 1 or op != "bne" or len(moving) != 1):
             no("the loop does not go round by one register that moves to an end")
             continue
-        if stores and twice is not None:
-            no("the loop stores, and is unrolled for two entries")
-            continue
         if stores and (inner_heads or call is None
-                       or any(at[a][0] != "sw" or not at[a][1].endswith(f"({moving[0][0]})") for a in stored)):
+                       or any(at[a][0] != "sw" or not at[a][1].endswith(f"({moved if twice else moving[0][0]})") for a in stored)):
             no("the loop stores, and not words of the entry that a register moves through")
             continue
         count = indexed = None
@@ -561,26 +558,11 @@ def r(name):
     return f"{REG.index(name)}#5"
 
 
-def stores_text(image, name, loop, registers, moving, reads, definitions, told, read_fields, read_args, read_names, known,
-                opened, looked):
-    """The Lean file for a loop that changes entries of its table: what
-    the theorem says of memory is the table of the model's result."""
+def stores_header(image, name, loop, registers, moving, definitions, told, offsets, said):
+    """What the two forms of a loop that stores have in common."""
     nl = "\n"
     slice_, element = loop["slice"]
-    stride, head, leaves = loop["stride"], f"{loop['head']:#x}#32", f"{loop['leaves']:#x}#32"
-    p, end, end0 = f"s.get {r(moving)}", f"s.get {r(loop['end'])}", f"s0.get {r(loop['end'])}"
-    if len(loop["entry"]) != 1 or not told or any("s.mem" in d or "b (" in d for d in definitions):
-        raise ValueError("the entries are more than one field with cases, of words")
-    offsets = sorted({int(g) for d in definitions for g in re.findall(r"w \(p \+ (\d+)#32\)", d)})
-    if any(o + 4 > stride for o in offsets):
-        raise ValueError("a field lies before the place that the register moves through")
-    # Borrowing an entry to change it is a step of its own in the proof.
-    looked = looked.replace(", Slice.index_mut_usize", "")
-    area = lambda x: f"({end0} - BitVec.ofNat 32 ({stride} * {x}.val.length)) ({stride} * {x}.val.length)"
-    wrote = "WroteIn [" + ", ".join(r(reg) for reg in loop["wrote"]) + "]"
-    names = ", ".join(f"h{n}" for n, _ in read_fields)
-    keep = "first | rfl | (tidy; done) | (tidy; with_reducible assumption)"
-    said = "".join(f', `{bare(v)}` in `{" and ".join(regs)}`' for v, _, _, regs in reads if regs)
+    stride = loop["stride"]
     return f"""import MC.Image.{image}
 import MC.Find.Stored
 
@@ -622,7 +604,214 @@ theorem Entry.at {{u : State}} {{p q : Word}} {{t t' : {element}}} (h : Entry u 
     Entry u q t' := by
   subst ep et; exact h
 
-/-- At the first instruction, with entries left: those from here on, and
+"""
+
+
+def stores_twice_text(image, name, loop, registers, moving, reads, definitions, told, read_fields, read_args, read_names,
+                      known, opened, looked, offsets, wrote, names, keep, said):
+    """The same for a loop that the compiler unrolled for two entries: the
+    second entry is where another register says, one entry behind the first."""
+    nl = "\n"
+    slice_, element = loop["slice"]
+    stride, head, leaves = loop["stride"], f"{loop['head']:#x}#32", f"{loop['leaves']:#x}#32"
+    twice = loop["twice"]
+    p, turn, other, other0 = f"s.get {r(moving)}", f"s.get {r(twice[0])}", f"s.get {r(twice[1])}", f"s0.get {r(twice[1])}"
+    ones = [f"one{n}" for n in range(len(twice[2]))]
+    area = f"({other0} - {stride}#32) {2 * stride}"
+    hones = "".join(f", h{one}" for one in ones)
+    count = "\n         · tidy; first | rfl | (rw [show i2.val = 1 by scalar_tac])"
+    return stores_header(image, name, loop, registers, moving, definitions, told, offsets, said) + f"""/-- At the first instruction, with entries left: the one of this round
+and, in the first round, the second one; in the second round the first
+one, which the loop has passed, as the model has it now. -/
+structure Head (s0 : State) {read_args} (x : Slice {element} × Usize) (s : State) : Prop where
+  loaded : Loaded s.mem entry code
+  pc : s.pc = {head}
+  wrote : {wrote} {area} s0 s
+  clear : Apart entry code.size {area}
+{"".join(f"  {n} : {c}{nl}" for n, c in read_fields)}  count : x.1.val.length = 2
+  more : x.2.val < x.1.val.length
+  turn : {turn} = BitVec.ofNat 32 x.2.val
+{"".join(f"  {one} : s.get {r(reg)} = BitVec.ofNat 32 x.2.val{nl}" for one, reg in zip(ones, twice[2]))}  table : ∀ j (h : x.2.val + j < x.1.val.length),
+    Entry s (if j = 0 then {p} else {other}) x.1.val[x.2.val + j]
+  near : x.2.val = 0 → {p} + {stride}#32 = {other}
+  here : x.2.val = 1 → {other} = {p}
+  done : ∀ (_ : x.2.val = 1) (h : 0 < x.1.val.length), Entry s ({other} - {stride}#32) x.1.val[0]
+
+/-- The table as the machine leaves it: the two entries of a slice, the
+second where the register says, the first one entry before it. -/
+def Whole (s : State) (r : Slice {element}) : Prop :=
+  (∀ h : 0 < r.val.length, Entry s ({other} - {stride}#32) r.val[0]) ∧ ∀ h : 1 < r.val.length, Entry s ({other}) r.val[1]
+
+/-- Behind the loop, with no entry left. The machine asks at the end of a
+round whether one is left, the model at its beginning. -/
+def Out (s0 : State) (x : Slice {element} × Usize) (s : State) : Prop :=
+  s.pc = {leaves} ∧ {wrote} {area} s0 s ∧ Whole s x.1 ∧ x.2.val = x.1.val.length
+
+def R (s0 : State) {read_args} (x : Slice {element} × Usize) (s : State) : Prop :=
+  Head s0 {read_names} x s ∨ Out s0 x s
+
+/-- Behind the loop: the table in memory is the model's result; of the
+state `s0` that the loop began in, memory outside the table and every
+register that the loop does not write. -/
+def Q (s0 : State) (r : Slice {element}) (s : State) : Prop :=
+  s.pc = {leaves} ∧ {wrote} {area} s0 s ∧ Whole s r
+
+set_option hygiene false in
+/-- Where the two entries are, in this round. -/
+local macro "placed" : tactic => `(tactic| first | have hpl := hnear hi0 | have hpl := hhere hi0)
+
+set_option hygiene false in
+/-- The words of the other entry are as they were. -/
+local macro "far" : tactic => `(tactic| (
+  intro d hd
+  first
+  | (tidy; done)
+  | (tidy
+     repeat rw [State.put_word_ne _ _ (by constructor <;> bv_omega)])))
+
+set_option hygiene false in
+/-- An entry of the slice as it is now is one of the slice before. -/
+local macro "same" : tactic => `(tactic| first
+  | rfl
+  | exact getElem_congr_idx (by scalar_tac)
+  | ((try simp only [Slice.set_val_eq]); simp (disch := omega) only [List.getElem_set_ne]; first | done | exact getElem_congr_idx (by scalar_tac)))
+
+set_option hygiene false in
+/-- The entry of this round, as it was or as the stores left it. -/
+local macro "this_one" : tactic => `(tactic| first
+  | exact hcur.of_near (by far) (by first | (tidy; done) | (tidy; bv_omega)) (by same)
+  | (refine Entry.at (p := {p}) ⟨?_⟩ (by first | (tidy; done) | (tidy; bv_omega)) rfl
+     simp only [List.getElem_set_self]
+     try dsimp only
+     simp only [Told]
+     (repeat' constructor) <;>
+       (first | (tidy; done) | (tidy; simp (disch := decide) only [put_word_base, State.put_word_same]))))
+
+set_option hygiene false in
+local macro "lengths" : tactic => `(tactic| try simp only [Slice.set_val_eq, List.length_set])
+
+set_option hygiene false in
+/-- What the loop left of the state it began in. -/
+local macro "wrote_in" : tactic => `(tactic| (
+  repeat (with_reducible first | refine WroteIn.jump ?_ _ | refine WroteIn.set ?_ (by decide) _ | refine WroteIn.put ?_ _ _ ?_)
+  all_goals first
+    | (with_reducible assumption)
+    | (rw [hend]; bv_omega)))
+
+set_option hygiene false in
+/-- One round, for an entry of which what the model asks is known. -/
+local macro "one_round" : tactic => `(tactic| ({known}
+  simp only [hi0] at hturn{"".join(f" h{one}" for one in ones)}
+  placed
+  have hrow : Apart entry code.size ({p}) {stride} := hclear.within (by rw [hend]; bv_omega)
+  try simp only [hst, bind_ok, lift{looked}]
+  repeat' first
+    | simp only [bind_ok, bind_assoc_eq, Aeneas.Std.bind_assoc, lift, ↓reduceIte, eq_self, Bool.true_eq_false, Bool.false_eq_true{looked}]
+    | split
+    | (with_reducible refine Gen.Returns.bind (index_mut_returns _ _) fun _ hb => ?_
+       obtain ⟨hb, rfl⟩ := hb)
+  all_goals (
+    try simp only [bind_ok, lift]
+    refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_
+    show Leads _ (R s0 {read_names} (_, i2))
+    mstep
+    walk_all {leaves}, {head}
+    all_goals (
+      subst_vars
+      try simp only [ones_or, BitVec.zero_or, UScalar.lt_equiv, Nat.not_lt, bne_iff_ne, ne_eq,
+        Decidable.not_not, UScalar.eq_equiv_bv_eq] at *
+      have hi1 : i2.val = i.val + 1 := by scalar_tac
+      first
+      | (exfalso; omega)
+      | (exfalso
+         simp only [flag_zero, flag_one, wide, BitVec.lt_def, BitVec.le_def, UScalar.le_equiv, UScalar.lt_equiv, not_le, not_lt] at *
+         bv_omega)
+      | (refine Leads.here (Or.inr ⟨by tidy, by wrote_in, ⟨fun h => ?_, fun h => ?_⟩, by lengths; scalar_tac⟩)
+         · try simp only [Slice.set_val_eq, List.length_set] at h ⊢
+           exact (hdone (by omega) (by omega)).of_near (by far) (by tidy) (by same)
+         · try simp only [Slice.set_val_eq, List.length_set] at h ⊢
+           try simp only [hi0] at ⊢
+           this_one)
+      | (refine Leads.here (Or.inl ⟨by is_loaded, by tidy, by wrote_in, hclear, {"?_, " * len(read_fields)}by lengths; exact hcount, by lengths; scalar_tac, {", ".join(["?_"] * (1 + len(ones)))}, ?_, ?_, ?_, ?_⟩)
+{"".join(f"         · {keep} | exact ⟨_, rfl, by {keep}⟩{nl}" for _ in read_fields)}{count.lstrip(nl) + nl}{"".join(count.lstrip(nl) + nl for _ in ones)}         · intro j hj
+           simp only [] at hj
+           try simp only [Slice.set_val_eq, List.length_set] at hj ⊢
+           obtain rfl : j = 0 := by scalar_tac
+           exact (htable 1 (by scalar_tac)).of_near (by far) (by simp only [↓reduceIte, Nat.succ_ne_zero]; tidy) (by same)
+         · intro h
+           exact absurd h (by scalar_tac)
+         · intro _
+           tidy
+         · intro _ h
+           try simp only [Slice.set_val_eq, List.length_set] at h ⊢
+           try simp only [hi0] at ⊢
+           this_one)))))
+
+set_option maxRecDepth 8000 in
+set_option maxHeartbeats 3200000 in
+theorem round (s0 : State) {read_args} : ∀ x s, R s0 {read_names} x s →
+    Gen.Returns ({loop['model']}.body {loop['applied']} x.1 x.2) (Goes (R s0 {read_names}) (Q s0) s) := by
+  rintro ⟨{slice_}, i⟩ s (h | ⟨hpc, hwrote, hall, hi⟩)
+  · obtain ⟨hload, hpc, hwrote, hclear, {names + ", " if names else ""}hcount, hmore, hturn{hones}, htable, hnear, hhere, hdone⟩ := h
+    have he := htable 0 (by omega)
+    simp only [Nat.add_zero, ↓reduceIte] at he
+    have hcur := he
+    obtain ⟨hf0⟩ := he{opened}
+    simp only at hwrote hclear hcount hmore hturn{hones.replace(",", "")} htable hnear hhere hdone ⊢
+    have hend : {other0} = {other} := (hwrote.get (by decide)).symm
+    unfold {loop['model']}.body
+    simp only []
+    split
+    case isFalse hc => exact absurd (by scalar_tac) hc
+    refine Gen.Returns.bind (index_returns _ _) fun entry ⟨_, he⟩ => ?_
+    subst he
+    first | (rcases hst : {slice_}.val[i.val].{told[1]} with {told[2]} <;> rcases (show i.val = 0 ∨ i.val = 1 by omega) with hi0 | hi0 <;> one_round) | fail "refused"
+  · try simp only at hi hall hwrote ⊢
+    unfold {loop['model']}.body
+    try simp only []
+    split
+    case isTrue hc => exact absurd hc (by scalar_tac)
+    exact Gen.Returns.ok_iff.mpr (Leads.here ⟨hpc, hwrote, hall⟩)
+
+/-- The loop: where the model's loop returns a slice, the machine arrives
+behind the loop with that slice as its table in memory, and has written
+nothing else. -/
+theorem loop {read_args} ({slice_} : Slice {element}) (i : Usize) (s0 s : State)
+    (h : R s0 {read_names} ({slice_}, i) s) :
+    Gen.Returns ({loop['model']} {loop['call']}) fun r => Leads s (Q s0 r) :=
+  loop_leads _ (R s0 {read_names}) (Q s0) (fun ⟨a, b⟩ s h => round s0 {read_names} (a, b) s h) ({slice_}, i) s h
+
+#print axioms loop
+
+end MC.Find.{image}.{name}
+"""
+
+
+def stores_text(image, name, loop, registers, moving, reads, definitions, told, read_fields, read_args, read_names, known,
+                opened, looked):
+    """The Lean file for a loop that changes entries of its table: what
+    the theorem says of memory is the table of the model's result."""
+    nl = "\n"
+    slice_, element = loop["slice"]
+    stride, head, leaves = loop["stride"], f"{loop['head']:#x}#32", f"{loop['leaves']:#x}#32"
+    p = f"s.get {r(moving)}"
+    end, end0 = (f"s.get {r(loop['end'])}", f"s0.get {r(loop['end'])}") if loop["end"] else (None, None)
+    if len(loop["entry"]) != 1 or not told or any("s.mem" in d or "b (" in d for d in definitions):
+        raise ValueError("the entries are more than one field with cases, of words")
+    offsets = sorted({int(g) for d in definitions for g in re.findall(r"w \(p \+ (\d+)#32\)", d)})
+    if any(o + 4 > stride for o in offsets):
+        raise ValueError("a field lies before the place that the register moves through")
+    # Borrowing an entry to change it is a step of its own in the proof.
+    looked = looked.replace(", Slice.index_mut_usize", "")
+    area = lambda x: f"({end0} - BitVec.ofNat 32 ({stride} * {x}.val.length)) ({stride} * {x}.val.length)"
+    wrote = "WroteIn [" + ", ".join(r(reg) for reg in loop["wrote"]) + "]"
+    names = ", ".join(f"h{n}" for n, _ in read_fields)
+    keep = "first | rfl | (tidy; done) | (tidy; with_reducible assumption)"
+    said = "".join(f', `{bare(v)}` in `{" and ".join(regs)}`' for v, _, _, regs in reads if regs)
+    if loop["twice"]:
+        return stores_twice_text(image, name, loop, registers, moving, reads, definitions, told, read_fields, read_args,
+                                 read_names, known, opened, looked, offsets, wrote, names, keep, said)
+    return stores_header(image, name, loop, registers, moving, definitions, told, offsets, said) + f"""/-- At the first instruction, with entries left: those from here on, and
 those that the loop has passed, as the model has them now. -/
 structure Head (s0 : State) {read_args} (x : Slice {element} × Usize) (s : State) : Prop where
   loaded : Loaded s.mem entry code

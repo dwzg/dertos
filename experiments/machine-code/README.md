@@ -1103,7 +1103,7 @@ addresses, in other registers, and two of them in the other form:
 | the same, where no time is left to keep to | 0x800059ac | 1 | 1 | 0 | 0x800059ea | 1 | 1 | 0 |
 | `idle::expected`: a task waits for a device that can wake it (a second table) | 0x80005942 | 6 | 1 | 5 | 0x80005980 | 2 | 1 | 1 |
 | `kernel::waits_permitted`: every waiting task has a channel (the loop of `permitted` inside) | 0x80004ea8 | 1 | 1 | 0 | 0x80004f64 | 2 | 1 | 1 |
-| `timer::wake_expired`: tasks whose time has come can run again (it stores; unrolled in `check`) | 0x8000578c | | | | 0x800057b0 | 2 | 1 | 1 |
+| `timer::wake_expired`: tasks whose time has come can run again (it stores; unrolled in `check`) | 0x8000578c | 2 | 1 | 1 | 0x800057b0 | 2 | 1 | 1 |
 
 In the kernel of `ipc` the debug information ties no loop of the machine
 to the most urgent task; why was not looked into.
@@ -1144,10 +1144,12 @@ that the words stored are words of the entry of that round, that they
 are what the model's new entry is in memory, and that every other entry
 is apart from them. That entries of a table are apart is proven once,
 not per file. In `check` the compiler unrolled this loop for two
-entries; that form with stores is not covered.
+entries; there the table is the two entries, the second where a register
+says and the first one entry before it, and no assumption about the end
+of the address space is needed.
 
-Thirty-three loops, 485 ways, thirty-three proven, two more that say
-less, and 450 refused; for no loop two ways that do not differ in what they
+Thirty-four loops, 487 ways, thirty-four proven, two more that say
+less, and 451 refused; for no loop two ways that do not differ in what they
 say. Each theorem says: from a state at the first instruction in which
 the table lies in memory as described and the registers hold the model's
 values, if the loop that Aeneas made of the source returns a value, the
@@ -1169,9 +1171,9 @@ of that: the compiler made one form of them in `check` and the other in
 
 What this does not show:
 
-- **One loop of the core in `check`.** 18 of 19 there, 15 of 15 in
-  `ipc`. The one left is listed by the tool with the reason: waking
-  tasks, which stores and which the compiler unrolled for two entries.
+- **Nothing of the core's loops in these two kernels.** 19 of 19 in
+  `check`, 15 of 15 in `ipc`. Other kernels and other forms that a
+  compiler may choose are not tried.
 - **A value that is not kept.** Where the code drops a value of the
   model, the theorem says nothing of it. That the code after the loop
   does not need it is not shown.
@@ -1186,14 +1188,14 @@ What this does not show:
   numbers that the tool read off the code before it; that this code makes
   that state, and what the code after the loop does with the result, is
   the walk of the sections above, which is still by hand.
-- **Memory that changes, in one form only.** The loop that stores is
-  covered where a register moves through the entries and the stores are
-  words of the entry at that register, and where an entry is one field
-  with cases. The area that the theorem leaves open is as long as the
+- **Memory that changes, in two forms only.** The loop that stores is
+  covered where a register moves through the entries (or, unrolled, is
+  at one of two) and the stores are words of the entry at that register,
+  and where an entry is one field with cases. The area that the theorem leaves open is as long as the
   table and ends where the register stops, which is as far behind the
-  table's end as the register points into an entry (24 bytes here): of
-  those bytes the theorem says nothing, though the loop does not write
-  them.
+  table's end as the register points into an entry (24 bytes in `ipc`):
+  of those bytes the theorem says nothing, though the loop does not
+  write them.
 - **Two builds of one compiler.** Another version of the compiler, or
   another target, is not tried.
 
