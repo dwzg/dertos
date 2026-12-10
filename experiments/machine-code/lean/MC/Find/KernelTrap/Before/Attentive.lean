@@ -1,5 +1,7 @@
 import MC.Find.KernelTrap.Attentive
 import MC.Find.Entered
+import MC.Find.Meets
+import DeRTOS.Proofs.Kernel
 
 /-!
 # From 0x80004ef2 to behind the loop at 0x80004ef8, against `kernel.attentive`
@@ -93,6 +95,19 @@ theorem called (tasks : Slice Task) (s : State) (h : Before tasks s) :
     (loop tasks true 0#usize u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩
 
-#print axioms called
+section
+open DeRTOS.Spec DeRTOS.Proofs
+
+/-- With what is proven of the source: from 0x80004ef2 the model's
+function returns a value, the specification of the core holds of it
+(`attentive_spec`), and the machine arrives behind the loop with it. -/
+theorem computes (tasks : Slice Task) (s : State) (h : Before tasks s) :
+    kernel.attentive tasks ⦃ r =>
+      (r = true ↔ Attentive tasks.val) ∧ Leads s (Behind s r) ⦄ :=
+  meets (DeRTOS.Proofs.attentive_spec tasks) (called tasks s h)
+
+end
+
+#print axioms computes
 
 end MC.Find.KernelTrap.Attentive

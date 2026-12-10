@@ -1,5 +1,7 @@
 import MC.Find.IpcTrap.Wake_expired
 import MC.Find.Entered
+import MC.Find.Meets
+import DeRTOS.Proofs.Kernel
 
 /-!
 # From 0x800057a4 to behind the loop at 0x800057b0, against `timer.wake_expired`
@@ -145,6 +147,19 @@ theorem called (now : U64) (tasks : Slice Task) (s : State) (h : Before now task
     (loop now tasks 0#usize u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, (by rw [← he11]; exact WroteIn.after hw hw2 (by decide) (by decide)), hv⟩
 
-#print axioms called
+section
+open DeRTOS.Spec DeRTOS.Proofs
+
+/-- With what is proven of the source: from 0x800057a4 the model's
+function returns a value, the specification of the core holds of it
+(`wake_expired_spec`), and the machine arrives behind the loop with it. -/
+theorem computes (now : U64) (tasks : Slice Task) (s : State) (h : Before now tasks s) :
+    timer.wake_expired tasks now ⦃ r =>
+      (r.val = tasks.val.map (wake now.val)) ∧ Leads s (Behind s r) ⦄ :=
+  meets (DeRTOS.Proofs.wake_expired_spec tasks now) (called now tasks s h)
+
+end
+
+#print axioms computes
 
 end MC.Find.IpcTrap.Wake_expired

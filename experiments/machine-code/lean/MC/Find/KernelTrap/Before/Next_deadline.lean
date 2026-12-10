@@ -1,5 +1,7 @@
 import MC.Find.KernelTrap.Next_deadline
 import MC.Find.Entered
+import MC.Find.Meets
+import DeRTOS.Proofs.Kernel
 
 /-!
 # From 0x80005828 to behind the loop at 0x80005832, against `timer.next_deadline`
@@ -108,6 +110,19 @@ theorem called (tasks : Slice Task) (s : State) (h : Before tasks s) :
     (loop tasks none 0#usize u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩
 
-#print axioms called
+section
+open DeRTOS.Spec DeRTOS.Proofs
+
+/-- With what is proven of the source: from 0x80005828 the model's
+function returns a value, the specification of the core holds of it
+(`next_deadline_spec`), and the machine arrives behind the loop with it. -/
+theorem computes (tasks : Slice Task) (s : State) (h : Before tasks s) :
+    timer.next_deadline tasks ⦃ r =>
+      (NextDeadline tasks.val (deadline r)) ∧ Leads s (Behind s r) ⦄ :=
+  meets (DeRTOS.Proofs.next_deadline_spec tasks) (called tasks s h)
+
+end
+
+#print axioms computes
 
 end MC.Find.KernelTrap.Next_deadline

@@ -1,5 +1,7 @@
 import MC.Find.KernelTrap.Entry_of
 import MC.Find.Entered
+import MC.Find.Meets
+import DeRTOS.Proofs.Kernel
 
 /-!
 # From 0x80005388 to behind the loop at 0x8000539c, against `kernel.entry_of`
@@ -99,6 +101,19 @@ theorem called (interrupts : Slice Interrupt) (line : U32) (s : State) (h : Befo
     (loop interrupts line none 0#usize u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩
 
-#print axioms called
+section
+open DeRTOS.Spec DeRTOS.Proofs
+
+/-- With what is proven of the source: from 0x80005388 the model's
+function returns a value, the specification of the core holds of it
+(`entry_of_spec`), and the machine arrives behind the loop with it. -/
+theorem computes (interrupts : Slice Interrupt) (line : U32) (s : State) (h : Before interrupts line s) :
+    kernel.entry_of interrupts line ⦃ r =>
+      (r = entryOf interrupts.val line) ∧ Leads s (Behind s line r) ⦄ :=
+  meets (DeRTOS.Proofs.entry_of_spec interrupts line) (called interrupts line s h)
+
+end
+
+#print axioms computes
 
 end MC.Find.KernelTrap.Entry_of

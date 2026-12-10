@@ -1,5 +1,7 @@
 import MC.Find.KernelTrap.Expected
 import MC.Find.Entered
+import MC.Find.Meets
+import DeRTOS.Proofs.Kernel
 
 /-!
 # From 0x8000592e to behind the loop at 0x80005942, against `idle.expected`
@@ -136,6 +138,19 @@ theorem called (interrupts : Slice Interrupt) (tasks : Slice task.Task) (s : Sta
     (loop interrupts tasks false 0#usize u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩
 
-#print axioms called
+section
+open DeRTOS.Spec DeRTOS.Proofs
+
+/-- With what is proven of the source: from 0x8000592e the model's
+function returns a value, the specification of the core holds of it
+(`expected_spec`), and the machine arrives behind the loop with it. -/
+theorem computes (interrupts : Slice Interrupt) (tasks : Slice task.Task) (s : State) (h : Before interrupts tasks s) :
+    idle.expected tasks interrupts ⦃ r =>
+      (r = true ↔ Expected tasks.val interrupts.val) ∧ Leads s (Behind s r) ⦄ :=
+  meets (DeRTOS.Proofs.expected_spec tasks interrupts) (called interrupts tasks s h)
+
+end
+
+#print axioms computes
 
 end MC.Find.KernelTrap.Expected

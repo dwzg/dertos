@@ -211,7 +211,10 @@ application. It comes after the phase with real hardware.
   (`tools/enter.py`) joins the straight code before each loop to its
   theorem: all 34 then begin before the registers are set and are about
   the model's function, the one that the proofs of the core are about;
-  32 wrong statements are refused. The template covers a loop
+  32 wrong statements are refused. Each is joined with the core's
+  specification of that function (one lemma for all): the machine
+  arrives with a value of which the specification holds, with no
+  condition on the model left. The template covers a loop
   that moves a register through a table, one that counts in a register
   and one unrolled for two entries; values of one, two and three
   registers, two values at once, a record of which the code keeps some

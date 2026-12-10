@@ -1,5 +1,7 @@
 import MC.Find.IpcTrap.Bound2
 import MC.Find.Entered
+import MC.Find.Meets
+import DeRTOS.Proofs.Kernel
 
 /-!
 # From 0x800059aa to behind the loop at 0x800059b2, against `idle.bound`
@@ -98,6 +100,19 @@ theorem called (tasks : Slice Task) (least : Usize) (s : State) (h : Before task
     (loop tasks least 0#usize u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩
 
-#print axioms called
+section
+open DeRTOS.Spec DeRTOS.Proofs
+
+/-- With what is proven of the source: from 0x800059aa the model's
+function returns a value, the specification of the core holds of it
+(`bound_spec`), and the machine arrives behind the loop with it. -/
+theorem computes (tasks : Slice Task) (least : Usize) (s : State) (h : Before tasks least s) :
+    idle.bound tasks least ⦃ r =>
+      (BoundUpTo tasks.val least.val r.val) ∧ Leads s (Behind s r) ⦄ :=
+  meets (DeRTOS.Proofs.bound_spec tasks least) (called tasks least s h)
+
+end
+
+#print axioms computes
 
 end MC.Find.IpcTrap.Bound2

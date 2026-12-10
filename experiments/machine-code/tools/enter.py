@@ -24,6 +24,7 @@ import trial
 
 HERE = pathlib.Path(__file__).resolve().parent.parent
 MODEL = HERE.parent.parent / "proofs/DeRTOS/Extracted/DertosCore.lean"
+PROOFS = HERE.parent.parent / "proofs/DeRTOS/Proofs"
 REG = outline.REG if isinstance(outline.REG, (list, tuple)) else outline.REG.split()
 WORD = 2**32
 SIGN = {"add": "+", "sub": "-", "and": "&&&", "or": "|||", "xor": "^^^"}
@@ -140,6 +141,23 @@ def binders(text):
 def parts(x, n):
     """How the `n` parts of a tuple `x` are written."""
     return [x + ".2" * k + (".1" if k < n - 1 else "") for k in range(n)]
+
+
+def specification(function, given):
+    """What is proven of a function of the model in the proofs of the
+    core: the theorem's name, and what it says of the value `r` that the
+    function returns, in the names `given` for the function's arguments."""
+    short = function.split(".")[-1]
+    for file in sorted(PROOFS.glob("*.lean")):
+        m = re.search(rf"^theorem {short}_spec (.*?) :\s*{re.escape(function)} ([^⦃]*?)\s*⦃ r =>\s*(.*?) ⦄ := by",
+                      file.read_text(), re.M | re.S)
+        if m and len(m.group(2).split()) == len(given):
+            post = " ".join(m.group(3).split())
+            names = dict(zip(m.group(2).split(), given))
+            post = re.sub(r"(?<![\w.«])(" + "|".join(re.escape(n) for n in names) + r")(?![\w»])",
+                          lambda g: names[g.group(1)], post)
+            return f"DeRTOS.Proofs.{short}_spec", post
+    raise ValueError("no specification of the model's function is found in the proofs of the core")
 
 
 def text(image, name, code, free=(), wrong=False):
@@ -261,10 +279,14 @@ def text(image, name, code, free=(), wrong=False):
         raise ValueError("the arguments of the loop's theorem are not read")
     head_names = " ".join(names)
     arg_names = " ".join(binders(args))
+    given = [named[p] for p in params]
+    proven, post = specification(function, given)
     xterm = "(" + ", ".join(xs) + ")"
     nl = "\n"
     return f"""import MC.Find.{image}.{name}
 import MC.Find.Entered
+import MC.Find.Meets
+import DeRTOS.Proofs.Kernel
 
 /-!
 # From {first:#x} to behind the loop at {head:#x}, against `{function}`
@@ -309,13 +331,26 @@ theorem reaches {args} (s : State) (h : Before {arg_names} s) :
 /-- From {first:#x}: where the model's function returns a value, the
 machine arrives behind the loop with that value. -/
 theorem called {args} (s : State) (h : Before {arg_names} s) :
-    Gen.Returns ({function} {" ".join(named[p] for p in params)}) fun r => Leads s (Behind s {qnames}r) := by
+    Gen.Returns ({function} {" ".join(given)}) fun r => Leads s (Behind s {qnames}r) := by
   unfold {function}
   exact returns_after (reaches {arg_names} s h) fun u ⟨hu, hw{"".join(f", he{n}" for n in places)}⟩ =>
     (loop {" ".join(show(n) for n in loop_names)} u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, {join}, hv⟩
 
-#print axioms called
+section
+open DeRTOS.Spec DeRTOS.Proofs
+
+/-- With what is proven of the source: from {first:#x} the model's
+function returns a value, the specification of the core holds of it
+(`{proven.split(".")[-1]}`), and the machine arrives behind the loop with it. -/
+theorem computes {args} (s : State) (h : Before {arg_names} s) :
+    {function} {" ".join(given)} ⦃ r =>
+      ({post}) ∧ Leads s (Behind s {qnames}r) ⦄ :=
+  meets ({proven} {" ".join(given)}) (called {arg_names} s h)
+
+end
+
+#print axioms computes
 
 end MC.Find.{image}.{name}
 """
@@ -342,6 +377,7 @@ def main():
         if only and name not in only:
             continue
         checked("MC/Find/Entered")
+        checked("MC/Find/Meets")
         checked(f"MC/Find/{image}/{name}")
         try:
             cases.append((name, text(image, name, code)))

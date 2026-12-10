@@ -1,5 +1,7 @@
 import MC.Find.IpcTrap.Deepest
 import MC.Find.Entered
+import MC.Find.Meets
+import DeRTOS.Proofs.Kernel
 
 /-!
 # From 0x8000591c to behind the loop at 0x8000592e, against `idle.deepest`
@@ -124,6 +126,19 @@ theorem called (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64) 
     (loop sleeps bound spare 0#usize 0#u64 0#usize u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩
 
-#print axioms called
+section
+open DeRTOS.Spec DeRTOS.Proofs
+
+/-- With what is proven of the source: from 0x8000591c the model's
+function returns a value, the specification of the core holds of it
+(`deepest_spec`), and the machine arrives behind the loop with it. -/
+theorem computes (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64) (s : State) (h : Before sleeps bound spare s) :
+    idle.deepest sleeps bound spare ⦃ r =>
+      (DeepestUpTo sleeps.val bound.val (deadline spare) sleeps.val.length r.1.val r.2.val) ∧ Leads s (Behind s r) ⦄ :=
+  meets (DeRTOS.Proofs.deepest_spec sleeps bound spare) (called sleeps bound spare s h)
+
+end
+
+#print axioms computes
 
 end MC.Find.IpcTrap.Deepest

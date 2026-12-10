@@ -1,5 +1,7 @@
 import MC.Find.KernelTrap.Most_urgent
 import MC.Find.Entered
+import MC.Find.Meets
+import DeRTOS.Proofs.Kernel
 
 /-!
 # From 0x80004f2a to behind the loop at 0x80004f36, against `sched.most_urgent`
@@ -137,6 +139,19 @@ theorem called (tasks : Slice Task) (receiver : Option Usize) (s : State) (h : B
     (loop tasks receiver none 0#usize u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩
 
-#print axioms called
+section
+open DeRTOS.Spec DeRTOS.Proofs
+
+/-- With what is proven of the source: from 0x80004f2a the model's
+function returns a value, the specification of the core holds of it
+(`most_urgent_spec`), and the machine arrives behind the loop with it. -/
+theorem computes (tasks : Slice Task) (receiver : Option Usize) (s : State) (h : Before tasks receiver s) :
+    sched.most_urgent tasks receiver ⦃ r =>
+      (MostUrgent (Wanted receiver) tasks.val (answer r)) ∧ Leads s (Behind s r) ⦄ :=
+  meets (DeRTOS.Proofs.most_urgent_spec tasks receiver) (called tasks receiver s h)
+
+end
+
+#print axioms computes
 
 end MC.Find.KernelTrap.Most_urgent

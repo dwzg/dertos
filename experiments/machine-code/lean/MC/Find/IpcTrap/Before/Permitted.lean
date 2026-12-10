@@ -1,5 +1,7 @@
 import MC.Find.IpcTrap.Permitted
 import MC.Find.Entered
+import MC.Find.Meets
+import DeRTOS.Proofs.Kernel
 
 /-!
 # From 0x80004f88 to behind the loop at 0x80004f8e, against `kernel.permitted`
@@ -117,6 +119,19 @@ theorem called (channels : Slice Channel) («from» : Usize) («to» : Usize) (s
     (loop channels «from» «to» false 0#usize u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩
 
-#print axioms called
+section
+open DeRTOS.Spec DeRTOS.Proofs
+
+/-- With what is proven of the source: from 0x80004f88 the model's
+function returns a value, the specification of the core holds of it
+(`permitted_spec`), and the machine arrives behind the loop with it. -/
+theorem computes (channels : Slice Channel) («from» : Usize) («to» : Usize) (s : State) (h : Before channels «from» «to» s) :
+    kernel.permitted channels «from» «to» ⦃ r =>
+      (r = true ↔ Permitted channels.val «from».val «to».val) ∧ Leads s (Behind s r) ⦄ :=
+  meets (DeRTOS.Proofs.permitted_spec channels «from» «to») (called channels «from» «to» s h)
+
+end
+
+#print axioms computes
 
 end MC.Find.IpcTrap.Permitted
