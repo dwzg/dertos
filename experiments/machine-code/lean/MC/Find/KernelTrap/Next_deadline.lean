@@ -66,7 +66,7 @@ set_option hygiene false in
 /-- The value that the model has now is the one in the registers. -/
 local macro "value_holds" : tactic => `(tactic| first
   | (tidy; done)
-  | (tidy; first | (with_reducible assumption) | bv_omega | choices)
+  | (tidy; (first | (with_reducible assumption) | bv_omega | choices))
   | (simp only [Kept]; (try simp only [hi0]); first | (tidy; done) | (and_intros <;> first | (tidy; done) | (tidy; first | (with_reducible assumption) | bv_omega | choices | scalar_tac)) | (exfalso; choices)))
 
 set_option hygiene false in
@@ -86,7 +86,12 @@ local macro "one_round" : tactic => `(tactic| (
        rcases first_or_second hb with hb0 | hb0 <;> simp only [hb0] at *)
   all_goals (
     try simp only [bind_ok, lift]
-    refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_
+    first
+      | (refine Gen.Returns.bind (add_returns _ _) fun n2 hn2 => ?_
+         try dsimp only
+         try simp only [bind_ok, lift]
+         refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
+      | (refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
     show Leads s (R tasks  (_, i2))
     mstep
     walk_all 0x80005886#32, 0x80005832#32
@@ -135,7 +140,7 @@ theorem round (tasks : Slice Task)  : ∀ x s, R tasks  x s →
     exact Gen.Returns.ok_iff.mpr (Leads.here ⟨hpc, hl⟩)
 
 /-- The loop: where the model's loop returns a value, the machine arrives
-behind the loop with that value in `a3 and s11 and s4`. -/
+behind the loop with what this file says of that value in the registers. -/
 theorem loop (tasks : Slice Task)  (earliest : Option U64) (i : Usize) (s : State)
     (h : R tasks  (earliest, i) s) :
     Gen.Returns (timer.next_deadline_loop tasks  earliest i) fun r => Leads s (Q r) :=

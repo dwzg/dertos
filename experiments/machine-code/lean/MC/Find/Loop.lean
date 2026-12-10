@@ -87,6 +87,14 @@ theorem flag_zero (c : Prop) [Decidable c] : (if c then 1#32 else 0#32) = 0#32 �
 theorem flag_one (c : Prop) [Decidable c] : (if c then 1#32 else 0#32) = 1#32 ↔ c := by
   by_cases h : c <;> simp [h]
 
+/-- Two comparisons joined, read back. -/
+theorem flags_zero (c d : Prop) [Decidable c] [Decidable d] :
+    ((if c then 1#32 else 0#32) &&& (if d then 1#32 else 0#32)) = 0#32 ↔ ¬(c ∧ d) := by
+  by_cases h : c <;> by_cases k : d <;> simp [h, k]
+
+/-- The number one of the model. -/
+theorem one_usize : (1#usize : Aeneas.Std.Usize).val = 1 := by scalar_tac
+
 /-- A place in a table of two entries is the first or the second. -/
 theorem first_or_second {n : Nat} (h : n < 2) : n = 0 ∨ n = 1 := by omega
 
@@ -117,7 +125,7 @@ def wide (low high : Word) : Nat := low.toNat + 4294967296 * high.toNat
 every choice apart; where a choice cannot be, by what the words are as
 bits, and then as numbers. -/
 macro "choices" : tactic => `(tactic|
-  (try simp only [lt_one, flag_zero, flag_one, or_one_and_one, zero_u32, BitVec.or_eq_zero_iff, BitVec.xor_eq_zero_iff, andn_zero] at *
+  (try simp only [lt_one, flags_zero, flag_zero, flag_one, or_one_and_one, zero_u32, BitVec.or_eq_zero_iff, BitVec.xor_eq_zero_iff, andn_zero] at *
    repeat' split
    all_goals first
      | (with_reducible rfl)
@@ -128,7 +136,7 @@ macro "choices" : tactic => `(tactic|
         simp only [UScalar.eq_equiv_bv_eq, UScalar.bv_and] at *
         simp_all; done)
      | (exfalso
-        simp only [wide, ← BitVec.toNat_inj, BitVec.lt_def, BitVec.le_def, BitVec.toNat_setWidth, UScalar.bv_toNat, UScalar.eq_equiv, not_and] at *
+        simp only [wide, ← BitVec.toNat_inj, BitVec.lt_def, BitVec.le_def, BitVec.toNat_setWidth, UScalar.bv_toNat, UScalar.eq_equiv, UScalar.lt_equiv, decide_eq_true_eq, not_and] at *
         first | (simp_all; done) | omega)))
 
 end MC.Find

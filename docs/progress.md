@@ -201,15 +201,16 @@ application. It comes after the phase with real hardware.
   that Aeneas made of the source, by one theorem proven once and one proof
   script for all. The tool writes the description of a loop itself, from
   the model, the instructions and the debug information, the layout of a
-  task's state included. Ten loops of the source are found in each of two
-  kernels, where the compiler put them at other places, in other
-  registers and two of them in another form, and four more in one of the
-  two: 362 ways, twenty-four proven, 336 refused. The template covers a
-  loop that moves a register through a table and one unrolled for two
-  entries, values of one, two and three registers, a record of which the
-  code keeps some fields, and a second read of the table at a place that
-  the value names. The other loops of the core, 5 of 19 and 5 of 15, are
-  not tried.
+  task's state included. Twelve loops of the source are found in each of
+  two kernels, where the compiler put them at other places, in other
+  registers and some in another form, and four more in one of the two:
+  472 ways, twenty-eight proven, 442 refused. The template covers a loop
+  that moves a register through a table, one that counts in a register
+  and one unrolled for two entries; values of one, two and three
+  registers, two values at once, a record of which the code keeps some
+  fields, a value that the code does not keep; and a second read of the
+  table at a place that the value names. The other loops of the core, 3
+  of 19 and 3 of 15, are not tried: two have a loop inside, one stores.
 
 ## The phase with real hardware (begun)
 

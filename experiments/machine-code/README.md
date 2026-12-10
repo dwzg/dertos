@@ -1094,6 +1094,8 @@ addresses, in other registers, and two of them in the other form:
 | the same, a fourth time | 0x800057ea | 2 | 1 | 1 | | | | |
 | `kernel::entry_of`: the entry of an interrupt line | 0x8000539c | 72 | 1 | 71 | 0x80005416 | 72 | 1 | 71 |
 | the same, where only the owner is used afterwards | 0x8000547e | 48 | 1 | 46 | 0x800054fa | 48 | 1 | 46 |
+| `idle::deepest`: the deepest sleep that is in time | 0x800059e8 | 54 | 1 | 53 | 0x8000592e | 54 | 1 | 53 |
+| the same, where no time is left to keep to | 0x800059ac | 1 | 1 | 0 | 0x800059ea | 1 | 1 | 0 |
 
 In the kernel of `ipc` the debug information ties no loop of the machine
 to the most urgent task; why was not looked into.
@@ -1105,8 +1107,16 @@ the code keeps one field of three; two ways hold, of which one says less
 than the other and is not counted. There the theorem says nothing of the
 field that is not kept.
 
-Twenty-four loops, 362 ways, twenty-four proven, two more that say less,
-and 336 refused; for no loop two ways that do not differ in what they
+The loop of the deepest sleep goes round in a third form: a register
+counts the rounds up to one that holds how many there are, and the
+entries are read through one more register that moves, or not read at
+all. It carries two values, the depth and a time of 64 bits, and reads a
+time that is there or not. In the last row the code is made for the case
+that this time is not there: it loads nothing and keeps the depth alone,
+so there is one way, and the theorem says nothing of the second value.
+
+Twenty-eight loops, 472 ways, twenty-eight proven, two more that say
+less, and 442 refused; for no loop two ways that do not differ in what they
 say. Each theorem says: from a state at the first instruction in which
 the table lies in memory as described and the registers hold the model's
 values, if the loop that Aeneas made of the source returns a value, the
@@ -1115,7 +1125,7 @@ axioms of Lean, no solver.
 
 A way that does not hold is refused at the first case of a round that
 fails, in about ten seconds; a way that holds takes up to a minute. With
-six checks at once `check` takes nine minutes and `ipc` seven.
+six checks at once `check` takes eleven minutes and `ipc` nine.
 Checking the files that were kept is part of `./check.sh`.
 
 Nothing differs between the two kernels: not the template, not the
@@ -1125,11 +1135,14 @@ of that: the compiler made one form of them in `check` and the other in
 
 What this does not show:
 
-- **The other loops of the core.** 5 of 19 in `check`, 5 of 15 in `ipc`,
-  listed by the tool with the reason. Read in `check`, they are: the
-  deepest sleep (two; two values, and one of the two loops loads nothing,
-  so it is made for a case); a loop with a loop of the model inside
-  (two); waking tasks (one; it stores). None of those was tried.
+- **The other loops of the core.** 3 of 19 in `check`, 3 of 15 in `ipc`,
+  listed by the tool with the reason. Read in `check`, they are: a loop
+  with a loop of the model inside (two); waking tasks (one; it stores).
+  None of those was tried: the first needs the theorem of one loop used
+  inside another, the second a statement about memory.
+- **A value that is not kept.** Where the code drops a value of the
+  model, the theorem says nothing of it. That the code after the loop
+  does not need it is not shown.
 - **A table of two entries, where the model reads it by a number.** The
   second read of the table is only covered in the unrolled form, where
   the place is the first entry or the second.

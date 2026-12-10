@@ -55,7 +55,7 @@ set_option hygiene false in
 /-- The value that the model has now is the one in the registers. -/
 local macro "value_holds" : tactic => `(tactic| first
   | (tidy; done)
-  | (tidy; first | (with_reducible assumption) | bv_omega | choices)
+  | (tidy; (first | (with_reducible assumption) | bv_omega | choices))
   | (simp only [Kept]; (try simp only [hi0]); first | (tidy; done) | (and_intros <;> first | (tidy; done) | (tidy; first | (with_reducible assumption) | bv_omega | choices | scalar_tac)) | (exfalso; choices)))
 
 set_option hygiene false in
@@ -71,7 +71,12 @@ local macro "one_round" : tactic => `(tactic| (
        obtain ⟨hb, rfl⟩ := hb)
   all_goals (
     try simp only [bind_ok, lift]
-    refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_
+    first
+      | (refine Gen.Returns.bind (add_returns _ _) fun n2 hn2 => ?_
+         try dsimp only
+         try simp only [bind_ok, lift]
+         refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
+      | (refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
     show Leads s (R interrupts line (_, i2))
     mstep
     walk_all 0x8000549e#32, 0x8000547e#32
@@ -124,7 +129,7 @@ theorem round (interrupts : Slice Interrupt) (line : U32) : ∀ x s, R interrupt
     exact Gen.Returns.ok_iff.mpr (Leads.here ⟨hpc, hl⟩)
 
 /-- The loop: where the model's loop returns a value, the machine arrives
-behind the loop with that value in `a0 and =line and a3 and ?`. -/
+behind the loop with what this file says of that value in the registers. -/
 theorem loop (interrupts : Slice Interrupt) (line : U32) (found : Option config.Interrupt) (i : Usize) (s : State)
     (h : R interrupts line (found, i) s) :
     Gen.Returns (kernel.entry_of_loop interrupts line found i) fun r => Leads s (Q line r) :=

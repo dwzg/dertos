@@ -60,7 +60,7 @@ set_option hygiene false in
 /-- The value that the model has now is the one in the registers. -/
 local macro "value_holds" : tactic => `(tactic| first
   | (tidy; done)
-  | (tidy; first | (with_reducible assumption) | bv_omega | choices))
+  | (tidy; (first | (with_reducible assumption) | bv_omega | choices)))
 
 set_option hygiene false in
 /-- One round, for an entry of which what the model asks is known. -/
@@ -75,7 +75,12 @@ local macro "one_round" : tactic => `(tactic| (
        obtain ⟨hb, rfl⟩ := hb)
   all_goals (
     try simp only [bind_ok, lift]
-    refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_
+    first
+      | (refine Gen.Returns.bind (add_returns _ _) fun n2 hn2 => ?_
+         try dsimp only
+         try simp only [bind_ok, lift]
+         refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
+      | (refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
     show Leads s (R tasks last (_, i2))
     mstep
     walk_all 0x80004f42#32, 0x80004ee8#32
@@ -129,7 +134,7 @@ theorem round (tasks : Slice Task) (last : U64) : ∀ x s, R tasks last x s →
     exact Gen.Returns.ok_iff.mpr (Leads.here ⟨hpc, hl⟩)
 
 /-- The loop: where the model's loop returns a value, the machine arrives
-behind the loop with that value in `a3`. -/
+behind the loop with what this file says of that value in the registers. -/
 theorem loop (tasks : Slice Task) (last : U64) (ok1 : Bool) (i : Usize) (s : State)
     (h : R tasks last (ok1, i) s) :
     Gen.Returns (kernel.settled_loop tasks last ok1 i) fun r => Leads s (Q r) :=

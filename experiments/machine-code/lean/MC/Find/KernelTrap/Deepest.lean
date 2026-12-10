@@ -1,0 +1,120 @@
+import MC.Image.KernelTrap
+import MC.Find.Loop
+
+/-!
+# The loop at 0x800059ac against `idle.deepest_loop`
+
+Written by `tools/find.py` for `crates/dertos-core/src/idle.rs:47`: `depth` in `a1`, `wake` not kept, the entries
+through `-`, `bound` in `a0`, `spare` in `- and -`.
+-/
+
+open MC MC.Image.KernelTrap
+open Aeneas Aeneas.Std Result ControlFlow dertos_core dertos_core.task dertos_core.config
+
+namespace MC.Find.KernelTrap.Deepest
+
+
+
+/-- At the first instruction, with entries left. -/
+structure Head (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64) (x : Usize × U64 × Usize) (s : State) : Prop where
+  loaded : Loaded s.mem entry code
+  pc : s.pc = 0x800059ac#32
+  value : (s.get 11#5).toNat = x.1.val
+  r0 : (s.get 10#5).toNat = bound.val
+  r1 : spare = none
+  cnt : (s.get 12#5).toNat = x.2.2.val
+  len : (s.get 22#5).toNat = sleeps.val.length
+  more : x.2.2.val < sleeps.val.length
+
+/-- Behind the loop, with no entry left. The machine asks at the end of a
+round whether one is left, the model at its beginning. -/
+def Out (sleeps : Slice SleepState) (x : Usize × U64 × Usize) (s : State) : Prop :=
+  s.pc = 0x800059be#32 ∧ ((s.get 11#5).toNat = x.1.val) ∧ x.2.2.val = sleeps.val.length
+
+def R (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64) (x : Usize × U64 × Usize) (s : State) : Prop :=
+  Head sleeps bound spare x s ∨ Out sleeps x s
+
+def Q (r : Usize × U64) (s : State) : Prop := s.pc = 0x800059be#32 ∧ ((s.get 11#5).toNat = r.1.val)
+
+set_option hygiene false in
+/-- The value that the model has now is the one in the registers. -/
+local macro "value_holds" : tactic => `(tactic| first
+  | (tidy; done)
+  | (tidy; (first | (with_reducible assumption) | bv_omega | choices))
+  | (and_intros <;> (first | (tidy; done) | (tidy; (first | (with_reducible assumption) | bv_omega | choices | scalar_tac))))
+  | (exfalso; choices))
+
+set_option hygiene false in
+/-- One round, for an entry of which what the model asks is known. -/
+local macro "one_round" : tactic => `(tactic| (
+  try casesm* _ ∧ _
+  try simp only [hst, bind_ok, lift, idle.in_time]
+  repeat' first
+    | simp only [bind_ok, bind_assoc_eq, Aeneas.Std.bind_assoc, lift, ↓reduceIte, eq_self, Bool.true_eq_false, Bool.false_eq_true, idle.in_time]
+    | split
+    | (with_reducible refine Gen.Returns.bind (index_returns _ _) fun _ hb => ?_
+       obtain ⟨hb, rfl⟩ := hb)
+  all_goals (
+    try simp only [bind_ok, lift]
+    first
+      | (refine Gen.Returns.bind (add_returns _ _) fun n2 hn2 => ?_
+         try dsimp only
+         try simp only [bind_ok, lift]
+         refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
+      | (refine Gen.Returns.bind (add_returns _ _) fun i2 hi2 => Gen.Returns.ok_iff.mpr ?_)
+    show Leads s (R sleeps bound _ (_, _, i2))
+    mstep
+    walk_all 0x800059be#32, 0x800059ac#32
+    all_goals (
+      subst_vars
+      try simp only [ones_or, BitVec.zero_or, UScalar.lt_equiv, Nat.not_lt, bne_iff_ne, ne_eq,
+        Decidable.not_not, UScalar.eq_equiv_bv_eq] at *
+      try simp only [one_usize] at *
+      have hi1 : i2.val = i.val + 1 := by scalar_tac
+      first
+      | (exfalso; omega)
+      | (exfalso; bv_omega)
+      | (have harr : s.get 22#5 = s.get 12#5 + 1#32 := by with_reducible assumption
+         refine Leads.here (Or.inr ⟨by tidy, ?_, by first | bv_omega | scalar_tac⟩)
+         value_holds)
+      | (have harr : ¬s.get 22#5 = s.get 12#5 + 1#32 := by with_reducible assumption
+         refine Leads.here (Or.inl ⟨by is_loaded, by tidy, ?_, ?_, ?_, ?_, ?_, by first | bv_omega | scalar_tac⟩)
+         · value_holds
+         · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩
+         · first | rfl | (tidy; done) | (tidy; with_reducible assumption) | exact ⟨_, rfl, by first | rfl | (tidy; done) | (tidy; with_reducible assumption)⟩
+         · tidy; first | bv_omega | scalar_tac
+         · first | (tidy; done) | (tidy; with_reducible assumption))))))
+
+
+set_option maxRecDepth 8000 in
+set_option maxHeartbeats 3200000 in
+theorem round (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64) : ∀ x s, R sleeps bound spare x s →
+    Gen.Returns (idle.deepest_loop.body sleeps bound spare x.1 x.2.1 x.2.2) (Goes (R sleeps bound spare) (Q ) s) := by
+  rintro ⟨depth, wake, i⟩ s (h | ⟨hpc, hl, hi⟩)
+  · obtain ⟨hload, hpc, hl, hr0, hr1, hcnt, hlen, hmore⟩ := h
+    subst hr1
+    simp only at hl hcnt hlen hmore ⊢
+    unfold idle.deepest_loop.body
+    simp only []
+    split
+    case isFalse hc => exact absurd (by scalar_tac) hc
+    refine Gen.Returns.bind (index_returns _ _) fun entry ⟨_, he⟩ => ?_
+    subst he
+    first | (one_round) | fail "refused"
+  · try simp only at hl hi ⊢
+    unfold idle.deepest_loop.body
+    try simp only []
+    split
+    case isTrue hc => exact absurd hc (by scalar_tac)
+    exact Gen.Returns.ok_iff.mpr (Leads.here ⟨hpc, hl⟩)
+
+/-- The loop: where the model's loop returns a value, the machine arrives
+behind the loop with what this file says of that value in the registers. -/
+theorem loop (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64) (depth : Usize) (wake : U64) (i : Usize) (s : State)
+    (h : R sleeps bound spare (depth, wake, i) s) :
+    Gen.Returns (idle.deepest_loop sleeps bound spare depth wake i) fun r => Leads s (Q r) :=
+  loop_leads _ (R sleeps bound spare) (Q ) (fun ⟨a, b⟩ s h => round sleeps bound spare (a, b) s h) (depth, wake, i) s h
+
+#print axioms loop
+
+end MC.Find.KernelTrap.Deepest
