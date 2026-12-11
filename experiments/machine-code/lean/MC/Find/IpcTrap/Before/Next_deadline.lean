@@ -36,14 +36,14 @@ set_option maxHeartbeats 1600000 in
 /-- The code before the loop leads to the loop's first instruction, in
 the state that the loop's theorem asks for. -/
 theorem reaches (tasks : Slice Task) (s : State) (h : Before tasks s) :
-    Leads s fun u => Head u tasks (none, 0#usize) u ∧ Wrote [5#5, 6#5, 11#5, 12#5, 13#5, 16#5] s u := by
+    Leads s fun u => Head u tasks (none, 0#usize) u ∧ Wrote [5#5, 6#5, 11#5, 12#5, 13#5, 16#5] s u ∧ u.get 5#5 = s.get 11#5 ∧ u.get 12#5 = s.get 2#5 + 1288#32 ∧ u.get 13#5 = 1#32 ∧ u.get 16#5 = 3#32 := by
   have hload := h.loaded
   have hpc := h.pc
   walk_to 0x8000581c#32
   subst_vars
   refine Leads.here ?_
   try beta_reduce
-  refine ⟨⟨by is_loaded, by tidy, Wrote.none _ _, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+  refine ⟨⟨by is_loaded, by tidy, Wrote.none _ _, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
   · first | (tidy; done) | (simp only [Kept]; tidy; done) | (intro a b; exact absurd b (Nat.not_lt_zero _)) | (intro a; exact absurd a (by decide)) | (intro a b; exact absurd a (by decide))
   · first
     | (tidy; done)
@@ -93,15 +93,32 @@ theorem reaches (tasks : Slice Task) (s : State) (h : Before tasks s) :
     | (intro a; tidy; exact (by have hf := h.table a; bv_omega))
         | exact h.table
   · (repeat (with_reducible first | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _)); exact Wrote.none _ _
+  · tidy
+  · tidy
+  · tidy
+  · tidy
 
 /-- From 0x8000580e: where the model's function returns a value, the
 machine arrives behind the loop with that value. -/
 theorem called (tasks : Slice Task) (s : State) (h : Before tasks s) :
     Gen.Returns (timer.next_deadline tasks) fun r => Leads s (Behind s r) := by
   unfold timer.next_deadline
-  exact returns_after (reaches tasks s h) fun u ⟨hu, hw⟩ =>
+  exact returns_after (reaches tasks s h) fun u ⟨hu, hw, he5, he12, he13, he16⟩ =>
     (loop tasks none 0#usize u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩
+
+/-- What the code before the loop sets and the loop does not write:
+behind the loop as the code before it left it, said of the state `s0`
+at 0x8000580e. -/
+def Left (s0 s : State) : Prop := s.get 5#5 = s0.get 11#5 ∧ s.get 12#5 = s0.get 2#5 + 1288#32 ∧ s.get 13#5 = 1#32 ∧ s.get 16#5 = 3#32
+
+/-- `called`, and what the registers that the loop keeps hold. -/
+theorem leaves (tasks : Slice Task) (s : State) (h : Before tasks s) :
+    Gen.Returns (timer.next_deadline tasks) fun r => Leads s fun u => Behind s r u ∧ Left s u := by
+  unfold timer.next_deadline
+  exact returns_after (reaches tasks s h) fun u ⟨hu, hw, he5, he12, he13, he16⟩ =>
+    (loop tasks none 0#usize u u (Or.inl hu)).imp fun r hr =>
+      Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩, (hw2.get (by decide)).trans he5, (hw2.get (by decide)).trans he12, (hw2.get (by decide)).trans he13, (hw2.get (by decide)).trans he16⟩
 
 section
 open DeRTOS.Spec DeRTOS.Proofs
@@ -117,5 +134,6 @@ theorem computes (tasks : Slice Task) (s : State) (h : Before tasks s) :
 end
 
 #print axioms computes
+#print axioms leaves
 
 end MC.Find.IpcTrap.Next_deadline

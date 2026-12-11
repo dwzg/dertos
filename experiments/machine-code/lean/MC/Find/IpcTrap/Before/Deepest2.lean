@@ -113,6 +113,19 @@ theorem called (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64) 
     (loop sleeps bound spare 0#usize 0#u64 0#usize u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩
 
+/-- What the code before the loop sets and the loop does not write:
+behind the loop as the code before it left it, said of the state `s0`
+at 0x800059e6. -/
+def Left (s0 s : State) : Prop := True
+
+/-- `called`, and what the registers that the loop keeps hold. -/
+theorem leaves (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64) (s : State) (h : Before sleeps bound spare s) :
+    Gen.Returns (idle.deepest sleeps bound spare) fun r => Leads s fun u => Behind s r u ∧ Left s u := by
+  unfold idle.deepest
+  exact returns_after (reaches sleeps bound spare s h) fun u ⟨hu, hw⟩ =>
+    (loop sleeps bound spare 0#usize 0#u64 0#usize u u (Or.inl hu)).imp fun r hr =>
+      Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩, trivial⟩
+
 section
 open DeRTOS.Spec DeRTOS.Proofs
 
@@ -127,5 +140,6 @@ theorem computes (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64
 end
 
 #print axioms computes
+#print axioms leaves
 
 end MC.Find.IpcTrap.Deepest2

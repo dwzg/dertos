@@ -22,19 +22,17 @@ theorem returns_then {γ β : Type} {s : State} {P : γ → State → Prop} {Q :
     Gen.Returns (Std.bind m k) fun r => Leads s (Q r) :=
   Gen.Returns.bind hm fun b hb => returns_after hb (hk b)
 
+/-- Two things that hold of what one call of the model returns hold together. -/
+theorem returns_both {α : Type} {m : Result α} {p q : α → Prop} (hp : Gen.Returns m p)
+    (hq : Gen.Returns m q) : Gen.Returns m fun r => p r ∧ q r := by
+  cases m with
+  | ret x => exact Gen.Returns.ok_iff.mpr ⟨Gen.Returns.ok_iff.mp hp, Gen.Returns.ok_iff.mp hq⟩
+  | _ => first | exact Gen.Returns.vis | exact Gen.Returns.div | exact hp
+
 /-- What is proven of the source holds of a value that the model returns. -/
 theorem returns_of_spec {α : Type} {m : Result α} {p : α → Prop} (h : WP.spec m p) : Gen.Returns m p := by
   obtain ⟨r, rfl, hp⟩ := returned h
   exact Gen.Returns.ok_iff.mpr hp
-
-theorem Wrote.get {rs : List Reg} {t u : State} (h : Wrote rs t u) {q : Reg} (hq : q ∉ rs) :
-    u.get q = t.get q := by
-  unfold State.get
-  rw [h.2 q hq]
-
-theorem Wrote.word {rs : List Reg} {t u : State} (h : Wrote rs t u) (a : Word) : u.word a = t.word a := by
-  unfold State.word
-  rw [h.1]
 
 /-- Code that stores nothing has stored nothing outside any area. -/
 theorem Wrote.inside {rs : List Reg} {t u : State} (h : Wrote rs t u) (a : Word) (n : Nat) :

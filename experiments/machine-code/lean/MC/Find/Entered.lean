@@ -15,6 +15,16 @@ open Aeneas Aeneas.Std Result MC
 namespace MC.Find
 
 /-- What two stretches of code wrote, one after the other. -/
+theorem Wrote.get {rs : List Reg} {t u : State} (h : Wrote rs t u) {q : Reg} (hq : q ∉ rs) :
+    u.get q = t.get q := by
+  unfold State.get
+  rw [h.2 q hq]
+
+theorem Wrote.word {rs : List Reg} {t u : State} (h : Wrote rs t u) (a : Word) : u.word a = t.word a := by
+  unfold State.word
+  rw [h.1]
+
+
 theorem Wrote.then {xs ys zs : List Reg} {t u v : State} (h1 : Wrote xs t u) (h2 : Wrote ys u v)
     (ha : xs ⊆ zs) (hb : ys ⊆ zs) : Wrote zs t v :=
   ⟨h2.1.trans h1.1, fun q hq =>

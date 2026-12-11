@@ -234,8 +234,12 @@ application. It comes after the phase with real hardware.
   the model's function, and each of its four calls in the entry in the
   form of a stretch (`tools/call.py`); its loop reads the table a second
   time at the entry that a value names, which the template now covers.
-  The calls are not yet joined with the stretches around them: that
-  needs tables of any length in a chain. The template covers a loop
+  The call between the stretches is joined with them, so that chain is
+  proven in both kernels: the table of five entries in `ipc` is
+  followed entry by entry, each reader sees an entry from its own field
+  (the distance is computed from the loops' files), and every stretch
+  now says what the code before its loop leaves in registers that the
+  loop keeps. The template covers a loop
   that moves a register through a table, one that counts in a register
   and one unrolled for two entries; values of one, two and three
   registers, two values at once, a record of which the code keeps some

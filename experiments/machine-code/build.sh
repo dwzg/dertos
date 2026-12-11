@@ -75,7 +75,7 @@ if [ -f "$KERNEL" ]; then
   # calls several functions with a loop.
   python3 tools/chain.py KernelTrap "$KERNEL" idle.rest due=none
   python3 tools/chain.py KernelTrap "$KERNEL" idle.rest "due=some «at»"
-  # Only in this kernel: the other one calls `most_urgent` between the stretches.
+  # A stretch that stores, and the stretches that read its table.
   python3 tools/straight.py KernelTrap "$KERNEL" kernel.decide timer.wake_expired timer.next_deadline
   OTHER=../../target/riscv32imac-unknown-none-elf/release/ipc
   python3 tools/image.py ipc-trap IpcTrap "$OTHER" dertos_trap
@@ -95,4 +95,6 @@ if [ -f "$KERNEL" ]; then
   MC_SYMBOL=$URGENT python3 tools/find.py IpcUrgent "$OTHER" img/ipc-urgent.json
   MC_SYMBOL=$URGENT python3 tools/enter.py IpcUrgent "$OTHER"
   python3 tools/call.py IpcTrap "$OTHER" IpcUrgent $URGENT Most_urgent
+  # The same three calls as in the first kernel; one of them is that call.
+  python3 tools/straight.py IpcTrap "$OTHER" kernel.decide timer.wake_expired timer.next_deadline
 fi

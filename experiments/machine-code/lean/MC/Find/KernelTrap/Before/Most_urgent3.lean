@@ -40,14 +40,14 @@ set_option maxHeartbeats 1600000 in
 /-- The code before the loop leads to the loop's first instruction, in
 the state that the loop's theorem asks for. -/
 theorem reaches (tasks : Slice Task) (receiver : Option Usize) (s : State) (h : Before tasks receiver s) :
-    Leads s fun u => Head u tasks receiver (none, 0#usize) u ∧ Wrote [5#5, 9#5, 14#5, 15#5] s u := by
+    Leads s fun u => Head u tasks receiver (none, 0#usize) u ∧ Wrote [5#5, 9#5, 14#5, 15#5] s u ∧ u.get 5#5 = s.get 2#5 + 376#32 := by
   have hload := h.loaded
   have hpc := h.pc
   walk_to 0x8000569c#32
   subst_vars
   refine Leads.here ?_
   try beta_reduce
-  refine ⟨⟨by is_loaded, by tidy, Wrote.none _ _, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+  refine ⟨⟨by is_loaded, by tidy, Wrote.none _ _, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩
   · first | (tidy; done) | (simp only [Kept]; tidy; done) | (intro a b; exact absurd b (Nat.not_lt_zero _)) | (intro a; exact absurd a (by decide)) | (intro a b; exact absurd a (by decide))
   · first
     | ((first | (tidy; done) | (simp only [Kept]; tidy; done) | (intro a b; exact absurd b (Nat.not_lt_zero _)) | (intro a; exact absurd a (by decide)) | (intro a b; exact absurd a (by decide))); trace "FREE r0")
@@ -134,15 +134,29 @@ theorem reaches (tasks : Slice Task) (receiver : Option Usize) (s : State) (h : 
     | (intro a; tidy; exact (by have hf := h.all1 a; bv_omega))
         | exact h.all1
   · (repeat (with_reducible first | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _)); exact Wrote.none _ _
+  · tidy
 
 /-- From 0x80005692: where the model's function returns a value, the
 machine arrives behind the loop with that value. -/
 theorem called (tasks : Slice Task) (receiver : Option Usize) (s : State) (h : Before tasks receiver s) :
     Gen.Returns (sched.most_urgent tasks receiver) fun r => Leads s (Behind s r) := by
   unfold sched.most_urgent
-  exact returns_after (reaches tasks receiver s h) fun u ⟨hu, hw⟩ =>
+  exact returns_after (reaches tasks receiver s h) fun u ⟨hu, hw, he5⟩ =>
     (loop tasks receiver none 0#usize u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩
+
+/-- What the code before the loop sets and the loop does not write:
+behind the loop as the code before it left it, said of the state `s0`
+at 0x80005692. -/
+def Left (s0 s : State) : Prop := s.get 5#5 = s0.get 2#5 + 376#32
+
+/-- `called`, and what the registers that the loop keeps hold. -/
+theorem leaves (tasks : Slice Task) (receiver : Option Usize) (s : State) (h : Before tasks receiver s) :
+    Gen.Returns (sched.most_urgent tasks receiver) fun r => Leads s fun u => Behind s r u ∧ Left s u := by
+  unfold sched.most_urgent
+  exact returns_after (reaches tasks receiver s h) fun u ⟨hu, hw, he5⟩ =>
+    (loop tasks receiver none 0#usize u u (Or.inl hu)).imp fun r hr =>
+      Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩, (hw2.get (by decide)).trans he5⟩
 
 section
 open DeRTOS.Spec DeRTOS.Proofs
@@ -158,5 +172,6 @@ theorem computes (tasks : Slice Task) (receiver : Option Usize) (s : State) (h :
 end
 
 #print axioms computes
+#print axioms leaves
 
 end MC.Find.KernelTrap.Most_urgent3

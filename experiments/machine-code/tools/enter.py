@@ -270,9 +270,15 @@ def text(image, name, code, free=(), wrong=False):
     places = sorted({int(n) for n in re.findall(r"s0\.get (\d+)#5", q)})
     behind = re.sub(r"s0\.get (\d+)#5", lambda g: bracketed(was(int(g.group(1)))), behind)
     stores = "WroteIn" in q
+    # What the code before the loop sets and the loop keeps: there at the end.
+    kept_by_loop = {int(x.split("#")[0]) for x in lists[0].split(", ") if x}
+    copies = [n for n in sorted(REG.index(x) for x in wrote_before) if n not in kept_by_loop]
+    known = sorted(set(places) | set(copies))
+    left = " ∧ ".join(f"s.get {n}#5 = {was(n)}" for n in copies) or "True"
+    left_proof = ", ".join(f"(hw2.get (by decide)).trans he{n}" for n in copies) or "trivial"
     join = ("(by rw [" + ", ".join(f"← he{n}" for n in places) + "]; exact WroteIn.after hw hw2 (by decide) (by decide))"
             if stores else "Wrote.then hw hw2 (by decide) (by decide)")
-    equal = "".join(f" ∧ u.get {n}#5 = {values.term(values.get(REG[n]))}" for n in places)
+    equal = "".join(f" ∧ u.get {n}#5 = {values.term(values.get(REG[n]))}" for n in known)
     leaves = re.search(r"s\.pc = (0x[0-9a-f]+)#32", q).group(1)
 
     args = " ".join(f"({n} : {t})" for n, t in re.findall(r"\((\S+) : ([^()]+(?:\([^()]*\))?[^()]*)\)", loop_binders)
@@ -326,18 +332,31 @@ theorem reaches {args} (s : State) (h : Before {arg_names} s) :
   subst_vars
   refine Leads.here ?_
   try beta_reduce
-  refine ⟨⟨by is_loaded, by tidy, {"WroteIn" if stores else "Wrote"}.none _ {"_ _ " if stores else ""}_{", ?_" * (len(fields) - 3)}⟩, ?_{", ?_" * len(places)}⟩
+  refine ⟨⟨by is_loaded, by tidy, {"WroteIn" if stores else "Wrote"}.none _ {"_ _ " if stores else ""}_{", ?_" * (len(fields) - 3)}⟩, ?_{", ?_" * len(known)}⟩
 {nl.join(proofs)}
   · (repeat (with_reducible first | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _)); exact Wrote.none _ _
-{"".join("  · tidy" + nl for _ in places)}
+{"".join("  · tidy" + nl for _ in known)}
 /-- From {first:#x}: where the model's function returns a value, the
 machine arrives behind the loop with that value. -/
 theorem called {args} (s : State) (h : Before {arg_names} s) :
     Gen.Returns ({function} {" ".join(given)}) fun r => Leads s (Behind s {qnames}r) := by
   unfold {function}
-  exact returns_after (reaches {arg_names} s h) fun u ⟨hu, hw{"".join(f", he{n}" for n in places)}⟩ =>
+  exact returns_after (reaches {arg_names} s h) fun u ⟨hu, hw{"".join(f", he{n}" for n in known)}⟩ =>
     (loop {" ".join(show(n) for n in loop_names)} u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, {join}, hv⟩
+
+/-- What the code before the loop sets and the loop does not write:
+behind the loop as the code before it left it, said of the state `s0`
+at {first:#x}. -/
+def Left (s0 s : State) : Prop := {left}
+
+/-- `called`, and what the registers that the loop keeps hold. -/
+theorem leaves {args} (s : State) (h : Before {arg_names} s) :
+    Gen.Returns ({function} {" ".join(given)}) fun r => Leads s fun u => Behind s {qnames}r u ∧ Left s u := by
+  unfold {function}
+  exact returns_after (reaches {arg_names} s h) fun u ⟨hu, hw{"".join(f", he{n}" for n in known)}⟩ =>
+    (loop {" ".join(show(n) for n in loop_names)} u u (Or.inl hu)).imp fun r hr =>
+      Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨⟨hpc, {join}, hv⟩, {left_proof}⟩
 
 section
 open DeRTOS.Spec DeRTOS.Proofs
@@ -353,6 +372,7 @@ theorem computes {args} (s : State) (h : Before {arg_names} s) :
 end
 
 #print axioms computes
+#print axioms leaves
 
 end MC.Find.{image}.{name}
 """

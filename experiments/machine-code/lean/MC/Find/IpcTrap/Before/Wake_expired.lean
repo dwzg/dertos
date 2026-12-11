@@ -39,14 +39,14 @@ set_option maxHeartbeats 1600000 in
 /-- The code before the loop leads to the loop's first instruction, in
 the state that the loop's theorem asks for. -/
 theorem reaches (now : U64) (tasks : Slice Task) (s : State) (h : Before now tasks s) :
-    Leads s fun u => Head u now (tasks, 0#usize) u ∧ Wrote [10#5, 11#5, 12#5, 14#5, 16#5] s u ∧ u.get 11#5 = s.get 2#5 + 1280#32 := by
+    Leads s fun u => Head u now (tasks, 0#usize) u ∧ Wrote [10#5, 11#5, 12#5, 14#5, 16#5] s u ∧ u.get 11#5 = s.get 2#5 + 1280#32 ∧ u.get 12#5 = 1#32 ∧ u.get 14#5 = 3#32 ∧ u.get 16#5 = 2#32 := by
   have hload := h.loaded
   have hpc := h.pc
   walk_to 0x800057b0#32
   subst_vars
   refine Leads.here ?_
   try beta_reduce
-  refine ⟨⟨by is_loaded, by tidy, WroteIn.none _ _ _ _, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩
+  refine ⟨⟨by is_loaded, by tidy, WroteIn.none _ _ _ _, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
   · first
     | ((first | (tidy; done) | (tidy; done) | (intro a b; exact absurd b (Nat.not_lt_zero _)) | (intro a; exact absurd a (by decide)) | (intro a b; exact absurd a (by decide))); trace "FREE fits")
     | (tidy; exact h.fits)
@@ -137,15 +137,31 @@ theorem reaches (now : U64) (tasks : Slice Task) (s : State) (h : Before now tas
   · first | (tidy; done) | (tidy; done) | (intro a b; exact absurd b (Nat.not_lt_zero _)) | (intro a; exact absurd a (by decide)) | (intro a b; exact absurd a (by decide))
   · (repeat (with_reducible first | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _)); exact Wrote.none _ _
   · tidy
+  · tidy
+  · tidy
+  · tidy
 
 /-- From 0x800057a4: where the model's function returns a value, the
 machine arrives behind the loop with that value. -/
 theorem called (now : U64) (tasks : Slice Task) (s : State) (h : Before now tasks s) :
     Gen.Returns (timer.wake_expired tasks now) fun r => Leads s (Behind s r) := by
   unfold timer.wake_expired
-  exact returns_after (reaches now tasks s h) fun u ⟨hu, hw, he11⟩ =>
+  exact returns_after (reaches now tasks s h) fun u ⟨hu, hw, he11, he12, he14, he16⟩ =>
     (loop now tasks 0#usize u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, (by rw [← he11]; exact WroteIn.after hw hw2 (by decide) (by decide)), hv⟩
+
+/-- What the code before the loop sets and the loop does not write:
+behind the loop as the code before it left it, said of the state `s0`
+at 0x800057a4. -/
+def Left (s0 s : State) : Prop := s.get 11#5 = s0.get 2#5 + 1280#32 ∧ s.get 12#5 = 1#32 ∧ s.get 14#5 = 3#32 ∧ s.get 16#5 = 2#32
+
+/-- `called`, and what the registers that the loop keeps hold. -/
+theorem leaves (now : U64) (tasks : Slice Task) (s : State) (h : Before now tasks s) :
+    Gen.Returns (timer.wake_expired tasks now) fun r => Leads s fun u => Behind s r u ∧ Left s u := by
+  unfold timer.wake_expired
+  exact returns_after (reaches now tasks s h) fun u ⟨hu, hw, he11, he12, he14, he16⟩ =>
+    (loop now tasks 0#usize u u (Or.inl hu)).imp fun r hr =>
+      Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨⟨hpc, (by rw [← he11]; exact WroteIn.after hw hw2 (by decide) (by decide)), hv⟩, (hw2.get (by decide)).trans he11, (hw2.get (by decide)).trans he12, (hw2.get (by decide)).trans he14, (hw2.get (by decide)).trans he16⟩
 
 section
 open DeRTOS.Spec DeRTOS.Proofs
@@ -161,5 +177,6 @@ theorem computes (now : U64) (tasks : Slice Task) (s : State) (h : Before now ta
 end
 
 #print axioms computes
+#print axioms leaves
 
 end MC.Find.IpcTrap.Wake_expired

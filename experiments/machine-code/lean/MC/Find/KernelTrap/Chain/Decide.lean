@@ -41,12 +41,11 @@ theorem decide_eq (tasks : Slice task.Task) (channels : Slice config.Channel) (s
   unfold kernel.decide part
   first | rfl | (simp only [bind_assoc_eq, bind_ok, bind_tc_ok]; done) | (simp only [bind_assoc_eq, bind_ok, bind_tc_ok]; rfl) | (simp; done) | (simp; rfl)
 
-/-- At 0x80005782: what the first stretch asks for, and that the code
+/-- At 0x80005782: what the first stretch asks for, that the code
 lies apart from what the code between the stretches stores. -/
 structure Before (tasks1 : Slice Task) (now : U64) (s : State) : Prop where
   first : Wake_expired.Before now tasks1 s
   clear68 : Apart entry code.size (s.get 2#5 + 68#32) 4
-
 /-- Behind the last stretch: every result where its stretch leaves it,
 and of the state `s0` at 0x80005782 the memory outside the table
 and the words stored between and every register that nothing on the way writes. -/
@@ -59,14 +58,16 @@ def Behind (s0 : State) (r : (Slice Task) × (Option Usize) × (Option U64)) (s 
 theorem to_most_urgent4 {s : State} {p : Word} {t : Task} (h : Wake_expired.Entry s p t) : Most_urgent4.Entry s p t := by
   obtain ⟨h0, h1, h2, h3, h4, h5⟩ := h
   refine ⟨?_, ?_⟩ <;> first
-    | assumption
-    | (rcases hst : t.state with _ | x1 | _ | (_ | x2) | x3 | x4 <;> simp only [hst, Wake_expired.Told, Most_urgent4.Told] at h0 ⊢ <;> exact h0)
+    | (with_reducible assumption)
+    | (simp only [BitVec.add_assoc, BitVec.reduceAdd, BitVec.add_zero] at *; with_reducible assumption)
+    | (rcases hst : t.state with _ | x1 | _ | (_ | x2) | x3 | x4 <;> simp only [hst, Wake_expired.Told, Most_urgent4.Told, BitVec.add_assoc, BitVec.reduceAdd, BitVec.add_zero] at h0 ⊢ <;> exact h0)
 
 theorem to_next_deadline {s : State} {p : Word} {t : Task} (h : Wake_expired.Entry s p t) : Next_deadline.Entry s p t := by
   obtain ⟨h0, h1, h2, h3, h4, h5⟩ := h
   refine ⟨?_⟩ <;> first
-    | assumption
-    | (rcases hst : t.state with _ | x1 | _ | (_ | x2) | x3 | x4 <;> simp only [hst, Wake_expired.Told, Next_deadline.Told] at h0 ⊢ <;> exact h0)
+    | (with_reducible assumption)
+    | (simp only [BitVec.add_assoc, BitVec.reduceAdd, BitVec.add_zero] at *; with_reducible assumption)
+    | (rcases hst : t.state with _ | x1 | _ | (_ | x2) | x3 | x4 <;> simp only [hst, Wake_expired.Told, Next_deadline.Told, BitVec.add_assoc, BitVec.reduceAdd, BitVec.add_zero] at h0 ⊢ <;> exact h0)
 
 set_option maxRecDepth 8000 in
 set_option maxHeartbeats 3200000 in
@@ -81,42 +82,41 @@ theorem chain (tasks1 : Slice Task) (now : U64) (s : State) (h : Before tasks1 n
   first | have hf_near := h.first.near rfl | have hf_near := h.first.near
   first | have hf_here := h.first.here rfl | have hf_here := h.first.here
   have hclear68 := h.clear68
-  refine Gen.Returns.bind (returns_of_spec (Wake_expired.computes now tasks1 s h.first)) fun tasks2 h0 => ?_
-  obtain ⟨hspec0, hl0⟩ := h0
+  refine Gen.Returns.bind (returns_both (returns_of_spec (Wake_expired.computes now tasks1 s h.first)) (Wake_expired.leaves now tasks1 s h.first)) fun tasks2 h0 => ?_
+  obtain ⟨⟨hspec0, -⟩, hl0⟩ := h0
   have hlen0 : tasks2.val.length = tasks1.val.length := by simp [hspec0]
   refine returns_after hl0 fun u0 hq0 => ?_
-  obtain ⟨hpc_u0, hw0, hall0⟩ := hq0
+  obtain ⟨⟨hpc_u0, hw0, hall0⟩, hleft0⟩ := hq0
+  obtain ⟨hc0_11, hc0_13, hc0_16⟩ := hleft0
   have hg_u0_2 : u0.get 2#5 = s.get 2#5 := hw0.get (by decide)
   have hg_u0_21 : u0.get 21#5 = s.get 21#5 := hw0.get (by decide)
   have hg_u0_25 : u0.get 25#5 = s.get 25#5 := hw0.get (by decide)
   have hg_u0_26 : u0.get 26#5 = s.get 26#5 := hw0.get (by decide)
-  have hload_u0 : Loaded u0.mem entry code := h.first.loaded.wrote_in hw0 h.first.clear
+  have hload_u0 : Loaded u0.mem entry code := h.first.loaded.wrote_in hw0 (by first | exact h.first.clear | (rw [hlen0]; exact h.first.clear))
   have he0_u0 : Wake_expired.Entry u0 (u0.get 21#5 - 80#32) (tasks2.val[0]'(by omega)) := hall0.1 (by omega)
   have he1_u0 : Wake_expired.Entry u0 (u0.get 21#5) (tasks2.val[1]'(by omega)) := hall0.2 (by omega)
   have hs_u0 : WroteAll [] [(s.get 2#5 + 68#32, 4)] u0 u0 := WroteAll.none _ _ _
   have hb1 : Most_urgent4.Before tasks2 none u0 := by
     refine ⟨hload_u0, hpc_u0, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · first | rfl | assumption | omega | ((try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26]); first | assumption | bv_omega | omega)
-    · first | rfl | assumption | omega | ((try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26]); first | assumption | bv_omega | omega)
-    · first | rfl | assumption | omega | ((try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26]); first | assumption | bv_omega | omega)
-    · first
-      | (intro j hj
-         rcases (show j = 0 ∨ j = 1 by omega) with rfl | rfl <;> first | (refine (to_most_urgent4 he0_u0).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26]); first | done | bv_omega))) | (refine (to_most_urgent4 he1_u0).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26]); first | done | bv_omega))))
-      | (intro _
-         first | (refine (to_most_urgent4 he0_u0).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26]); first | done | bv_omega))) | (refine (to_most_urgent4 he1_u0).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26]); first | done | bv_omega))))
-    · first
-      | (intro j hj
-         rcases (show j = 0 ∨ j = 1 by omega) with rfl | rfl <;> first | (refine (to_most_urgent4 he0_u0).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26]); first | done | bv_omega))) | (refine (to_most_urgent4 he1_u0).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26]); first | done | bv_omega))))
-      | (intro _
-         first | (refine (to_most_urgent4 he0_u0).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26]); first | done | bv_omega))) | (refine (to_most_urgent4 he1_u0).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26]); first | done | bv_omega))))
-    · first
-      | (intro j hj
-         rcases (show j = 0 ∨ j = 1 by omega) with rfl | rfl <;> first | (refine (to_most_urgent4 he0_u0).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26]); first | done | bv_omega))) | (refine (to_most_urgent4 he1_u0).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26]); first | done | bv_omega))))
-      | (intro _
-         first | (refine (to_most_urgent4 he0_u0).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26]); first | done | bv_omega))) | (refine (to_most_urgent4 he1_u0).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26]); first | done | bv_omega))))
+    · first | rfl | assumption | omega | (exact rfl) | ((try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hc0_11, hc0_13, hc0_16]); first | assumption | bv_omega | omega) | (unfold Steps; (try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hc0_11, hc0_13, hc0_16]); bv_omega) | (simp; omega)
+    · first | rfl | assumption | omega | (exact rfl) | ((try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hc0_11, hc0_13, hc0_16]); first | assumption | bv_omega | omega) | (unfold Steps; (try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hc0_11, hc0_13, hc0_16]); bv_omega) | (simp; omega)
+    · first | rfl | assumption | omega | (exact rfl) | ((try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hc0_11, hc0_13, hc0_16]); first | assumption | bv_omega | omega) | (unfold Steps; (try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hc0_11, hc0_13, hc0_16]); bv_omega) | (simp; omega)
+    · intro j hj
+      rcases (show j = 0 ∨ j = 1 by omega) with rfl | rfl
+      · refine (to_most_urgent4 he0_u0).of_word (fun _ => rfl) rfl ?_ rfl
+        (first | (with_reducible rfl) | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hc0_11, hc0_13, hc0_16]); first | done | bv_omega))
+      · refine (to_most_urgent4 he1_u0).of_word (fun _ => rfl) rfl ?_ rfl
+        (first | (with_reducible rfl) | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hc0_11, hc0_13, hc0_16]); first | done | bv_omega))
+    · intro _
+      refine (to_most_urgent4 he0_u0).of_word (fun _ => rfl) rfl ?_ rfl
+      (first | (with_reducible rfl) | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hc0_11, hc0_13, hc0_16]); first | done | bv_omega))
+    · intro _
+      refine (to_most_urgent4 he1_u0).of_word (fun _ => rfl) rfl ?_ rfl
+      (first | (with_reducible rfl) | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hc0_11, hc0_13, hc0_16]); first | done | bv_omega))
   unfold sched.pick_next
-  refine returns_then (Most_urgent4.called tasks2 none u0 hb1) fun run u1 hq1 => ?_
-  obtain ⟨hpc_u1, hw1, hk1_u1⟩ := hq1
+  refine returns_then (Most_urgent4.leaves tasks2 none u0 hb1) fun run u1 hq1 => ?_
+  obtain ⟨⟨hpc_u1, hw1, hk1_u1⟩, hleft1⟩ := hq1
+  have hc1_10 := hleft1
   have hload_u1 : Loaded u1.mem entry code := hw1.1 ▸ hload_u0
   have hs_u1 : WroteAll [10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 18#5, 23#5] [(s.get 2#5 + 68#32, 4)] u0 u1 :=
     WroteAll.then (zs := [10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 18#5, 23#5]) hs_u0 (hw1.all _) (by decide) (by decide)
@@ -134,7 +134,7 @@ theorem chain (tasks1 : Slice Task) (now : U64) (s : State) (h : Before tasks1 n
     subst_vars
     refine Leads.here ⟨by tidy, by is_loaded, ?_⟩
     (repeat (with_reducible first | refine WroteAll.jump ?_ _ | refine WroteAll.set ?_ (by decide) _ | refine WroteAll.put ?_ _ _ (a := s.get 2#5 + 68#32) (n := 4) (by simp) ?_))
-    all_goals first | exact WroteAll.none _ _ _ | (tidy; bv_omega) | ((try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26]); bv_omega)
+    all_goals first | exact WroteAll.none _ _ _ | (tidy; bv_omega) | ((try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hc0_11, hc0_13, hc0_16]); bv_omega)
   refine returns_after link2 fun w2 hl2 => ?_
   obtain ⟨hpc_w2, hload_w2, hcw2⟩ := hl2
   have hs_w2 : WroteAll [10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 18#5, 23#5] [(s.get 2#5 + 68#32, 4)] u0 w2 :=
@@ -152,15 +152,17 @@ theorem chain (tasks1 : Slice Task) (now : U64) (s : State) (h : Before tasks1 n
     exact hk1_u1
   have hb2 : Next_deadline.Before tasks2 w2 := by
     refine ⟨hload_w2, hpc_w2, ?_, ?_, ?_⟩
-    · first | rfl | assumption | omega | ((try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26]); first | assumption | bv_omega | omega)
-    · first | rfl | assumption | omega | ((try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26]); first | assumption | bv_omega | omega)
-    · first
-      | (intro j hj
-         rcases (show j = 0 ∨ j = 1 by omega) with rfl | rfl <;> first | (refine (to_next_deadline he0_w2).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26]); first | done | bv_omega))) | (refine (to_next_deadline he1_w2).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26]); first | done | bv_omega))))
-      | (intro _
-         first | (refine (to_next_deadline he0_w2).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26]); first | done | bv_omega))) | (refine (to_next_deadline he1_w2).of_word (fun _ => rfl) rfl ?_ rfl; (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26]); first | done | bv_omega))))
-  refine returns_then (Next_deadline.called tasks2 w2 hb2) fun due u2 hq2 => ?_
-  obtain ⟨hpc_u2, hw2, hk2_u2⟩ := hq2
+    · first | rfl | assumption | omega | (exact rfl) | ((try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26, hc0_11, hc0_13, hc0_16]); first | assumption | bv_omega | omega) | (unfold Steps; (try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26, hc0_11, hc0_13, hc0_16]); bv_omega) | (simp; omega)
+    · first | rfl | assumption | omega | (exact rfl) | ((try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26, hc0_11, hc0_13, hc0_16]); first | assumption | bv_omega | omega) | (unfold Steps; (try simp only [hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26, hc0_11, hc0_13, hc0_16]); bv_omega) | (simp; omega)
+    · intro j hj
+      rcases (show j = 0 ∨ j = 1 by omega) with rfl | rfl
+      · refine (to_next_deadline he0_w2).of_word (fun _ => rfl) rfl ?_ rfl
+        (first | (with_reducible rfl) | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26, hc0_11, hc0_13, hc0_16]); first | done | bv_omega))
+      · refine (to_next_deadline he1_w2).of_word (fun _ => rfl) rfl ?_ rfl
+        (first | (with_reducible rfl) | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26, hc0_11, hc0_13, hc0_16]); first | done | bv_omega))
+  refine returns_then (Next_deadline.leaves tasks2 w2 hb2) fun due u2 hq2 => ?_
+  obtain ⟨⟨hpc_u2, hw2, hk2_u2⟩, hleft2⟩ := hq2
+  obtain ⟨hc2_12, hc2_16⟩ := hleft2
   have hload_u2 : Loaded u2.mem entry code := hw2.1 ▸ hload_w2
   have hs_u2 : WroteAll [8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 18#5, 20#5, 23#5, 27#5] [(s.get 2#5 + 68#32, 4)] u0 u2 :=
     WroteAll.then (zs := [8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 18#5, 20#5, 23#5, 27#5]) hs_w2 (hw2.all _) (by decide) (by decide)
@@ -178,9 +180,9 @@ theorem chain (tasks1 : Slice Task) (now : U64) (s : State) (h : Before tasks1 n
   refine Gen.Returns.ok_iff.mpr (Leads.here ⟨hpc_u2, ?_, ⟨fun _ => ?_, fun _ => ?_⟩, hk1_u2, hk2_u2⟩)
   · exact WroteAll.then (zs := [8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 18#5, 20#5, 23#5, 27#5]) (hw0.all (by simp)) (hs_u2.more (by simp)) (by decide) (by decide)
   · refine he0_u2.at ?_ rfl
-    (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26, hg_u2_2, hg_u2_21, hg_u2_25, hg_u2_26]); first | done | bv_omega))
+    (first | (with_reducible rfl) | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26, hg_u2_2, hg_u2_21, hg_u2_25, hg_u2_26, hc0_11, hc0_13, hc0_16]); first | done | bv_omega))
   · refine he1_u2.at ?_ rfl
-    (first | rfl | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26, hg_u2_2, hg_u2_21, hg_u2_25, hg_u2_26]); first | done | bv_omega))
+    (first | (with_reducible rfl) | ((try simp only [↓reduceIte, Nat.succ_ne_zero, hg_u0_2, hg_u0_21, hg_u0_25, hg_u0_26, hg_u1_2, hg_u1_21, hg_u1_25, hg_u1_26, hg_w2_2, hg_w2_21, hg_w2_25, hg_w2_26, hg_u2_2, hg_u2_21, hg_u2_25, hg_u2_26, hc0_11, hc0_13, hc0_16]); first | done | bv_omega))
 
 #print axioms chain
 #print axioms decide_eq

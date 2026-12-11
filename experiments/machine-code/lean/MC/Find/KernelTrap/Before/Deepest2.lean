@@ -39,14 +39,14 @@ set_option maxHeartbeats 1600000 in
 /-- The code before the loop leads to the loop's first instruction, in
 the state that the loop's theorem asks for. -/
 theorem reaches (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64) (s : State) (h : Before sleeps bound spare s) :
-    Leads s fun u => Head u sleeps bound spare (0#usize, 0#u64, 0#usize) u ∧ Wrote [13#5, 14#5, 15#5] s u := by
+    Leads s fun u => Head u sleeps bound spare (0#usize, 0#u64, 0#usize) u ∧ Wrote [13#5, 14#5, 15#5] s u ∧ u.get 14#5 = ((s.get 14#5 + 4294967295#32) &&& s.get 11#5) ∧ u.get 15#5 = ((s.get 14#5 + 4294967295#32) &&& s.get 12#5) := by
   have hload := h.loaded
   have hpc := h.pc
   walk_to 0x800059e8#32
   subst_vars
   refine Leads.here ?_
   try beta_reduce
-  refine ⟨⟨by is_loaded, by tidy, Wrote.none _ _, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+  refine ⟨⟨by is_loaded, by tidy, Wrote.none _ _, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
   · first
     | ((first | (tidy; done) | (tidy; done) | (intro a b; exact absurd b (Nat.not_lt_zero _)) | (intro a; exact absurd a (by decide)) | (intro a b; exact absurd a (by decide))); trace "FREE value")
     | (tidy; exact h.value)
@@ -121,15 +121,30 @@ theorem reaches (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64)
     | (intro a; tidy; exact (by have hf := h.table a; bv_omega))
         | exact h.table
   · (repeat (with_reducible first | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _)); exact Wrote.none _ _
+  · tidy
+  · tidy
 
 /-- From 0x800059dc: where the model's function returns a value, the
 machine arrives behind the loop with that value. -/
 theorem called (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64) (s : State) (h : Before sleeps bound spare s) :
     Gen.Returns (idle.deepest sleeps bound spare) fun r => Leads s (Behind s r) := by
   unfold idle.deepest
-  exact returns_after (reaches sleeps bound spare s h) fun u ⟨hu, hw⟩ =>
+  exact returns_after (reaches sleeps bound spare s h) fun u ⟨hu, hw, he14, he15⟩ =>
     (loop sleeps bound spare 0#usize 0#u64 0#usize u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩
+
+/-- What the code before the loop sets and the loop does not write:
+behind the loop as the code before it left it, said of the state `s0`
+at 0x800059dc. -/
+def Left (s0 s : State) : Prop := s.get 14#5 = ((s0.get 14#5 + 4294967295#32) &&& s0.get 11#5) ∧ s.get 15#5 = ((s0.get 14#5 + 4294967295#32) &&& s0.get 12#5)
+
+/-- `called`, and what the registers that the loop keeps hold. -/
+theorem leaves (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64) (s : State) (h : Before sleeps bound spare s) :
+    Gen.Returns (idle.deepest sleeps bound spare) fun r => Leads s fun u => Behind s r u ∧ Left s u := by
+  unfold idle.deepest
+  exact returns_after (reaches sleeps bound spare s h) fun u ⟨hu, hw, he14, he15⟩ =>
+    (loop sleeps bound spare 0#usize 0#u64 0#usize u u (Or.inl hu)).imp fun r hr =>
+      Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩, (hw2.get (by decide)).trans he14, (hw2.get (by decide)).trans he15⟩
 
 section
 open DeRTOS.Spec DeRTOS.Proofs
@@ -145,5 +160,6 @@ theorem computes (sleeps : Slice SleepState) (bound : Usize) (spare : Option U64
 end
 
 #print axioms computes
+#print axioms leaves
 
 end MC.Find.KernelTrap.Deepest2

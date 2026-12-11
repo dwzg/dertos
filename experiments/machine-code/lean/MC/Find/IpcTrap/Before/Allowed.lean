@@ -39,14 +39,14 @@ set_option maxHeartbeats 1600000 in
 /-- The code before the loop leads to the loop's first instruction, in
 the state that the loop's theorem asks for. -/
 theorem reaches (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) (s : State) (h : Before signals «from» «to» bits s) :
-    Leads s fun u => Head u signals «from» «to» bits (false, 0#usize) u ∧ Wrote [10#5, 11#5, 12#5] s u := by
+    Leads s fun u => Head u signals «from» «to» bits (false, 0#usize) u ∧ Wrote [10#5, 11#5, 12#5] s u ∧ u.get 12#5 = (((s.get 12#5 <<< 3) + (s.get 12#5 <<< 2)) + (s.word (s.get 2#5 + 16#32) + 8#32)) := by
   have hload := h.loaded
   have hpc := h.pc
   walk_to 0x80005592#32
   subst_vars
   refine Leads.here ?_
   try beta_reduce
-  refine ⟨⟨by is_loaded, by tidy, Wrote.none _ _, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
+  refine ⟨⟨by is_loaded, by tidy, Wrote.none _ _, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩
   · first
     | (tidy; done)
     | rfl
@@ -121,15 +121,29 @@ theorem reaches (signals : Slice Signal) («from» : Usize) («to» : Usize) (bi
     | (intro a; tidy; exact (by have hf := h.table a; bv_omega))
         | exact h.table
   · (repeat (with_reducible first | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _)); exact Wrote.none _ _
+  · tidy
 
 /-- From 0x80005582: where the model's function returns a value, the
 machine arrives behind the loop with that value. -/
 theorem called (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) (s : State) (h : Before signals «from» «to» bits s) :
     Gen.Returns (kernel.allowed signals «from» «to» bits) fun r => Leads s (Behind s r) := by
   unfold kernel.allowed
-  exact returns_after (reaches signals «from» «to» bits s h) fun u ⟨hu, hw⟩ =>
+  exact returns_after (reaches signals «from» «to» bits s h) fun u ⟨hu, hw, he12⟩ =>
     (loop signals «from» «to» bits false 0#usize u u (Or.inl hu)).imp fun r hr =>
       Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩
+
+/-- What the code before the loop sets and the loop does not write:
+behind the loop as the code before it left it, said of the state `s0`
+at 0x80005582. -/
+def Left (s0 s : State) : Prop := s.get 12#5 = (((s0.get 12#5 <<< 3) + (s0.get 12#5 <<< 2)) + (s0.word (s0.get 2#5 + 16#32) + 8#32))
+
+/-- `called`, and what the registers that the loop keeps hold. -/
+theorem leaves (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) (s : State) (h : Before signals «from» «to» bits s) :
+    Gen.Returns (kernel.allowed signals «from» «to» bits) fun r => Leads s fun u => Behind s r u ∧ Left s u := by
+  unfold kernel.allowed
+  exact returns_after (reaches signals «from» «to» bits s h) fun u ⟨hu, hw, he12⟩ =>
+    (loop signals «from» «to» bits false 0#usize u u (Or.inl hu)).imp fun r hr =>
+      Leads.then hr fun v ⟨hpc, hw2, hv⟩ => Leads.here ⟨⟨hpc, Wrote.then hw hw2 (by decide) (by decide), hv⟩, (hw2.get (by decide)).trans he12⟩
 
 section
 open DeRTOS.Spec DeRTOS.Proofs
@@ -145,5 +159,6 @@ theorem computes (signals : Slice Signal) («from» : Usize) («to» : Usize) (b
 end
 
 #print axioms computes
+#print axioms leaves
 
 end MC.Find.IpcTrap.Allowed
