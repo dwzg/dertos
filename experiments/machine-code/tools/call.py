@@ -23,6 +23,7 @@ import chain
 import enter
 import outline
 import trial
+import whole
 
 HERE = enter.HERE
 REG = enter.REG
@@ -31,6 +32,22 @@ OPEN = "open Aeneas Aeneas.Std Result ControlFlow dertos_core dertos_core.task d
 
 def regs(rs):
     return "[" + ", ".join(f"{x}#5" for x in sorted(rs)) + "]"
+
+
+def field_proofs(lines, used):
+    """Proofs of the fields `lines` of a stretch's `Before` at a state `w`
+    from those at `s`, where `hw : Wrote _ s w` and the registers `used`
+    are the same in both (`hv<n>`)."""
+    hv = ", ".join(f"hv{n}" for n in used)
+    place = f"first | (simp only [{hv}]; done) | (with_reducible rfl) | (simp only [{hv}]; with_reducible rfl) | (simp only [{hv}]; bv_omega)"
+    proofs = []
+    for n, t in lines:
+        if re.search(r"Entry|Row", t):
+            proofs.append(f"  · first\n    | (intro j hj; refine (h.{n} j hj).of_word (fun a => hw.word a) hw.1 ?_ rfl; {place})\n"
+                          f"    | (intro hh; refine (h.{n} hh).of_word (fun a => hw.word a) hw.1 ?_ rfl; {place})")
+        else:
+            proofs.append(f"  · first | (with_reducible exact h.{n}) | (simp only [{hv}]; with_reducible exact h.{n})")
+    return proofs
 
 
 class Function:
@@ -71,8 +88,17 @@ class Function:
             g = re.fullmatch(r"s\.get (\d+)#5", base or "")
             if g and c == 0:
                 to[g.group(1)] = reg
-        self.result = re.sub(r"s\.get (\d+)#5", lambda g: f"s.get {to.get(g.group(1), g.group(1))}#5", self.said)
+        # Two registers that hold the same behind the loop: where one is
+        # moved, the result is said of where it went.
+        said = self.said
+        for a_, b_ in re.findall(r" ∧ s\.get (\d+)#5 = s\.get (\d+)#5", said):
+            if (a_ in to) != (b_ in to):
+                to.setdefault(a_, to.get(b_))
+                to.setdefault(b_, to.get(a_))
+                said = said.replace(f" ∧ s.get {a_}#5 = s.get {b_}#5", "")
+        self.result = re.sub(r"s\.get (\d+)#5", lambda g: f"s.get {to.get(g.group(1), g.group(1))}#5", said)
         self.all = self.wrote | moved
+        guarded = self.guarded(code, ops, after)
         return f"""import MC.Find.{self.image}.Before.{self.name}
 import MC.Find.Chain
 
@@ -106,11 +132,93 @@ theorem returns {self.binders} (s : State) (h : Before {self.before} s) :
   refine Leads.here ⟨?_, Wrote.then (ys := {regs(moved)}) (zs := {regs(self.all)}) hw ?_ (by decide) (by decide), ?_⟩
   · first | rfl | (tidy; done) | (tidy; rw [hra]; done) | (tidy; rw [hra]; rfl) | (tidy; simp [hra])
   · (repeat (with_reducible first | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _)); exact Wrote.none _ _
-  · first | (tidy; exact hv) | (tidy; done)
+  · first | (tidy; exact hv) | (tidy; done) | (obtain ⟨hv1, hv2⟩ := hv; tidy; first | (rw [hv2]; exact hv1) | (rw [← hv2]; exact hv1))
 
 #print axioms returns
-
+{guarded}
 end {self.home}
+"""
+
+
+    def guarded(self, code, ops, after):
+        """Where the function asks at its first instruction whether its
+        table is empty: the theorem from there, both ways. The way for an
+        empty table leads straight to the return, with what the model's
+        function gives its loop to begin with."""
+        self.entry, self.guard = code[0][0], None
+        if self.entry == self.start:
+            return ""
+        op, args = ops[self.entry]
+        more = next(((n, m.group(1)) for n, t in self.fields if (m := re.fullmatch(r"0 < (\w+)\.val\.length", t))), None)
+        reg = REG.index(args.split(",")[0]) if op == "beqz" else None
+        length = more and next((n for n, t in self.fields if t == f"(s.get {reg}#5).toNat = {more[1]}.val.length"), None)
+        if after[self.entry] != self.start or not length:
+            raise ValueError("before its stretch the function does more than ask whether its table is empty")
+        a, values = outline.target(args), enter.Values()
+        while ops[a] != ("jr", "ra"):
+            op_, args_ = ops[a]
+            if not values.step(op_, args_):
+                raise ValueError(f"for an empty table the function does not return straight: `{op_} {args_}`")
+            self.all.add(REG.index(outline.written(op_, args_)))
+            a = after[a]
+        self.guard = (more[0], length, more[1])
+        values_ = whole.Whole.empty(None, self)
+        value = values_[0] if len(values_) == 1 else f"({', '.join(values_)})"
+        names = " ".join(enter.binders(self.binders))
+        defs = ", ".join(sorted(set(re.findall(r"\b(Kept|Given|Told\w*)\b", self.result)))) or "and_self"
+        used = sorted({int(n) for _, t in self.fields for n in re.findall(r"s\.get (\d+)#5", t)})
+        proofs = [f"  · omega" if n == more[0] else field_proofs([(n, t)], used)[0] for n, t in self.fields]
+        nl = "\n"
+        return f"""
+/-- At the first instruction, which asks whether `{more[1]}` is empty: what
+the stretch asks for, but that it is not. -/
+structure Entered {self.binders} (s : State) : Prop where
+  loaded : Loaded s.mem entry code
+  pc : s.pc = {self.entry:#x}#32
+{nl.join(f"  {n} : {t}" for n, t in self.fields if n != more[0])}
+
+/-- With an empty table the model's function returns what it gives its
+loop to begin with. -/
+theorem empty {self.binders} (hz : {more[1]}.val.length = 0) :
+    {self.function} {self.given} = ok {value} := by
+  unfold {self.function} {self.function}_loop
+  rw [loop.eq_1]
+  simp [{self.function}_loop.body, hz]
+
+set_option maxRecDepth 8000 in
+/-- From the first instruction: where the table is empty the machine
+returns at once, else it goes through the stretch. -/
+theorem entered {self.binders} (s : State) (h : Entered {self.before} s) :
+    Gen.Returns ({self.function} {self.given}) fun r => Leads s (Back s r) := by
+  have hload := h.loaded
+  have hpc := h.pc
+  have hlen := h.{length}
+  by_cases hz : {more[1]}.val.length = 0
+  · rw [empty {names} hz]
+    refine Gen.Returns.ok_iff.mpr ?_
+    walk
+    subst_vars
+    refine Leads.here ⟨?_, ?_, ?_⟩
+    · first | rfl | (tidy; done)
+    · (repeat (with_reducible first | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _)); exact Wrote.none _ _
+    · first | (tidy; done) | (simp only [{defs}]; tidy; done) | (tidy; simp only [{defs}]; done)
+  · have link : Leads s fun w => w.pc = {self.start:#x}#32 ∧ Wrote ([] : List (BitVec 5)) s w := by
+      walk_to {self.start:#x}#32
+      subst_vars
+      refine Leads.here ⟨by tidy, ?_⟩
+      (repeat (with_reducible first | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _)); exact Wrote.none _ _
+    refine returns_after link fun w hl => ?_
+    obtain ⟨hpw, hw⟩ := hl
+{nl.join(f"    have hv{n} : w.get {n}#5 = s.get {n}#5 := hw.get (by decide)" for n in used)}
+    have hb : Before {self.before} w := by
+      refine ⟨by rw [hw.1]; exact h.loaded, hpw{", ?_" * len(self.fields)}⟩
+{nl.join("    " + line for p in proofs for line in p.split(nl))}
+    refine (returns {names} w hb).imp fun r hr => Leads.then hr fun u hq => ?_
+    obtain ⟨hpu, hwu, hk⟩ := hq
+    refine Leads.here ⟨?_, Wrote.then (zs := {regs(self.all)}) hw hwu (by decide) (by decide), hk⟩
+    rw [hpu, hw.get (by decide)]
+
+#print axioms entered
 """
 
 
@@ -132,18 +240,14 @@ def site(image, f, code, jump, name):
         set_.add(REG.index(outline.written(*ops[a])))
     term = lambda n: f"({enter.Values.term(values.get(REG[n]))})" if n in set_ else f"s.get {n}#5"
     qualified = lambda t: re.sub(r"(?<![\w.])(Kept|Given|Entry|Row)\b", rf"{f.home}.\1", t)
-    lines = [(n, qualified(re.sub(r"s\.get (\d+)#5", lambda g: term(int(g.group(1))), t))) for n, t in f.fields]
-    used = sorted({int(n) for _, t in f.fields for n in re.findall(r"s\.get (\d+)#5", t)})
-    hv = ", ".join(f"hv{n}" for n in used)
-    place = f"first | (simp only [{hv}]; done) | (with_reducible rfl) | (simp only [{hv}]; with_reducible rfl) | (simp only [{hv}]; bv_omega)"
+    fields = [(n, t) for n, t in f.fields if not (f.guard and n == f.guard[0])]
+    lines = [(n, qualified(re.sub(r"s\.get (\d+)#5", lambda g: term(int(g.group(1))), t))) for n, t in fields]
+    used = sorted({int(n) for _, t in fields for n in re.findall(r"s\.get (\d+)#5", t)})
+    # A function that asks first whether its table is empty is entered at
+    # its first instruction, by its theorem from there.
+    target, struct, theorem = (f.entry, "Entered", "entered") if f.guard else (f.start, "Before", "returns")
     names = " ".join(enter.binders(f.binders))
-    proofs = []
-    for n, t in lines:
-        if re.search(r"Entry|Row", t):
-            proofs.append(f"  · first\n    | (intro j hj; refine (h.{n} j hj).of_word (fun a => hw.word a) hw.1 ?_ rfl; {place})\n"
-                          f"    | (intro hh; refine (h.{n} hh).of_word (fun a => hw.word a) hw.1 ?_ rfl; {place})")
-        else:
-            proofs.append(f"  · first | (with_reducible exact h.{n}) | (simp only [{hv}]; with_reducible exact h.{n})")
+    proofs = field_proofs(lines, used)
     nl = "\n"
     wrote = set_ | {1}
     text = f"""import MC.Find.{f.image}.Back.{f.name}
@@ -182,20 +286,20 @@ set_option maxRecDepth 8000 in
 machine arrives behind the call with that value. -/
 theorem called {f.binders} (s : State) (h : Before {f.before} s) :
     Gen.Returns ({f.function} {f.given}) fun r => Leads s (Behind s r) := by
-  have link : Leads s fun w => w.pc = {f.start:#x}#32 ∧ Wrote {regs(wrote)} s w ∧ w.get 1#5 = {back:#x}#32{"".join(f" ∧ w.get {n}#5 = {enter.Values.term(values.get(REG[n]))}" for n in sorted(set_))} := by
+  have link : Leads s fun w => w.pc = {target:#x}#32 ∧ Wrote {regs(wrote)} s w ∧ w.get 1#5 = {back:#x}#32{"".join(f" ∧ w.get {n}#5 = {enter.Values.term(values.get(REG[n]))}" for n in sorted(set_))} := by
     have hl := h.loaded
     have hp := h.pc
-    walk_to {f.start:#x}#32
+    walk_to {target:#x}#32
     subst_vars
     refine Leads.here ⟨by tidy, ?_, by tidy{", by tidy" * len(set_)}⟩
     (repeat (with_reducible first | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _)); exact Wrote.none _ _
   refine returns_after link fun w hl => ?_
   obtain ⟨hpw, hw, hra{"".join(f", hv{n}" for n in sorted(set_))}⟩ := hl
 {nl.join(f"  have hv{n} : w.get {n}#5 = s.get {n}#5 := hw.get (by decide)" for n in used if n not in set_)}
-  have hb : {f.home}.Before {f.before} w := by
+  have hb : {f.home}.{struct} {f.before} w := by
     refine ⟨by rw [hw.1]; exact h.callee, hpw{", ?_" * len(lines)}⟩
 {nl.join("  " + line for p in proofs for line in p.split(nl))}
-  refine ({f.home}.returns {names} w hb).imp fun r hr => Leads.then hr fun u hq => ?_
+  refine ({f.home}.{theorem} {names} w hb).imp fun r hr => Leads.then hr fun u hq => ?_
   obtain ⟨hpu, hwu, hk⟩ := hq
   refine Leads.here ⟨?_, Wrote.then (zs := {regs(f.all | wrote)}) hw hwu (by decide) (by decide), hk⟩
   rw [hpu, hra]
@@ -243,9 +347,11 @@ def main():
         print(f"| the function | | {why} | |")
         sys.exit(1)
     control = wrong(f"MC/Find/{home}/Back/{stretch}", text, f.all) if yes else ""
-    print(f"| the function `{f.function}` | {f.start:#x} to its return | {'proven' if yes else 'refused'} | {control} |", flush=True)
+    print(f"| the function `{f.function}` | {f.entry:#x} to its return | {'proven' if yes else 'refused'} | {control} |", flush=True)
     failed = not yes or control == "ACCEPTED"
-    jumps = [a for a, op, args in code if op == "jalr" and outline.target(args) == f.start]
+    # A call goes to the stretch, or to the function's first instruction
+    # when that asks first whether the table is empty.
+    jumps = [a for a, op, args in code if op == "jalr" and outline.target(args) in (f.start, own[0][0])]
     for n, jump in enumerate(jumps if yes else []):
         name = f"{stretch}_call{n + 1 if n else ''}"
         try:

@@ -18,7 +18,7 @@ namespace MC.Find.KernelTrap.Most_urgent3
 /-- A number that is there or not, in two words. -/
 def Kept (there word : Word) : Option Usize → Prop
   | .none => there = 0#32
-  | .some x => there = 1#32 ∧ word = BitVec.ofNat 32 x.val
+  | .some x => there = 1#32 ∧ word = BitVec.ofNat 32 x.val ∧ x.val < 2 ^ 32
 
 /-- How `state` of an entry lies in memory, seen from the register that the loop
 moves, by what the debug information says. -/

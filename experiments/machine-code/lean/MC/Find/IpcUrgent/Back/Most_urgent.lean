@@ -31,7 +31,7 @@ theorem returns (tasks : Slice Task) (receiver : Option Usize) (s : State) (h : 
   refine Leads.here ⟨?_, Wrote.then (ys := [10#5, 11#5]) (zs := [5#5, 6#5, 7#5, 10#5, 11#5, 13#5, 14#5, 15#5, 16#5, 17#5, 28#5]) hw ?_ (by decide) (by decide), ?_⟩
   · first | rfl | (tidy; done) | (tidy; rw [hra]; done) | (tidy; rw [hra]; rfl) | (tidy; simp [hra])
   · (repeat (with_reducible first | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _)); exact Wrote.none _ _
-  · first | (tidy; exact hv) | (tidy; done)
+  · first | (tidy; exact hv) | (tidy; done) | (obtain ⟨hv1, hv2⟩ := hv; tidy; first | (rw [hv2]; exact hv1) | (rw [← hv2]; exact hv1))
 
 #print axioms returns
 

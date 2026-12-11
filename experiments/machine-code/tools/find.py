@@ -84,7 +84,7 @@ def Kept (there low high : Word) : Option U64 → Prop
 """, "Option Usize": """/-- A number that is there or not, in two words. -/
 def Kept (there word : Word) : Option Usize → Prop
   | .none => there = 0#32
-  | .some x => there = 1#32 ∧ word = BitVec.ofNat 32 x.val
+  | .some x => there = 1#32 ∧ word = BitVec.ofNat 32 x.val ∧ x.val < 2 ^ 32
 """}
 
 
@@ -296,7 +296,14 @@ def describe(program, symbol, rows):
         if any(carried.call(*at[a]) for a in body) or (stored and not stores):
             no("the loop calls or stores")
             continue
-        op, args = at[loop["round"][0]]
+        round_at, leaves = loop["round"][0], after[loop["round"][0]]
+        op, args = at[round_at]
+        # A branch out just before a `j` back is a branch back whose other
+        # way leads out.
+        prior = [a for a in body if round_at in succ[a]]
+        if len(loop["round"]) == 1 and op == "j" and len(prior) == 1 and after[prior[0]] == round_at and at[prior[0]][0] == "beq":
+            round_at, op, args = prior[0], "bne", at[prior[0]][1]
+            leaves = outline.target(args)
         pair = args.split(",")[:2]
         moving = [(x, y) for x, y in (pair, pair[::-1]) if y not in writes and len(writes.get(x, [])) == 1
                   and at[writes[x][0]][0] == "addi" and at[writes[x][0]][1].split(",")[-2] == x]
@@ -515,7 +522,10 @@ def describe(program, symbol, rows):
             # holds, by the instructions up to the first load from it.
             length, place_ = None, None
             if not most and whole:
-                lengths = {reg for a in body if at[a][0] in ("bltu", "bgeu") for reg in at[a][1].split(",")[:2] if reg in inputs and reg != whole}
+                # The table read again is the one the loop goes through:
+                # as long as the register that the counter runs up to.
+                lengths = {reg for a in body if at[a][0] in ("bltu", "bgeu") for reg in at[a][1].split(",")[:2]
+                           if (reg in inputs or again and count and reg == count[1]) and reg != whole}
                 made, loaded = {}, {}
                 for a in sorted(own):
                     op_, ops = at[a][0], at[a][1].split(",")
@@ -527,8 +537,9 @@ def describe(program, symbol, rows):
                         break
                     if op_ in ("lw", "lbu"):
                         made[ops[0]] = "w"
-                    elif op_ == "slli" and ops[1] in made:
-                        made[ops[0]] = f"({made[ops[1]]} <<< {int(ops[2], 0)})"
+                    elif op_ == "slli" and (ops[1] in made or again and ops[1] in kept):
+                        # Read again: the row that the loop's value names.
+                        made[ops[0]] = f"({made.get(ops[1], 'w')} <<< {int(ops[2], 0)})"
                     elif op_ == "add" and (ops[1] in made or ops[2] in made):
                         right = made.get(ops[2], "b" if ops[2] == whole else "?")
                         made[ops[0]] = f"{made.get(ops[1], 'b' if ops[1] == whole else '?')} + {f'({right})' if ' ' in right else right}"
@@ -594,7 +605,7 @@ def describe(program, symbol, rows):
             continue
         # Registers that hold the same when the loop leaves: the code
         # behind it may read a result from either.
-        same, late, k = [], set(), order.index(loop["round"][0]) - 1
+        same, late, k = [], set(), order.index(round_at) - 1
         aimed = {outline.target(x) for o, x in at.values() if o in outline.BRANCH or o in ("j", "jal")}
         while k >= 0 and order[k] in loop["body"] and not stores:
             o, x = at[order[k]]
@@ -609,7 +620,7 @@ def describe(program, symbol, rows):
                 break
             k -= 1
         found[name] = dict(
-            same=same, head=head, leaves=after[loop["round"][0]], source=row["source"], model=path, slice=(slice_, element.split(".")[-1]),
+            same=same, head=head, leaves=leaves, source=row["source"], model=path, slice=(slice_, element.split(".")[-1]),
             reads=[(v, ty.replace("Std.", ""), *(("table", 0) if ty.startswith("Slice ") else ("case", CASE[ty][1]) if ty in CASE else HELD[ty]))
                    for v, ty in reads], whole=whole, table=table, applied=applied, again=again,
             wrote=sorted(set(writes) - {'zero'}, key=REG.index), moved=moved, stores=stores, call=call, inside=inside, indexed=indexed,
@@ -1337,13 +1348,26 @@ def text(image, name, loop, *registers):
         ys = [f"hy_{n}" for n in range(len(rows))]
         made = re.sub(r"\bb\b", "b", re.sub(r"\bw\b", "w", table["place"]))
         rewrite = " | ".join(f"simp only [row_place _ _ _ hf{n}] at hy" for n in range(len(fields)))
-        plain = [y for n, y in enumerate(ys) if not told2 or n != told2[0]]
+        if loop.get("again"):
+            # The row that the loop's value names: the place made from
+            # the number in the register, which the walk knows.
+            rewrite = "simp only [row_place] at hy"
+        plain = [y for n, y in enumerate(ys) if (not told2 or n != told2[0]) and not loop.get("again")]
         opened2 = (f"\n       obtain ⟨st, hst2, {ys[told2[0]]}⟩ := hy.told"
                    f"\n       rcases st with {told2[2]} <;> simp only [hst2, Told2, BitVec.add_assoc, BitVec.reduceAdd] at {ys[told2[0]]} ⊢ <;> (try casesm* _ ∧ _)") if told2 else ""
         which = f"""
        have hy := hrow _ hb
        first | {rewrite} | skip
        have ⟨{', '.join(ys)}⟩ := hy{''.join(f'{nl}       try simp only [BitVec.add_assoc, BitVec.reduceAdd] at {y}' for y in plain)}{opened2}"""
+        place_lemma = f"""/-- The place of a row, as the code makes it from the number it loaded. -/
+theorem row_place (b w : Word) (n : Nat) (h : w.toNat = n) :
+    b + BitVec.ofNat 32 ({size} * n) = {made} := by
+  subst h; bv_omega
+""" if not loop.get("again") else f"""/-- The place of a row, as the code makes it from the number of the row. -/
+theorem row_place (b : Word) (n : Nat) :
+    b + BitVec.ofNat 32 ({size} * n) = {re.sub(r"\bw\b", f"BitVec.ofNat 32 n", made)} := by
+  bv_omega
+"""
         told_lemma = f"""
 theorem Row.told {{s : State}} {{p : Word}} {{t : {table['element']}}} (h : Row s p t) :
     ∃ x, t.{told2[1]} = x ∧ Told2 s.word p x := ⟨_, rfl, h.f{told2[0]}⟩
@@ -1358,11 +1382,7 @@ theorem Row.of_word {{s u : State}} {{p q : Word}} {{t t' : {table['element']}}}
   have e : u.word = s.word := funext hw
   exact ⟨{", ".join(f"by first | (rw [e]; exact h.{f}) | (rw [hm]; exact h.{f})" for f, _ in rows)}⟩
 {kept_lemma("Row", table['element'], rows, told2, "Told2", 0, size)}{told_lemma}
-/-- The place of a row, as the code makes it from the number it loaded. -/
-theorem row_place (b w : Word) (n : Nat) (h : w.toNat = n) :
-    b + BitVec.ofNat 32 ({size} * n) = {made} := by
-  subst h; bv_omega
-"""
+{place_lemma}"""
         progress += (f"\n  rows : (s.get {r(table['length'])}).toNat = {tname}.val.length"
                      f"\n  row : ∀ k (h : k < {tname}.val.length), Row s ({base} + BitVec.ofNat 32 ({size} * k)) {tname}.val[k]")
         names += ", hrows, hrow"

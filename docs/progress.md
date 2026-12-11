@@ -2,11 +2,11 @@
 
 ## TL;DR
 
-DeRTOS is built in phases. Phases 0 to 3 are complete: the tools, boot and scheduling, isolation, and communication between tasks. Of phases 4, 5 and 6 (energy, safety mechanisms, security) everything is built that an emulator allows; what is left needs a real board, and none is chosen yet. Phase 8 (assurance) has its first versions, phase 9 (qualifying the tools ourselves) is in work, and phase 7 (the sensor stack) is not begun. This document says for each phase what was built, where the decision is recorded, and what was left open. The short form is the roadmap in `README.md`.
+DeRTOS is built in phases. Phases 0 to 3 are complete: the tools, boot and scheduling, isolation, and communication between tasks. Of phases 4, 5 and 6 (energy, safety mechanisms, security) everything is built that an emulator allows; what is left needs a real board, and the phase on one (a NUCLEO-U575ZI-Q) has begun. Phase 8 (assurance) has its first versions, phase 9 (qualifying the tools ourselves) is in work, and phase 7 (the sensor stack) is not begun. This document says for each phase what was built, where the decision is recorded, and what was left open. The short form is the roadmap in `README.md`.
 
 ## ELI5
 
-Think of a house that is built floor by floor. This is the builder's notebook: for every floor, what was finished, which drawing it follows, and what could not be done yet because the ground outside is still missing. Here the missing ground is a real circuit board; so far the house stands in a simulator.
+Think of a house that is built floor by floor. This is the builder's notebook: for every floor, what was finished, which drawing it follows, and what could not be done yet because the ground outside is still missing. Here the missing ground was a real circuit board; the house stood in a simulator, and now the first rooms are being tried on a real board.
 
 ## How to read this
 
@@ -255,7 +255,12 @@ application. It comes after the phase with real hardware.
   the debug information puts them (a value of two words partly in the
   caller's stack), the result in memory where the caller says, the frame
   and the saved registers, and both cases of every table that may be
-  empty.
+  empty. Then a function of the core that calls another: the run-time
+  check of the kernel's state (`kernel::consistent`, ADR 0010), whose
+  last step asks for the most urgent task. The callee is proven from its
+  own first instruction, and its theorem is used at the call; the whole
+  check is proven in both arms and joined with its specification: the
+  machine answers yes exactly when the state is consistent.
 
 ## The phase with real hardware (begun)
 

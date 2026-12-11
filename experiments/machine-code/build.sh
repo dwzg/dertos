@@ -110,4 +110,23 @@ if [ -f "$KERNEL" ]; then
   # The function from its first instruction to its return, both arms.
   MC_SYMBOL=$REST python3 tools/whole.py SelftestRest "$SELF" idle.rest due=none
   MC_SYMBOL=$REST python3 tools/whole.py SelftestRest "$SELF" idle.rest "due=some «at»"
+  # A function of the core that calls another: the run-time check of the
+  # kernel's state, whose last step asks for the most urgent task. The
+  # function it calls, then its own loops, the call, and the whole function
+  # with the callee's theorem used at the call.
+  URGENT=dertos_core5sched11most_urgent
+  python3 tools/image.py selftest-urgent SelftestUrgent "$SELF" $URGENT
+  python3 tools/compare.py selftest-urgent SelftestUrgent "$SELF"
+  python3 tools/hints.py "$SELF" $URGENT img/selftest-urgent.md > /dev/null
+  MC_SYMBOL=$URGENT python3 tools/find.py SelftestUrgent "$SELF" img/selftest-urgent.json
+  MC_SYMBOL=$URGENT python3 tools/enter.py SelftestUrgent "$SELF"
+  CONSISTENT=dertos_core6kernel10consistent
+  python3 tools/image.py selftest-consistent SelftestConsistent "$SELF" $CONSISTENT
+  python3 tools/compare.py selftest-consistent SelftestConsistent "$SELF"
+  python3 tools/hints.py "$SELF" $CONSISTENT img/selftest-consistent.md > /dev/null
+  MC_SYMBOL=$CONSISTENT python3 tools/find.py SelftestConsistent "$SELF" img/selftest-consistent.json
+  MC_SYMBOL=$CONSISTENT python3 tools/enter.py SelftestConsistent "$SELF"
+  MC_SYMBOL=$CONSISTENT python3 tools/call.py SelftestConsistent "$SELF" SelftestUrgent $URGENT Most_urgent
+  MC_SYMBOL=$CONSISTENT python3 tools/whole.py SelftestConsistent "$SELF" kernel.consistent current=none
+  MC_SYMBOL=$CONSISTENT python3 tools/whole.py SelftestConsistent "$SELF" kernel.consistent "current=some tid"
 fi

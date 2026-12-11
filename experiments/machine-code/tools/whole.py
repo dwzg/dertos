@@ -35,6 +35,7 @@ import trial
 HERE = enter.HERE
 REG = enter.REG
 LIMIT = 40      # instructions from a stretch to the next
+SAVED = {8, 9, *range(18, 28)}      # s0 to s11: a called function keeps them
 
 
 def short(function):
@@ -174,12 +175,18 @@ class Whole:
         layout = find.Layout(dies, model_text)
         whole = layout.of(sub)
         self.size = int(whole.attrs["DW_AT_byte_size"], 16)
-        if self.size <= 8:
-            raise ValueError("a result in registers")
         kinds_, rtype = header(self.function)
+        # A result of at most two words is in registers, said as the loops'
+        # theorems say their values.
+        self.in_regs = None
+        if self.size <= 8:
+            form = find.HELD.get(chain.bare(rtype))
+            if not form or form[0] not in find.FORM:
+                raise ValueError("a result in registers of a form that is not read")
+            self.in_regs = find.held(form[0], ["a0", "a1"][:form[1]], "r")
         kinds = [chain.bare(k) for k in chain.split(chain.bare(rtype), " × ")]
         self.told = []
-        for member, kind in zip((c for c in whole.children if c.tag == "DW_TAG_member"), kinds):
+        for member, kind in zip([] if self.in_regs else (c for c in whole.children if c.tag == "DW_TAG_member"), kinds):
             arms = layout.arms(layout.of(member), kind, int(member.attrs["DW_AT_data_member_location"], 16))
             if arms is None:
                 raise ValueError(f"the layout of `{kind}` is not read")
@@ -209,6 +216,9 @@ class Whole:
         elif node[0] == "if":
             self.number(node[2])
             self.number(node[3])
+        elif node[0] == "match":
+            for _, sub in node[2]:
+                self.number(sub)
         else:
             self.leaves.append(node)
 
@@ -247,6 +257,23 @@ class Whole:
                 if (r := outline.written(op, args)):
                     regs.add(REG.index(r))
         return regs
+
+    def values(self, start, end):
+        """What the straight code from `start` to `end` leaves in the
+        registers it writes, as terms of the state at `start`, where every
+        way leaves the same and no load is involved."""
+        found = None
+        for way in self.ways(start, {end}):
+            v, lost = enter.Values(), set()
+            for _, op, args in way:
+                r_ = outline.written(op, args)
+                if not v.step(op, args) and r_:
+                    lost.add(r_)
+                elif r_:
+                    lost.discard(r_)
+            here = {REG.index(n): v.term(x) for n, x in v.held.items() if n not in lost}
+            found = here if found is None else {g: x for g, x in found.items() if here.get(g) == x}
+        return found or {}
 
     def written(self, st):
         """The registers that the code from the entry to the return writes,
@@ -304,30 +331,53 @@ class Whole:
         bound = {v for _, pattern, _, _, _ in self.calls for v in pattern} | {n[2] for n in self.every_pure(self.tree)}
         # What the stretches ask for that the code does not make: lines of Before.
         args, lines, alias, tables = [], [], {}, []
+        link_writes = [self.wrote(self.entry if j == 0 else st[j - 1].exit, {st[j].start}) for j in range(len(st))]
+        # What the code before an earlier stretch's loop sets and nothing
+        # writes after it, a later stretch's field says of the entry.
+        used_left = {}
+
+        def lefted(text_, m):
+            for reg in sorted({int(g) for g in re.findall(r"\bs\.get (\d+)#5", text_)}):
+                for j in range(m - 1, -1, -1):
+                    if reg in link_writes[j + 1] or any(reg in x for x in link_writes[j + 1:m + 1]) or any(reg in st[i].wrote for i in range(j + 1, m)):
+                        break
+                    expr = self.left(st[j]).get(reg)
+                    if expr is None:
+                        continue
+                    gs = {int(g) for g in re.findall(r"\bs0\.get (\d+)#5", expr)}
+                    if any(g in x for g in gs for x in link_writes[:j + 1]) or any(g in st[i].wrote for g in gs for i in range(j)):
+                        break
+                    expr = re.sub(r"\bs0\.", "s.", expr)
+                    used_left.setdefault(j, {})[reg] = expr
+                    text_ = re.sub(rf"\bs\.get {reg}#5", f"({expr})", text_)
+                    break
+            return text_
+
         for k, (s, (_, _, _, given, _)) in enumerate(zip(st, self.calls)):
             names = {b: e for b, e in zip(s.given, given) if b in s.names}
             if sorted(names) != sorted(s.names):
                 raise ValueError(f"the arguments of `{s.name}` are not all arguments of the model's function")
             args.append([names[b] for b in s.names])
             for f, field in s.fields:
-                new = chain.named(field, names)
-                new = re.sub(r"\b(Entry|Row)\b", rf"{s.name}.\1", new)
+                new = lefted(chain.named(field, names), k)
+                new = re.sub(r"(?<![\w.])(Entry|Row)\b", rf"{s.name}.\1", new)
                 new = re.sub(r"\(Slice\.len (\w+)\)\.val", r"\1.val.length", new)
                 mine = f"{s.name.lower()}_{f}"
                 if f == "more" and s.guard:
                     alias[(k, f)] = "guard"
-                elif any(re.search(rf"(?<![\w.]){re.escape(v)}(?!\w)", new) for v in bound) or mine in free or not re.search(r"\bs\.", new):
+                elif any(re.search(rf"(?<![\w.]){re.escape(v)}(?!\w)", new) for v in bound) or mine in free \
+                        or not re.search(r"\bs\.", new) and not any(re.search(rf"(?<![\w.]){re.escape(v)}(?!\w)", new) for v, _ in self.params):
+                    # Of no argument and not of the machine: proven, not assumed.
                     alias[(k, f)] = None
                 elif new in [t for _, t in lines]:
                     alias[(k, f)] = next(n for n, t in lines if t == new)
                 else:
                     alias[(k, f)] = mine
                     lines.append((mine, new))
-                    if m := re.search(r"(\w+)\.(Entry|Row) s \((.*)\) \S+\.val\[", new):
-                        tables.append((mine, s, m.group(1), m.group(2), m.group(3), new))
+                    if m := re.search(r"(?:MC\.Find\.(\w+)\.)?(\w+)\.(Entry|Row) s \((.*)\) \S+\.val\[", new):
+                        tables.append((mine, s, (m.group(1) or self.image, m.group(2)), m.group(3), m.group(4), new))
         # A field of a later stretch whose registers the code sets before an
         # earlier stretch and does not write again: proven where they are set.
-        link_writes = [self.wrote(self.entry if j == 0 else st[j - 1].exit, {st[j].start}) for j in range(len(st))]
         bound_before = {}
 
         def binds(node, acc):
@@ -339,6 +389,9 @@ class Whole:
             elif node[0] == "if":
                 binds(node[2], acc)
                 binds(node[3], acc)
+            elif node[0] == "match":
+                for pattern, sub in node[2]:
+                    binds(sub, acc | set(pattern.split()[1:]))
 
         binds(self.tree, set())
         carry_from = {}
@@ -380,6 +433,11 @@ class Whole:
             if text_ not in [t for _, t in aparts]:
                 aparts.append((f"apart_{mine}", text_))
             alias[("apart", mine)] = next(a for a, t in aparts if t == text_)
+        # The code of a called function lies apart from the frame too.
+        for mine, text_ in lines:
+            if c := re.fullmatch(r"Loaded s\.mem (\S+)\.entry (\S+)\.code", text_):
+                aparts.append((f"apart_{mine}", f"Apart {c.group(1)}.entry {c.group(1)}.code.size ({frame}) {self.frame}"))
+                alias[("loaded", mine)] = f"apart_{mine}"
         # The arguments: the arm picked, the lengths of tables that may be
         # empty, and those that the model uses outside the stretches.
         given_lines = list(self.arm_lines)
@@ -399,6 +457,11 @@ class Whole:
             else:
                 given_lines.append(f"({places[0]}).toNat = {n}.val")
         given_lines = [(f"given_{k}", t) for k, t in enumerate(given_lines)]
+        # A field that says what an argument already says is that line.
+        for n, t in [(n, t) for n, t in lines if t in [g for _, g in given_lines]]:
+            g = next(m for m, u in given_lines if u == t)
+            alias.update({key: g for key, v in alias.items() if v == n})
+            lines.remove((n, t))
         # Registers.
         mid = self.written(st)
         back = sorted(mid - {2} - set(self.saved))
@@ -451,7 +514,11 @@ class Whole:
 
         def value_closers(k):
             hv = "".join(f" | (tidy; exact hv{j})" for j in range(k + 1)) + "".join(f" | (tidy; rw [ht{j}]; exact hv{j})" for j in range(k + 1))
-            return f"first | (tidy; done){hv} | (tidy; rfl) | (simp; done) | (tidy; scalar_tac) | {counted} | {number()}"
+            # Two numbers compared by the code (`seqz` of their difference)
+            # and by the model.
+            compared = (f"(tidy; (try simp only [lt_one, BitVec.xor_eq_zero_iff, UScalar.eq_equiv, decide_eq_true_eq] at *); "
+                        f"{''.join(f'have := {x}; ' for x in haves)}split_ifs <;> first | decide | (exfalso; bv_omega))")
+            return f"first | (tidy; done){hv} | (tidy; rfl) | {compared} | (simp; done) | (tidy; scalar_tac) | {counted} | {number()}"
 
         def leaf(pad, node, k, known, env):
             value = chain.named(node[1], env) if env else node[1]
@@ -462,6 +529,10 @@ class Whole:
             out.append(f"{pad}  subst_vars")
             out.append(f"{pad}  first")
             out.append(f"{pad}  | (refine Leads.here (show Back s {value} _ from ⟨by tidy, by wrote_all {hc}, ?_⟩)")
+            if self.in_regs:
+                out.append(f"{pad}     {value_closers(k if k is not None else -1)})")
+                out.append(f"{pad}  | {absurd})")
+                return
             out.append(f"{pad}     simp only [{', '.join(f'Told{i}' for i in range(len(self.told)))}]")
             out.append(f"{pad}     tidy")
             out.append(f"{pad}     all_goals (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead,")
@@ -478,24 +549,32 @@ class Whole:
             have = next((h for g, h in known if g[0] == "field" and g[1:3] == (f, n)), None)
             if have:
                 return f"{deep}· first | (tidy; done) | (tidy; exact {have}) | (tidy; simpa using {have})"
-            alone = ("(tidy; done) | " + "".join(f"(tidy; exact hv{j}) | " for j in range((k if k is not None else -1) + 1)) + number()
-                     + f" | (tidy; {''.join(f'have := {x}; ' for x in haves)}first | assumption | bv_omega | omega)"
+            # Without the line itself, whether it follows from the others.
+            others = [x for x in haves if x != f"h.{mine}"]
+            known_ = "".join(f"have := {x}; " for x in others)
+            alone = ("(tidy; done) | " + "".join(f"(tidy; exact hv{j}) | " for j in range((k if k is not None else -1) + 1))
+                     + f"({known_}first | bv_omega | omega | scalar_tac)"
+                     + f" | (tidy; {known_}first | assumption | bv_omega | omega)"
                      + " | (tidy; simp only [Slice.len_val] at *; done)"
-                     + f" | (tidy; simp only [Slice.len_val] at *; {''.join(f'have := {x}; ' for x in haves)}first | assumption | bv_omega | omega)"
+                     + f" | (tidy; simp only [Slice.len_val] at *; {known_}first | assumption | bv_omega | omega)"
                      + " | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done))"
                      + f" | (show ∃ _, _; refine ⟨_, rfl, ?_⟩; {counted})")
             if mine is None:
                 return f"{deep}· first | {alone}"
+            if ("loaded", mine) in alias:
+                return f"{deep}· exact Loaded.wrote_in h.{mine} (by wrote_since {hc}) h.{alias[('loaded', mine)]}"
             if ("apart", mine) in alias:
                 return (f"{deep}· intro j hj\n"
                         f"{deep}  exact (h.{mine} j hj).kept (Kept.of_eq (WroteIn.kept (rs := {mlist}) (by wrote_since {hc})"
                         f" (Apart.row h.{alias[('apart', mine)]} (by omega))) (by bv_omega)) (by tidy) rfl")
             return f"""{deep}· first
-{deep}  | ((first | {alone}); trace "FREE {mine}")
-{deep}  | (tidy; exact h.{mine})
-{deep}  | (tidy; simp only [Slice.len_val]; exact h.{mine})
-{deep}  | (tidy; simp only [Slice.len_val]; done)
-{deep}  | exact Steps.of_eq h.{mine} (by tidy) (by tidy) rfl"""
+{deep}  | ((try clear h{mine}); (first | {alone}); trace "FREE {mine}")
+{deep}  | ((first
+{deep}      | (tidy; done)
+{deep}      | (tidy; exact h.{mine})
+{deep}      | (tidy; simp only [Slice.len_val]; exact h.{mine})
+{deep}      | (tidy; simp only [Slice.len_val]; done)
+{deep}      | exact Steps.of_eq h.{mine} (by tidy) (by tidy) rfl); trace "BOUND {mine}")"""
 
         def follow(pad, node, cur, k, known, env):
             """From `cur` (behind stretch `k`, or the entry) to what the
@@ -511,6 +590,31 @@ class Whole:
                 follow(pad + "  ", node[3], cur, k, known, env)
                 out.append(f"{pad}· try simp only [↓reduceIte] at hv{k} ⊢")
                 follow(pad + "  ", node[2], cur, k, known, env)
+            elif node[0] == "match":
+                # A value that is there or not: the result of a call, which
+                # the call's theorem says in registers.
+                var, arms = node[1], node[2]
+                if sorted(a.split()[0] for a, _ in arms) != ["none", "some"]:
+                    raise ValueError(f"a `match` on `{var}` that is not on whether it is there")
+                if var in env:
+                    head, *inner = chain.split(chain.bare(env[var]))
+                    pattern, sub = next(a for a in arms if a[0].split()[0] == head)
+                    more = dict(env)
+                    more.update({v: e for v, e in zip(pattern.split()[1:], inner) if v != "_"})
+                    out.append(f"{pad}try dsimp only")
+                    follow(pad, sub, cur, k, known, more)
+                    return
+                x = next(a.split()[1] for a, _ in arms if a.startswith("some"))
+                defs = ", ".join(sorted(set(re.findall(r"[\w.]*\b(?:Kept|Given)\b", " ".join(st[k].said))))) if k is not None else ""
+                out.append(f"{pad}rcases {var} with _ | {x}")
+                for head in ("none", "some"):
+                    sub = next(b for a, b in arms if a.split()[0] == head)
+                    out.append(f"{pad}· try simp only [{defs}] at hv{k}" if defs else f"{pad}· skip")
+                    if defs and head == "some":
+                        # The value, and that it fits in its word.
+                        out.append(f"{pad}  try obtain ⟨hv{k}, ht{k}, hn{k}⟩ := hv{k}")
+                    out.append(f"{pad}  try dsimp only")
+                    follow(pad + "  ", sub, cur, k, known, env)
             elif node[0] == "leaf":
                 leaf(pad, node, k, known, env)
             else:
@@ -542,6 +646,11 @@ class Whole:
                 facts = [f for f, _ in known if not (f[0] == "get" and f[1] in writes) and not (f[0] == "field" and f[2] <= n)]
                 if k is None:
                     facts = start_facts + [("get", g, f"s.get {g}#5") for g in keep if g not in writes]
+                    # What the code before it leaves in saved registers
+                    # (which calls keep too) and the first stretch keeps,
+                    # when that is made of registers only.
+                    facts += [("get", g, x) for g, x in sorted(self.values(self.entry, s.start).items())
+                              if g in SAVED and g in writes and g not in s.wrote and x != f"s.get {g}#5" and "word" not in x]
                 for (m, f_), j in sorted(carry_from.items()):
                     if j <= n < m and not any(g[0] == "field" and g[1:3] == (f_, m) for g in facts):
                         names_m = {b: e for b, e in zip(st[m].given, self.calls[m][3]) if b in st[m].names}
@@ -574,21 +683,30 @@ class Whole:
                 out.append(f"{pad}obtain ⟨hb{n}, hcw{n}{''.join(', ' + h for _, h in now)}⟩ := hl{n}")
                 pattern = node[1]
                 one = pattern[0] if len(pattern) == 1 else f"r{n}"
-                out.append(f"{pad}refine returns_then ({s.name}.called {' '.join(given)} {w} hb{n}) fun {one} u{n} hq{n} => ?_")
+                lefts = used_left.get(n, {})
+                out.append(f"{pad}refine returns_then ({s.name}.{'leaves' if lefts else 'called'} {' '.join(given)} {w} hb{n}) fun {one} u{n} hq{n} => ?_")
                 if len(pattern) > 1:
                     out.append(f"{pad}obtain ⟨{', '.join(v if v != '_' else f'_x{n}' for v in pattern)}⟩ := r{n}")
-                out.append(f"{pad}obtain ⟨hpc{n}, hw{n}, hv{n}⟩ := hq{n}")
+                if lefts:
+                    regs_left = list(self.left(s))
+                    out.append(f"{pad}obtain ⟨⟨hpc{n}, hw{n}, hv{n}⟩, {', '.join(f'hl{n}_{i}' for i in range(len(regs_left)))}⟩ := hq{n}")
+                    hfs = ", ".join(h for _, h in now) or "and_self"
+                    for reg, expr in sorted(lefts.items()):
+                        out.append(f"{pad}have hL{n}_{reg} : u{n}.get {reg}#5 = {expr} := by")
+                        out.append(f"{pad}  rw [hl{n}_{regs_left.index(reg)}]; first | rfl | (simp only [{hfs}]; done) | (tidy; done)")
+                else:
+                    out.append(f"{pad}obtain ⟨hpc{n}, hw{n}, hv{n}⟩ := hq{n}")
                 out.append(f"{pad}try obtain ⟨hv{n}, ht{n}⟩ := hv{n}")
                 out.append(f"{pad}have hc{n} : WroteIn {mlist} ({frame}) {self.frame} s u{n} := "
                            f"WroteIn.then (zs := {mlist}) hcw{n} (hw{n}.inside _ _) (by decide) (by decide)")
                 out.append(f"{pad}have hload{n} : Loaded u{n}.mem entry code := hw{n}.1 ▸ hb{n}.loaded")
-                follow(pad, node[4], f"u{n}", n, carry(pad, n, now), env)
+                follow(pad, node[4], f"u{n}", n, carry(pad, n, now) + [(("get", reg, expr), f"hL{n}_{reg}") for reg, expr in sorted(lefts.items())], env)
 
         if wrong:
             given_lines = [(n, re.sub(r"= 0#32$", "= 1#32", t) if t.endswith("= 0#32") else re.sub(r"= 1#32$", "= 0#32", t))
                            for n, t in given_lines]
         out.append(f"  have hc : WroteIn {mlist} ({frame}) {self.frame} s s := WroteIn.none _ _ _ _")
-        out.append("  have hload := h.loaded\n  have hpc := h.pc\n  have hcf := h.code_frame\n  have hco := h.code_out\n  have hfo := h.frame_out")
+        out.append("  have hload := h.loaded\n  have hpc := h.pc\n  have hcf := h.code_frame" + ("" if self.in_regs else "\n  have hco := h.code_out\n  have hfo := h.frame_out"))
         for n, _ in given_lines + [(n, t) for n, t in lines if not re.search(r"∀|Steps|Loaded", t)]:
             out.append(f"  have h{n} := h.{n}")
         follow("  ", self.tree, "s", None, [], {})
@@ -617,8 +735,20 @@ theorem {short(s.function)}_empty {s.binders} (hz : {s.guard}.val.length = 0) :
             for pattern, _, said in arms:
                 told += f"  | {pattern} => {' ∧ '.join(said) if said else 'True'}\n"
             told += "\n"
-        result = " ∧ ".join(f"Told{i} s.word (s0.get 10#5) {enter.parts('r', len(self.told))[i]}" for i in range(len(self.told)))
+        result = self.in_regs or " ∧ ".join(f"Told{i} s.word (s0.get 10#5) {enter.parts('r', len(self.told))[i]}" for i in range(len(self.told)))
+        areas = f"[({frame0}, {self.frame})]" if self.in_regs else f"[({frame0}, {self.frame}), (s0.get 10#5, {self.size})]"
+        out_lines = "" if self.in_regs else f"""
+  code_out : Apart entry code.size (s.get 10#5) {self.size}
+  frame_out : Apart ({frame}) {self.frame} (s.get 10#5) {self.size}"""
+        loaded_back = "(tidy; done)" if self.in_regs else "(simp (disch := first | bv_omega | fail) only [hfo.word_left]; tidy; done)"
+        where = "in `a0`" if self.in_regs else "where `a0` said"
         imports = sorted({f"import MC.Find.{image}.Before.{s.name}" for s in st})
+        # Functions of the model that only call one with a stretch.
+        body = enter.MODEL.read_text()
+        body = body[max(body.find(f"\ndef {self.function}\n"), body.find(f"\ndef {self.function} ")):].partition(":= do\n")[2].split("\n\n")[0]
+        stretched = {s.function for s in st}
+        wrappers = "".join(sorted({f" {g.group(1)}" for g in re.finditer(r"← (\S+) (.*)", body)
+                                   if g.group(1) not in stretched and chain.unwrapped(g.group(1), chain.split(g.group(2)), stretched)}))
         return f"""{nl.join(imports)}
 import MC.Find.Frame
 import DeRTOS.Proofs.Kernel
@@ -629,8 +759,8 @@ import DeRTOS.Proofs.Kernel
 Written by `tools/whole.py`. The model's function calls {len(st)} functions
 with a loop each: {", ".join(f"`{s.function}`" for s in st)}. The machine's code for
 them is the stretches `{'`, `'.join(s.name for s in st)}`; the code around them makes
-a frame of {self.frame} bytes, saves {", ".join(REG[r] for r in sorted(self.saved))} in it and loads them back, and stores
-the result where `a0` says. Where a table may be empty both cases are
+a frame of {self.frame} bytes, saves {", ".join(REG[r] for r in sorted(self.saved))} in it and loads them back, and {"leaves" if self.in_regs else "stores"}
+the result {"in `a0`" if self.in_regs else "where `a0` says"}. Where a table may be empty both cases are
 taken: the stretch, or the code that passes its loop by.
 -/
 
@@ -640,21 +770,19 @@ open Aeneas Aeneas.Std Result ControlFlow dertos_core dertos_core.task dertos_co
 namespace MC.Find.{image}.Whole{self.name}
 
 {told}/-- At the first instruction: where the arguments are, what the
-stretches ask for that the code does not make, and where the frame and the
-result lie. -/
+stretches ask for that the code does not make, and where the frame{" lies" if self.in_regs else " and the"}
+{"" if self.in_regs else "result lie"}. -/
 structure Before {params} (s : State) : Prop where
   loaded : Loaded s.mem entry code
   pc : s.pc = {self.entry:#x}#32
-{"".join(f"  {n} : {t}{nl}" for n, t in given_lines + lines + aparts)}  code_frame : Apart entry code.size ({frame}) {self.frame}
-  code_out : Apart entry code.size (s.get 10#5) {self.size}
-  frame_out : Apart ({frame}) {self.frame} (s.get 10#5) {self.size}
+{"".join(f"  {n} : {t}{nl}" for n, t in given_lines + lines + aparts)}  code_frame : Apart entry code.size ({frame}) {self.frame}{out_lines}
 
-/-- Back at the caller: the result where `a0` said, and of the state `s0`
-at the first instruction the memory outside the frame and the result, and
+/-- Back at the caller: the result {where}, and of the state `s0`
+at the first instruction the memory outside the frame{"" if self.in_regs else " and the result"}, and
 every register that the function does not write or loads back. -/
 def Back (s0 : State) (r : {self.rtype}) (s : State) : Prop :=
   s.pc = s0.get 1#5 &&& 4294967294#32 ∧
-  WroteAll {blist} [({frame0}, {self.frame}), (s0.get 10#5, {self.size})] s0 s ∧
+  WroteAll {blist} {areas} s0 s ∧
   {result}
 
 {empties}set_option hygiene false in
@@ -670,18 +798,18 @@ local macro "wrote_all " base:term : tactic => `(tactic| (
   repeat (with_reducible first
     | refine WroteAll.jump ?_ _
     | (refine WroteAll.set ?_ ?hr _; case hr => decide)
-    | (refine WroteAll.back ?_ (by decide) _ ?hv; case hv => (simp (disch := first | bv_omega | fail) only [hfo.word_left]; tidy; done))
+    | (refine WroteAll.back ?_ (by decide) _ ?hv; case hv => {loaded_back})
     | (refine WroteAll.put ?_ _ _ (List.mem_cons_self ..) ?hb; case hb => bv_omega)
     | (refine WroteAll.put ?_ _ _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)) ?hb; case hb => bv_omega))
   exact (($base).all (List.mem_cons_self ..)).wider (by decide)))
 
 set_option maxRecDepth 8000 in
-set_option maxHeartbeats 6400000 in
+set_option maxHeartbeats 25600000 in
 /-- Where the model's function returns a value, the machine gets from the
 first instruction back to the caller with that value. -/
 theorem returns {params} (s : State) (h : Before {mine} s) :
     Gen.Returns ({self.function} {' '.join(self.given)}) fun r => Leads s (Back s r) := by
-  unfold {self.function}
+  unfold {self.function}{wrappers}
   simp only []
 {nl.join(out)}
 
@@ -701,10 +829,24 @@ end
 end MC.Find.{image}.Whole{self.name}
 """
 
+    def left(self, s):
+        """The registers that the code before a stretch's loop sets and the
+        loop keeps, with what they hold, said of the stretch's start `s0`."""
+        file = (HERE / f"lean/MC/Find/{self.image}/Before/{s.name}.lean").read_text()
+        m = re.search(r"^def Left \(s0 s : State\) : Prop := (.*)$", file, re.M)
+        if not m or "theorem leaves " not in file:
+            return {}
+        out = {}
+        for c in chain.split(m.group(1), " ∧ "):
+            g = re.fullmatch(r"s\.get (\d+)#5 = (.*)", chain.bare(c))
+            if g:
+                out[int(g.group(1))] = g.group(2)
+        return out
+
     def kept_of(self, stretch, kind):
         """The shift and the stride of an entry or a row of a stretch's
-        loop, from the loop's file."""
-        file = (HERE / f"lean/MC/Find/{self.image}/{stretch}.lean").read_text()
+        loop (in an image, and its name), from the loop's file."""
+        file = (HERE / f"lean/MC/Find/{stretch[0]}/{stretch[1]}.lean").read_text()
         m = re.search(rf"^theorem {kind}\.kept .*?\(hk : MC\.Find\.Kept s u (?:\(p - (\d+)#32\)|p) (\d+)\)", file, re.M | re.S)
         if not m:
             raise ValueError(f"`{stretch}.{kind}` has no `kept`")
@@ -731,6 +873,8 @@ end MC.Find.{image}.Whole{self.name}
             return self.every_pure(node[4])
         if node[0] == "if":
             return self.every_pure(node[2]) + self.every_pure(node[3])
+        if node[0] == "match":
+            return [n for _, sub in node[2] for n in self.every_pure(sub)]
         return []
 
     def widen(self):
@@ -780,7 +924,8 @@ def main():
         out = said(lean)
         if not out:
             return out, None, None
-        free = set(re.findall(r"^FREE (\w+)$", out, re.M))
+        # A line follows from the others only if it did so everywhere.
+        free = set(re.findall(r"^FREE (\w+)$", out, re.M)) - set(re.findall(r"^BOUND (\w+)$", out, re.M))
         lean = whole.text(*way, free)
         if not said(lean):
             return False, None, None

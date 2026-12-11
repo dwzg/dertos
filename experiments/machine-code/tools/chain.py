@@ -89,6 +89,13 @@ class Stretch:
         self.said = [bare(c) for c in split(bare(m.group(6)), " ∧ ")]
         self.said = [d for c in self.said for d in ([bare(x) for x in split(c, " ∧ ")])]
         self.guard = next((g.group(1) for _, t in self.fields for g in [re.fullmatch(r"0 < (\w+)\.val\.length", t)] if g), None)
+        # A call of a function that asks first whether its table is empty:
+        # the caller may have asked that before and not call it then.
+        callee = re.search(r"^import (MC\.Find\.\w+\.Back\.\w+)$", file, re.M)
+        if self.guard is None and callee:
+            back = (HERE / "lean" / (callee.group(1).replace(".", "/") + ".lean")).read_text()
+            g = re.search(r"^theorem empty .*\(hz : (\w+)\.val\.length = 0\)", back, re.M)
+            self.guard = g and g.group(1)
 
     def place(self, part):
         """The registers in which the part `part` of the result is behind
@@ -114,6 +121,21 @@ class Stretch:
         if given[:1] != [self.function + "_loop"] or len(values) != len(self.rtype) or self.guard is None:
             raise ValueError(f"what `{self.function}` returns for an empty table is not read")
         return values
+
+
+def unwrapped(name, args, stretched):
+    """A function of the model that only calls one with a stretch: that
+    call, with the arguments put in."""
+    whole = enter.MODEL.read_text()
+    at = max(whole.find(f"\ndef {name}\n"), whole.find(f"\ndef {name} "))
+    head, _, body = whole[at:].partition(":= do\n")
+    body = body.split("\n\n")[0].strip().split("\n")
+    own = [n for group, _ in re.findall(r"\(([^():]+) : ((?:[^()]|\([^()]*\))+)\)", head) for n in group.split()]
+    call = split(body[0].strip())
+    if at < 0 or len(body) != 1 or call[0] not in stretched or len(own) != len(args):
+        return None
+    names = dict(zip(own, args))
+    return call[0], [named(a, names) for a in call[1:]]
 
 
 def model(function, picked, stretched):
@@ -147,8 +169,28 @@ def model(function, picked, stretched):
         lines = arm
     pure = {}
 
+    def indent(line):
+        return len(line) - len(line.lstrip())
+
     def tree(lines):
         line, rest = lines[0].strip(), lines[1:]
+        if m := re.fullmatch(r"match (\w+) with", line):
+            # The arms, each with the lines that are its body.
+            pad, arms = indent(lines[0]), []
+            for l in rest:
+                if indent(l) == pad and l.strip().startswith("| "):
+                    pattern, _, body = l.strip()[2:].partition(" =>")
+                    arms.append((pattern.strip(), [" " * (l.index("=>") + 3) + body.strip()] if body.strip() else []))
+                elif arms and indent(l) > pad:
+                    arms[-1][1].append(l)
+            if m.group(1) in picked:
+                arm = next((b for a, b in arms if a.split()[0] == picked[m.group(1)].split()[0]), None)
+                if arm is None:
+                    raise ValueError("the arm is not found")
+                return tree(arm)
+            return ("match", m.group(1), [(a, tree(b)) for a, b in arms])
+        if (m := re.fullmatch(r"let (.*?) ← (\S+) (.*)", line)) and m.group(2) not in stretched and (u := unwrapped(m.group(2), split(m.group(3)), stretched)):
+            line = f"let {m.group(1)} ← {u[0]} {' '.join(u[1])}"
         if m := re.fullmatch(r"let (\w+) := (.*)", line):
             pure[m.group(1)] = f"({named(m.group(2), pure)})"
             return tree(rest)
