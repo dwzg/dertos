@@ -1082,6 +1082,30 @@ end MC.Find.{image}.{name}
 """
 
 
+def kept_lemma(struct, element, fields, told, told_name, shift, stride):
+    """That an entry or a row holds in a state whose memory is the same on
+    its bytes: those from `shift` before the place it is seen from on."""
+    nl = "\n"
+    base = f"(p - {shift}#32)" if shift else "p"
+    rewrite = "simp (disch := first | bv_omega | fail) only [hk.word_at, hk.mem_at]"
+    proofs = []
+    for n, _ in enumerate(fields):
+        if told and n == told[0]:
+            proofs.append(f"  · rcases hst : t.{told[1]} with {told[2]} <;> simp only [hst, {told_name}] at h{n} ⊢ <;>\n"
+                          f"      first | ({rewrite}; exact h{n}) | exact h{n}")
+        else:
+            proofs.append(f"  · first | ({rewrite}; exact h{n}) | exact h{n}")
+    return f"""
+/-- In a state whose memory is the same on the bytes of the {struct.lower()}. -/
+theorem {struct}.kept {{s u : State}} {{p q : Word}} {{t t' : {element}}} (h : {struct} s p t)
+    (hk : MC.Find.Kept s u {base} {stride}) (ep : q = p) (et : t' = t) : {struct} u q t' := by
+  rw [ep, et]
+  obtain ⟨{", ".join(f"h{n}" for n in range(len(fields)))}⟩ := h
+  refine ⟨{", ".join("?_" for _ in fields)}⟩
+{nl.join(proofs)}
+"""
+
+
 def text(image, name, loop, *registers):
     """The Lean file for one way to place the model's values."""
     nl = "\n"
@@ -1333,7 +1357,7 @@ theorem Row.of_word {{s u : State}} {{p q : Word}} {{t t' : {table['element']}}}
   subst ep et
   have e : u.word = s.word := funext hw
   exact ⟨{", ".join(f"by first | (rw [e]; exact h.{f}) | (rw [hm]; exact h.{f})" for f, _ in rows)}⟩
-{told_lemma}
+{kept_lemma("Row", table['element'], rows, told2, "Told2", 0, size)}{told_lemma}
 /-- The place of a row, as the code makes it from the number it loaded. -/
 theorem row_place (b w : Word) (n : Nat) (h : w.toNat = n) :
     b + BitVec.ofNat 32 ({size} * n) = {made} := by
@@ -1368,7 +1392,7 @@ theorem Row.of_word {{s u : State}} {{p q : Word}} {{t t' : {table['element']}}}
   subst ep et
   have e : u.word = s.word := funext hw
   exact ⟨{", ".join(f"by first | (rw [e]; exact h.{f}) | (rw [hm]; exact h.{f})" for f, _ in rows)}⟩
-"""
+{kept_lemma("Row", table['element'], rows, told2, "Told2", 0, table['size'])}"""
         progress += f"\n  rows : {tname}.val.length = {many}"
         for k in range(many):
             progress += f"\n  row{k} : ∀ h : {k} < {tname}.val.length, Row s ({place(k * table['size']).replace('p', base, 1)}) {tname}.val[{k}]"
@@ -1450,7 +1474,7 @@ theorem Entry.of_word {{s u : State}} {{p q : Word}} {{t t' : {element}}} (h : E
   subst ep et
   have e : u.word = s.word := funext hw
   exact ⟨{", ".join(f"by first | (rw [e]; exact h.{f}) | (rw [hm]; exact h.{f})" for f, _ in fields)}⟩
-""" if p or indexed else ""
+{kept_lemma("Entry", element, fields, told, "Told", loop["shift"], stride)}""" if p or indexed else ""
     if indexed:
         an_entry += f"""
 /-- The place of an entry, as the code makes it from the counter. -/

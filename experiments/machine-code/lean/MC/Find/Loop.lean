@@ -168,4 +168,28 @@ macro "choices" : tactic => `(tactic|
         simp only [wide, ← BitVec.toNat_inj, BitVec.lt_def, BitVec.le_def, BitVec.toNat_setWidth, UScalar.bv_toNat, UScalar.eq_equiv, UScalar.lt_equiv, decide_eq_true_eq, not_and] at *
         first | (simp_all; done) | omega)))
 
+/-- The `n` bytes from `q` on are the same in `u` as in `s`. -/
+def Kept (s u : State) (q : Word) (n : Nat) : Prop :=
+  ∀ d : Word, d.toNat < n → u.mem (q + d) = s.mem (q + d)
+
+theorem Kept.word {s u : State} {q : Word} {n : Nat} (h : Kept s u q n) (o : Word) (ho : o.toNat + 4 ≤ n) :
+    u.word (q + o) = s.word (q + o) := by
+  unfold State.word
+  simp only [BitVec.add_assoc]
+  rw [h o (by omega), h (o + 1) (by bv_omega), h (o + 2) (by bv_omega), h (o + 3) (by bv_omega)]
+
+/-- A word whose four bytes lie in the bytes kept. -/
+theorem Kept.word_at {s u : State} {q : Word} {n : Nat} (h : Kept s u q n) (x : Word) (hx : (x - q).toNat + 4 ≤ n) :
+    u.word x = s.word x := by
+  have e := h.word (x - q) hx
+  rwa [show q + (x - q) = x by bv_omega] at e
+
+theorem Kept.mem_at {s u : State} {q : Word} {n : Nat} (h : Kept s u q n) (x : Word) (hx : (x - q).toNat < n) :
+    u.mem x = s.mem x := by
+  have e := h (x - q) hx
+  rwa [show q + (x - q) = x by bv_omega] at e
+
+theorem Kept.of_eq {s u : State} {q q' : Word} {n : Nat} (h : Kept s u q n) (e : q' = q) : Kept s u q' n := by
+  subst e; exact h
+
 end MC.Find

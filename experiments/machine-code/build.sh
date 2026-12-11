@@ -107,4 +107,7 @@ if [ -f "$KERNEL" ]; then
   python3 tools/hints.py "$SELF" $REST img/selftest-rest.md > /dev/null
   MC_SYMBOL=$REST python3 tools/find.py SelftestRest "$SELF" img/selftest-rest.json
   MC_SYMBOL=$REST python3 tools/enter.py SelftestRest "$SELF"
+  # The function from its first instruction to its return, both arms.
+  MC_SYMBOL=$REST python3 tools/whole.py SelftestRest "$SELF" idle.rest due=none
+  MC_SYMBOL=$REST python3 tools/whole.py SelftestRest "$SELF" idle.rest "due=some «at»"
 fi

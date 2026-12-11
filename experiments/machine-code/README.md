@@ -1658,6 +1658,63 @@ and for `Deepest`, as in the other two kernels, no line of `Before`
 names a register that a wrong statement could be made of. Nothing that was proven in `check` and `ipc`
 changed: every file there came out the same.
 
+#### The whole function, from its first instruction to its return
+
+`tools/whole.py` proves such a function whole: where the model's
+function returns a value, the machine gets from the first instruction to
+the address in `ra` with that value where the caller wants it. It does
+this for both arms of `idle::rest`. Its stretches are the loops above,
+and the code between them is walked. What the caller sees is read from
+the debug information, not written per function:
+
+- **The arguments** are where DWARF puts them at the first instruction.
+  `now` is a value of two words, and DWARF gives only its low word in a
+  register. The tool finds the high word among the caller's stack words
+  that the code reads (the word at `sp`), and Lean decides which pair is
+  right.
+- **The result** is 24 bytes at the address in `a0`: two values that
+  are there or not, with tags and fields where the layout in DWARF puts
+  them (`Told0`, `Told1`).
+- **The frame** is 16 bytes below `sp`. Back at the caller, `s0` and
+  `s1` are as they were and `sp` is too. Memory is unchanged outside the
+  frame and the result, and so is every register outside a list
+  (`WroteAll`).
+- **A table that may be empty** is taken both ways. If it has entries,
+  the loop's theorem is used. If it has none, the model's function
+  returns what it gives its loop to begin with (a lemma per function,
+  `<f>_empty`), and the code that passes the loop by is walked. The
+  none arm has six ends this way, the other arm four.
+- **Between stretches**, what a stretch's theorem says it leaves alone
+  carries the frame's words and the registers that a later part needs.
+  A value that the code makes before one stretch and a later stretch
+  reads (`spare`, the time left, made before `Bound2` and read by
+  `Deepest2`) is proven where it is made and carried. Every loop file
+  now has a lemma `kept`: an entry or a row still holds in a state whose
+  memory is the same on its bytes. With it, the tables are carried
+  across the stores into the frame, from the fact that they lie apart
+  from it.
+
+| Arm | Stretches | Ends | Said by Lean | The wrong statement (the arm's tag the other way) | Lean's time |
+|---|---|---|---|---|---|
+| `due = none` | Expected → Bound → Deepest | 6 | proven | refused | 30 s |
+| `due = some at` | Bound2 → Deepest2 | 4 | proven | refused | 1 min 37 s |
+
+Both are joined with `rest_spec`, as the chains in the entry were. The
+tool's search (the two words of `now`, the stretches, a second pass
+that drops what a theorem does not use, the wrong statement) takes 11
+minutes. The theorems assume only what lies outside the function: the
+arguments where DWARF says, the tables in memory, the code, the frame
+and the result apart from each other and from the tables.
+
+What this does not show:
+
+- **The two calls of `rest`** in the kernel of `selftest` are not yet
+  joined with the function's theorem.
+- **A function that calls another** is not covered. `rest`'s loops are
+  inside it.
+- **The areas lying apart** are assumed, as for the kernel's own code.
+  A caller has to show them.
+
 ## How
 
 - `lean/MC/Machine.lean`: a machine with a program counter, 32 registers
@@ -1671,6 +1728,9 @@ changed: every file there came out the same.
 - `tools/call.py`: a function with a loop that the compiler left as a
   function: its return, and every call of it as a stretch.
   `tools/straight.py` joins such a call with the stretches around it.
+- `tools/whole.py`, `lean/MC/Find/Frame.lean`: a function with a frame
+  of its own and loops inside, from its first instruction to its
+  return, both cases of every table that may be empty.
 - `tools/enter.py`, `lean/MC/Find/Entered.lean`: from the straight code
   before a loop to behind it, against the model's function;
   `lean/MC/Find/Meets.lean`: such a theorem joined with a specification

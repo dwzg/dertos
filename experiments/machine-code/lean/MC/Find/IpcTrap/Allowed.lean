@@ -28,6 +28,16 @@ theorem Entry.of_word {s u : State} {p q : Word} {t t' : Signal} (h : Entry s p 
   have e : u.word = s.word := funext hw
   exact ⟨by first | (rw [e]; exact h.f0) | (rw [hm]; exact h.f0), by first | (rw [e]; exact h.f1) | (rw [hm]; exact h.f1), by first | (rw [e]; exact h.f2) | (rw [hm]; exact h.f2)⟩
 
+/-- In a state whose memory is the same on the bytes of the entry. -/
+theorem Entry.kept {s u : State} {p q : Word} {t t' : Signal} (h : Entry s p t)
+    (hk : MC.Find.Kept s u (p - 8#32) 12) (ep : q = p) (et : t' = t) : Entry u q t' := by
+  rw [ep, et]
+  obtain ⟨h0, h1, h2⟩ := h
+  refine ⟨?_, ?_, ?_⟩
+  · first | (simp (disch := first | bv_omega | fail) only [hk.word_at, hk.mem_at]; exact h0) | exact h0
+  · first | (simp (disch := first | bv_omega | fail) only [hk.word_at, hk.mem_at]; exact h1) | exact h1
+  · first | (simp (disch := first | bv_omega | fail) only [hk.word_at, hk.mem_at]; exact h2) | exact h2
+
 
 /-- At the first instruction, with entries left. -/
 structure Head (s0 : State) (signals : Slice Signal) («from» : Usize) («to» : Usize) (bits : U32) (x : Bool × Usize) (s : State) : Prop where

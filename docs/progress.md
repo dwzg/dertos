@@ -250,7 +250,12 @@ application. It comes after the phase with real hardware.
   third kernel (`selftest`) the compiler left `idle::rest` as a
   function with a frame of its own; its five loops, over tables whose
   length is a register, and the code before each are found by the same
-  tools.
+  tools. A fifth tool (`tools/whole.py`) proves that function whole, from
+  its first instruction to its return, in both arms: the arguments where
+  the debug information puts them (a value of two words partly in the
+  caller's stack), the result in memory where the caller says, the frame
+  and the saved registers, and both cases of every table that may be
+  empty.
 
 ## The phase with real hardware (begun)
 

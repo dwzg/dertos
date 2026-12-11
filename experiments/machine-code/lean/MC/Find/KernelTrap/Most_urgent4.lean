@@ -42,6 +42,16 @@ theorem Entry.of_word {s u : State} {p q : Word} {t t' : Task} (h : Entry s p t)
   have e : u.word = s.word := funext hw
   exact ⟨by first | (rw [e]; exact h.f0) | (rw [hm]; exact h.f0), by first | (rw [e]; exact h.f1) | (rw [hm]; exact h.f1)⟩
 
+/-- In a state whose memory is the same on the bytes of the entry. -/
+theorem Entry.kept {s u : State} {p q : Word} {t t' : Task} (h : Entry s p t)
+    (hk : MC.Find.Kept s u p 80) (ep : q = p) (et : t' = t) : Entry u q t' := by
+  rw [ep, et]
+  obtain ⟨h0, h1⟩ := h
+  refine ⟨?_, ?_⟩
+  · first | (simp (disch := first | bv_omega | fail) only [hk.word_at, hk.mem_at]; exact h0) | exact h0
+  · rcases hst : t.state with _ | x2 | _ | (_ | x3) | x4 | x5 <;> simp only [hst, Told] at h1 ⊢ <;>
+      first | (simp (disch := first | bv_omega | fail) only [hk.word_at, hk.mem_at]; exact h1) | exact h1
+
 
 /-- At the first instruction, with entries left. -/
 structure Head (s0 : State) (tasks : Slice Task) (receiver : Option Usize) (x : Option Usize × Usize) (s : State) : Prop where

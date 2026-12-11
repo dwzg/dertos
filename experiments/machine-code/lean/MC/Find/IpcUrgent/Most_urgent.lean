@@ -47,6 +47,16 @@ theorem Entry.of_word {s u : State} {p q : Word} {t t' : Task} (h : Entry s p t)
   have e : u.word = s.word := funext hw
   exact ⟨by first | (rw [e]; exact h.f0) | (rw [hm]; exact h.f0), by first | (rw [e]; exact h.f1) | (rw [hm]; exact h.f1)⟩
 
+/-- In a state whose memory is the same on the bytes of the entry. -/
+theorem Entry.kept {s u : State} {p q : Word} {t t' : Task} (h : Entry s p t)
+    (hk : MC.Find.Kept s u (p - 76#32) 80) (ep : q = p) (et : t' = t) : Entry u q t' := by
+  rw [ep, et]
+  obtain ⟨h0, h1⟩ := h
+  refine ⟨?_, ?_⟩
+  · first | (simp (disch := first | bv_omega | fail) only [hk.word_at, hk.mem_at]; exact h0) | exact h0
+  · rcases hst : t.state with _ | x2 | _ | (_ | x3) | x4 | x5 <;> simp only [hst, Told] at h1 ⊢ <;>
+      first | (simp (disch := first | bv_omega | fail) only [hk.word_at, hk.mem_at]; exact h1) | exact h1
+
 /-- A place in the table is one of its rows. -/
 theorem below {n : Nat} (h : n < 5) : n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 ∨ n = 4 := by omega
 
@@ -65,6 +75,14 @@ theorem Row.of_word {s u : State} {p q : Word} {t t' : Task} (h : Row s p t)
   subst ep et
   have e : u.word = s.word := funext hw
   exact ⟨by first | (rw [e]; exact h.f0) | (rw [hm]; exact h.f0)⟩
+
+/-- In a state whose memory is the same on the bytes of the row. -/
+theorem Row.kept {s u : State} {p q : Word} {t t' : Task} (h : Row s p t)
+    (hk : MC.Find.Kept s u p 80) (ep : q = p) (et : t' = t) : Row u q t' := by
+  rw [ep, et]
+  obtain ⟨h0⟩ := h
+  refine ⟨?_⟩
+  · first | (simp (disch := first | bv_omega | fail) only [hk.word_at, hk.mem_at]; exact h0) | exact h0
 
 /-- At the first instruction, with entries left. -/
 structure Head (s0 : State) (tasks : Slice Task) (receiver : Option Usize) (x : Option Usize × Usize) (s : State) : Prop where
