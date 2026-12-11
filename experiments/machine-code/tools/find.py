@@ -373,7 +373,7 @@ def describe(program, symbol, rows):
                     continue
                 indexed = dict(via=via, base=min(rest_), load=first_load, place=re.sub(r"[a-z]\w*", lambda g: "c" if g.group(0) == count[0] else "b", made[via]))
                 moved, stride = None, None
-            elif len([b for b in raw if moves_(b)]) == 1 and not tables and all(b in writes for b in raw):
+            elif len(raw) > 1 and len([b for b in raw if moves_(b)]) == 1 and not tables and all(b in writes for b in raw):
                 # One register moves through the entries; through places
                 # that the loop adds up it reads the same table again, at
                 # an entry that a value names.
@@ -510,10 +510,41 @@ def describe(program, symbol, rows):
             # How many rows: one more than the number that a place is
             # compared with before the table is read there.
             most = {fixed[reg] + 1 for a in body if at[a][0] in ("bltu", "bgeu") for reg in at[a][1].split(",")[:2] if reg in fixed}
-            if not whole or len(most) != 1 or not 2 <= min(most) <= 8 or not rows or any(a is None for _, _, _, a in rows) or twice:
+            # Or as many as a register says that the loop only reads; the
+            # place of a row is then made from the number that an entry
+            # holds, by the instructions up to the first load from it.
+            length, place_ = None, None
+            if not most and whole:
+                lengths = {reg for a in body if at[a][0] in ("bltu", "bgeu") for reg in at[a][1].split(",")[:2] if reg in inputs and reg != whole}
+                made, loaded = {}, {}
+                for a in sorted(own):
+                    op_, ops = at[a][0], at[a][1].split(",")
+                    if op_ in ("add", "slli") and len(ops) == 2:
+                        ops = [ops[0], *ops]
+                    src = re.search(r"\((\w+)\)$", at[a][1])
+                    if op_ in ("lw", "lbu") and src and "b" in re.findall(r"[a-z]\w*", made.get(src.group(1), "")):
+                        place_ = made[src.group(1)]
+                        break
+                    if op_ in ("lw", "lbu"):
+                        made[ops[0]] = "w"
+                    elif op_ == "slli" and ops[1] in made:
+                        made[ops[0]] = f"({made[ops[1]]} <<< {int(ops[2], 0)})"
+                    elif op_ == "add" and (ops[1] in made or ops[2] in made):
+                        right = made.get(ops[2], "b" if ops[2] == whole else "?")
+                        made[ops[0]] = f"{made.get(ops[1], 'b' if ops[1] == whole else '?')} + {f'({right})' if ' ' in right else right}"
+                    elif op_ == "mv" and ops[1] in made:
+                        made[ops[0]] = made[ops[1]]
+                    else:
+                        for reg in uses[a][1]:
+                            made.pop(reg, None)
+                if len(lengths) == 1 and place_ and "?" not in place_ and place_.count("w") >= 1 and "b" in place_:
+                    length = lengths.pop()
+            if not whole or (len(most) != 1 and not length) or (most and not 2 <= min(most) <= 8) or not rows or any(a is None for _, _, _, a in rows) or twice:
                 no("the model reads a second table in a way without a form")
                 continue
-            table = dict(name=tname, element=telement.split(".")[-1], size=tlaid[0], entry=rows, base=whole, rows=most.pop())
+            table = dict(name=tname, element=telement.split(".")[-1], size=tlaid[0], entry=rows, base=whole,
+                         rows=most.pop() if most else None, length=length, place=place_)
+            inputs = [reg for reg in inputs if reg != length]
         # A value that is there or not and that the loop only reads: known
         # to be there, in a register; known not to be; or, in a function
         # that is called with it, in two registers as the loop's own value.
@@ -1274,7 +1305,47 @@ def text(image, name, loop, *registers):
        rw [hcount] at hb
        rcases first_or_second hb with hb0 | hb0 <;> simp only [hb0] at *""" if twice else ""
     a_row = ttail = ""
-    if table:
+    if table and table.get("length"):
+        # As many rows as a register says: the row that the model reads is
+        # the one at the number that the entry holds, at the place that the
+        # code makes from it.
+        tname, base, size = table["name"], f"s.get {r(table['base'])}", table["size"]
+        ys = [f"hy_{n}" for n in range(len(rows))]
+        made = re.sub(r"\bb\b", "b", re.sub(r"\bw\b", "w", table["place"]))
+        rewrite = " | ".join(f"simp only [row_place _ _ _ hf{n}] at hy" for n in range(len(fields)))
+        plain = [y for n, y in enumerate(ys) if not told2 or n != told2[0]]
+        opened2 = (f"\n       obtain ⟨st, hst2, {ys[told2[0]]}⟩ := hy.told"
+                   f"\n       rcases st with {told2[2]} <;> simp only [hst2, Told2, BitVec.add_assoc, BitVec.reduceAdd] at {ys[told2[0]]} ⊢ <;> (try casesm* _ ∧ _)") if told2 else ""
+        which = f"""
+       have hy := hrow _ hb
+       first | {rewrite} | skip
+       have ⟨{', '.join(ys)}⟩ := hy{''.join(f'{nl}       try simp only [BitVec.add_assoc, BitVec.reduceAdd] at {y}' for y in plain)}{opened2}"""
+        told_lemma = f"""
+theorem Row.told {{s : State}} {{p : Word}} {{t : {table['element']}}} (h : Row s p t) :
+    ∃ x, t.{told2[1]} = x ∧ Told2 s.word p x := ⟨_, rfl, h.f{told2[0]}⟩
+""" if told2 else ""
+        a_row = f"""/-- One row of the table that the model reads at a place that an entry names. -/
+structure Row (s : State) (p : Word) (t : {table['element']}) : Prop where
+{nl.join(f"  {f} : {what}" for f, what in rows)}
+
+theorem Row.of_word {{s u : State}} {{p q : Word}} {{t t' : {table['element']}}} (h : Row s p t)
+    (hw : ∀ a, u.word a = s.word a) (hm : u.mem = s.mem) (ep : q = p) (et : t' = t) : Row u q t' := by
+  subst ep et
+  have e : u.word = s.word := funext hw
+  exact ⟨{", ".join(f"by first | (rw [e]; exact h.{f}) | (rw [hm]; exact h.{f})" for f, _ in rows)}⟩
+{told_lemma}
+/-- The place of a row, as the code makes it from the number it loaded. -/
+theorem row_place (b w : Word) (n : Nat) (h : w.toNat = n) :
+    b + BitVec.ofNat 32 ({size} * n) = {made} := by
+  subst h; bv_omega
+"""
+        progress += (f"\n  rows : (s.get {r(table['length'])}).toNat = {tname}.val.length"
+                     f"\n  row : ∀ k (h : k < {tname}.val.length), Row s ({base} + BitVec.ofNat 32 ({size} * k)) {tname}.val[k]")
+        names += ", hrows, hrow"
+        ttail = (", by first | (tidy; done) | (tidy; exact hrows) | exact hrows"
+                 ", fun k hk => (hrow k hk).of_word (fun a => by tidy) (by first | rfl | tidy) (by tidy) rfl")
+        close = close.replace("      | (exfalso; omega)\n", "      | (exfalso; omega)\n      | (exfalso; simp only [Slice.len_val, Slice.length] at *; bv_omega)\n", 1)
+    elif table:
         tname, base = table["name"], f"s.get {r(table['base'])}"
         many = table["rows"]
         ys = [[f"hy{k}_{n}" for n in range(len(rows))] for k in range(many)]

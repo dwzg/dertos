@@ -246,7 +246,11 @@ application. It comes after the phase with real hardware.
   fields, a value that the code does not keep; a second read of the
   table at a place that the value names, a second table, and a loop
   inside a loop, proven with the theorem that the tool found for the
-  inner one. Every loop of the core in both kernels is proven.
+  inner one. Every loop of the core in both kernels is proven. In a
+  third kernel (`selftest`) the compiler left `idle::rest` as a
+  function with a frame of its own; its five loops, over tables whose
+  length is a register, and the code before each are found by the same
+  tools.
 
 ## The phase with real hardware (begun)
 

@@ -1625,6 +1625,39 @@ What this does not show:
   together yet: the tool refuses that case.
 - **Still three lines of `kernel::decide`**, as in `check`.
 
+### A third kernel, where `idle::rest` is a function of its own
+
+In the kernel of `selftest` the compiler left `idle::rest` as a function
+(0x8000797c, 422 bytes) with a frame of 16 bytes, in which it saves `s0`
+and `s1`. Its five loops are those that `check` and `ipc` have inside
+the entry, but over tables that are arguments here: their length is a
+register, not a number fixed when the system is built. The same tools
+find them, with `MC_SYMBOL=dertos_core4idle4rest`.
+
+One shape was new. `idle::expected` walks the interrupts and, for each,
+reads the task that owns it: a row of the tasks' table at the place that
+the interrupt's entry names. In `check` and `ipc` that table had two or
+five rows, so the statement listed them. Here it has as many as a
+register says. The tool now finds that register (the one the loop
+compares the entry's number with before it reads the row), and how the
+code makes the row's place from the number (`row_place`: `b + 80 * n`
+as the shifts and additions of the code), and states the table as
+"for every `k` below the length, a row at `base + 80 * k`".
+
+| Loop | Of the source | Ways | Proven | Refused |
+|---|---|---|---|---|
+| 0x800079b4 | `idle.rs:72` (`expected`) | 2 | 1 | 1 |
+| 0x800079f2 | `idle.rs:19` (`bound`) | 2 | 1 | 1 |
+| 0x80007a28 | `idle.rs:47` (`deepest`) | 1 | 1 | 0 |
+| 0x80007a60 | `idle.rs:19` (`bound`) | 2 | 1 | 1 |
+| 0x80007aa6 | `idle.rs:47` (`deepest`) | 54 | 1 | 53 |
+
+The code before each loop is proven against the model's function too
+(`tools/enter.py`), five of five; four wrong statements are refused,
+and for `Deepest`, as in the other two kernels, no line of `Before`
+names a register that a wrong statement could be made of. Nothing that was proven in `check` and `ipc`
+changed: every file there came out the same.
+
 ## How
 
 - `lean/MC/Machine.lean`: a machine with a program counter, 32 registers

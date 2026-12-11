@@ -97,4 +97,14 @@ if [ -f "$KERNEL" ]; then
   python3 tools/call.py IpcTrap "$OTHER" IpcUrgent $URGENT Most_urgent
   # The same three calls as in the first kernel; one of them is that call.
   python3 tools/straight.py IpcTrap "$OTHER" kernel.decide timer.wake_expired timer.next_deadline
+  # A function with a frame of its own and five loops, which the compiler
+  # left as a function in the kernel of a third system: its loops and the
+  # code before each.
+  SELF=../../target/riscv32imac-unknown-none-elf/release/selftest
+  REST=dertos_core4idle4rest
+  python3 tools/image.py selftest-rest SelftestRest "$SELF" $REST
+  python3 tools/compare.py selftest-rest SelftestRest "$SELF"
+  python3 tools/hints.py "$SELF" $REST img/selftest-rest.md > /dev/null
+  MC_SYMBOL=$REST python3 tools/find.py SelftestRest "$SELF" img/selftest-rest.json
+  MC_SYMBOL=$REST python3 tools/enter.py SelftestRest "$SELF"
 fi
