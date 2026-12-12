@@ -27,6 +27,12 @@ theorem WroteAll.kept {rs : List Reg} {areas : List (Word × Nat)} {t u : State}
     {q : Word} {m : Nat} (ha : ∀ p ∈ areas, Apart q m p.1 p.2) : Kept t u q m :=
   fun d hd => h.1 _ fun p hp => by have := (ha p hp).after; have := (ha p hp).before; bv_omega
 
+/-- Areas that lie within one: what was written in them was written in it. -/
+theorem WroteAll.within {rs : List Reg} {areas : List (Word × Nat)} {t u : State} (h : WroteAll rs areas t u)
+    {a : Word} {n : Nat} (hin : ∀ p ∈ areas, (p.1 - a).toNat + p.2 ≤ n) :
+    WroteIn rs a n t u :=
+  ⟨fun x hx => h.1 x fun p hp => by have := hin p hp; bv_omega, h.2⟩
+
 theorem WroteAll.wider {xs ys : List Reg} {areas : List (Word × Nat)} {t u : State} (h : WroteAll xs areas t u)
     (hs : xs ⊆ ys) : WroteAll ys areas t u :=
   ⟨h.1, fun q hq => h.2 q fun m => hq (hs m)⟩

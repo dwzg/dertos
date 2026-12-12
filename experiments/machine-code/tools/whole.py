@@ -218,6 +218,13 @@ class Whole:
             offs = self.stack_stores(self.choices[0])
             if offs:
                 self.frame_at, self.frame = min(offs), max(offs) + 4 - min(offs)
+            # Words stored next to each other are one area.
+            self.stored = []
+            for o in sorted(offs):
+                if self.stored and self.stored[-1][0] + self.stored[-1][1] == o:
+                    self.stored[-1] = (self.stored[-1][0], self.stored[-1][1] + 4)
+                else:
+                    self.stored.append((o, 4))
             code = [c for c in self.code if c[0] >= self.entry]
         else:
             sub = next(d for d in dies.values() if d.tag == "DW_TAG_subprogram"
@@ -490,6 +497,15 @@ class Whole:
         frame = f"s.get 2#5 + {self.frame_at % 2 ** 32}#32" if self.frame_at else "s.get 2#5"
         frame0 = f"s0.get 2#5 + {self.frame_at % 2 ** 32}#32" if self.frame_at else "s0.get 2#5"
         bare = self.inline and not self.frame      # no area at all
+        # A function put into its caller that stores to words of the
+        # caller's stack apart from each other: what it wrote is said of
+        # those words, and of their hull where a lemma asks for one area.
+        split = self.inline and len(getattr(self, "stored", [])) > 1
+        place_ = lambda u, o: f"{u}.get 2#5 + {o % 2 ** 32}#32" if o else f"{u}.get 2#5"
+        stored = "[" + ", ".join(f"({place_('s', o)}, {n_})" for o, n_ in getattr(self, "stored", [])) + "]"
+        stored0 = "[" + ", ".join(f"({place_('s0', o)}, {n_})" for o, n_ in getattr(self, "stored", [])) + "]"
+        wrote = lambda u: f"WroteAll {mlist} {stored} s {u}" if split else f"WroteIn {mlist} ({frame}) {self.frame} s {u}"
+        since = lambda hc_: f"(WroteAll.within (by wrote_since_all {hc_}) hin)" if split else f"(by wrote_since {hc_})"
         # Facts that the prologue makes and every later state keeps.
         start_facts = [("get", 2, "s.get 2#5")] if self.inline else [("get", 2, frame)] + [
             ("word", f"s.get 2#5 + {(off - self.frame) % 2 ** 32}#32", f"s.get {r}#5") for r, off in sorted(self.saved.items())]
@@ -751,7 +767,7 @@ class Whole:
             if bare:
                 out.append(f"{pad}  | (refine Leads.here (show Back s {value} _ from ⟨?_, WroteIn.as_wrote (a := {frame}) (by wrote_since {hc})⟩)")
             elif self.inline:
-                out.append(f"{pad}  | (refine Leads.here (show Back s {value} _ from ⟨?_, by wrote_since {hc}⟩)")
+                out.append(f"{pad}  | (refine Leads.here (show Back s {value} _ from ⟨?_, by wrote_since{'_all' if split else ''} {hc}⟩)")
             else:
                 out.append(f"{pad}  | (refine Leads.here (show Back s {value} _ from ⟨by tidy, by wrote_all {hc}, ?_⟩)")
             if self.in_regs:
@@ -789,14 +805,14 @@ class Whole:
             if ("loaded", mine) in alias and alias[("loaded", mine)] is None:
                 return f"{deep}· exact Loaded.wrote_nothing (a := {frame}) h.{mine} (by wrote_since {hc})"
             if ("loaded", mine) in alias:
-                return f"{deep}· exact Loaded.wrote_in h.{mine} (by wrote_since {hc}) h.{alias[('loaded', mine)]}"
+                return f"{deep}· exact Loaded.wrote_in h.{mine} {since(hc)} h.{alias[('loaded', mine)]}"
             if ("apart", mine) in alias and alias[("apart", mine)][0] == "bare":
                 args_ = "hj" if alias[("apart", mine)][1] == "one" else "j hj"
                 return (f"{deep}· intro {args_}\n"
                         f"{deep}  exact (h.{mine} {args_}).kept (WroteIn.kept_all (rs := {mlist}) (a := {frame}) (by wrote_since {hc}) _ _) (by tidy) rfl")
             if ("apart", mine) in alias:
                 form, names = alias[("apart", mine)]
-                kept = lambda e, a: (f"{e}.kept (Kept.of_eq (WroteIn.kept (rs := {mlist}) (by wrote_since {hc})"
+                kept = lambda e, a: (f"{e}.kept (Kept.of_eq (WroteIn.kept (rs := {mlist}) {since(hc)}"
                                      f" {a}) (by bv_omega)) (by tidy) rfl")
                 if form == "row":
                     return f"{deep}· intro j hj\n{deep}  exact {kept(f'(h.{mine} j hj)', f'(Apart.row h.{names[0]} (by omega))')}"
@@ -903,7 +919,7 @@ class Whole:
                         names_m = {b: e for b, e in zip(st[m].given, self.calls[m][3]) if b in st[m].names}
                         text_ = chain.named(dict(st[m].fields)[f_], names_m)
                         facts.append(("field", f_, m, chain.named(text_, env) if env else text_))
-                there = " ∧ ".join([f"{s.name}.Before {' '.join(given)} {w}", f"WroteIn {mlist} ({frame}) {self.frame} s {w}"]
+                there = " ∧ ".join([f"{s.name}.Before {' '.join(given)} {w}", wrote(w)]
                                    + [says(f, w) for f in facts])
                 out.append(f"{pad}have link{n} : Leads {cur} fun {w} =>\n{pad}    ({there}) := by")
                 out.append(f"{pad}  walk_all {s.start:#x}#32")
@@ -911,7 +927,7 @@ class Whole:
                 out.append(f"{pad}    subst_vars")
                 out.append(f"{pad}    first")
                 fields = ", ".join(["by is_loaded", "by tidy"] + ["?_"] * len(s.fields))
-                out.append(f"{pad}    | (refine Leads.here ⟨⟨{fields}⟩, by wrote_since {hc}{', ?_' * len(facts)}⟩")
+                out.append(f"{pad}    | (refine Leads.here ⟨⟨{fields}⟩, by wrote_since{'_all' if split else ''} {hc}{', ?_' * len(facts)}⟩")
                 deep = pad + "       "
                 for f, _ in s.fields:
                     out.append(field_closer(deep, n, f, k, known))
@@ -944,15 +960,26 @@ class Whole:
                 else:
                     out.append(f"{pad}obtain ⟨hpc{n}, hw{n}, hv{n}⟩ := hq{n}")
                 out.append(f"{pad}try obtain ⟨hv{n}, ht{n}⟩ := hv{n}")
-                out.append(f"{pad}have hc{n} : WroteIn {mlist} ({frame}) {self.frame} s u{n} := "
-                           f"WroteIn.then (zs := {mlist}) hcw{n} (hw{n}.inside _ _) (by decide) (by decide)")
+                if split:
+                    out.append(f"{pad}have hc{n} : {wrote(f'u{n}')} := "
+                               f"WroteAll.then (zs := {mlist}) hcw{n} (hw{n}.all _) (by decide) (by decide)")
+                else:
+                    out.append(f"{pad}have hc{n} : WroteIn {mlist} ({frame}) {self.frame} s u{n} := "
+                               f"WroteIn.then (zs := {mlist}) hcw{n} (hw{n}.inside _ _) (by decide) (by decide)")
                 out.append(f"{pad}have hload{n} : Loaded u{n}.mem entry code := hw{n}.1 ▸ hb{n}.loaded")
                 follow(pad, node[4], f"u{n}", n, carry(pad, n, now) + [(("get", reg, expr), f"hL{n}_{reg}") for reg, expr in sorted(lefts.items())], env)
 
         if wrong:
             given_lines = [(n, re.sub(r"= 0#32$", "= 1#32", t) if t.endswith("= 0#32") else re.sub(r"= 1#32$", "= 0#32", t))
                            for n, t in given_lines]
-        out.append(f"  have hc : WroteIn {mlist} ({frame}) {self.frame} s s := WroteIn.none _ _ _ _")
+        if split:
+            out.append(f"  have hc : {wrote('s')} := WroteAll.none _ _ _")
+            out.append(f"  have hin : ∀ p ∈ {stored}, (p.1 - ({frame})).toNat + p.2 ≤ {self.frame} := by")
+            out.append("    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]")
+            out.append("    repeat' apply And.intro")
+            out.append("    all_goals bv_omega")
+        else:
+            out.append(f"  have hc : WroteIn {mlist} ({frame}) {self.frame} s s := WroteIn.none _ _ _ _")
         out.append("  have hload := h.loaded\n  have hpc := h.pc" + ("" if bare else "\n  have hcf := h.code_frame")
                    + ("" if self.in_regs else "\n  have hco := h.code_out\n  have hfo := h.frame_out"))
         for n, _ in given_lines + [(n, t) for n, t in lines if not re.search(r"∀|Steps|Loaded", t)]:
@@ -1018,10 +1045,10 @@ structure Before {params} (s : State) : Prop where
 {lines_text.rstrip(nl)}{area}
 """
             back = f"""/-- Where the caller goes on, which the result decides, and of the
-state `s0` at the first stretch the memory{"" if bare else f" outside {self.frame} bytes of the stack"} and every register that the
+state `s0` at the first stretch the memory{"" if bare else f" outside the words of the stack that the code stores to" if split else f" outside {self.frame} bytes of the stack"} and every register that the
 code does not write. -/
 def Back (s0 : State) (r : {self.rtype}) (s : State) : Prop :=
-  s.pc = (if r then {ends['true']:#x}#32 else {ends['false']:#x}#32) ∧ {f"Wrote {mlist} s0 s" if bare else f"WroteIn {mlist} ({frame0}) {self.frame} s0 s"}
+  s.pc = (if r then {ends['true']:#x}#32 else {ends['false']:#x}#32) ∧ {f"Wrote {mlist} s0 s" if bare else f"WroteAll {mlist} {stored0} s0 s" if split else f"WroteIn {mlist} ({frame0}) {self.frame} s0 s"}
 """
         else:
             title = f"`{self.function}`, from its first instruction to its return"
@@ -1047,6 +1074,24 @@ def Back (s0 : State) (r : {self.rtype}) (s : State) : Prop :=
   WroteAll {blist} {areas} s0 s ∧
   {result}
 """
+        since_all = ""
+        if split:
+            def member(k):
+                m = "List.mem_cons_self .."
+                for _ in range(k):
+                    m = f"List.mem_cons_of_mem _ ({m})"
+                return m
+            puts = "".join(f"\n    | (refine WroteAll.put ?_ _ _ ({member(k)}) ?hb; case hb => bv_omega)"
+                           for k in range(len(self.stored)))
+            since_all = f"""set_option hygiene false in
+/-- As `wrote_since`, of the words of the stack that the code stores to. -/
+local macro "wrote_since_all " base:term : tactic => `(tactic| (
+  repeat (with_reducible first
+    | refine WroteAll.jump ?_ _
+    | (refine WroteAll.set ?_ ?hr _; case hr => decide){puts})
+  first | exact $base | exact Wrote.all $base _))
+
+"""
         return f"""{nl.join(imports)}
 import MC.Find.Frame
 import DeRTOS.Proofs.Kernel
@@ -1070,7 +1115,7 @@ local macro "wrote_since " base:term : tactic => `(tactic| (
   (repeat (with_reducible first | refine WroteIn.jump ?_ _ | refine WroteIn.set ?_ (by decide) _ | refine WroteIn.put ?_ _ _ ?_ | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _))
   all_goals first | exact $base | exact Wrote.inside $base _ _ | (simp; done) | bv_omega))
 
-set_option hygiene false in
+{since_all}set_option hygiene false in
 /-- What the machine wrote since the first state, at the return: stores
 into the frame and the result, and registers loaded back. -/
 local macro "wrote_all " base:term : tactic => `(tactic| (

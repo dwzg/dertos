@@ -78,7 +78,7 @@ class Arm:
         if not back:
             raise ValueError(f"`{stem}` does not end where its result says")
         self.on, self.off = int(back.group(1), 16), int(back.group(2), 16)
-        g = re.fullmatch(r"(WroteIn|Wrote) \[([^\]]*)\] (.*)s0 s", back.group(3))
+        g = re.fullmatch(r"(WroteIn|WroteAll|Wrote) \[([^\]]*)\] (.*)s0 s", back.group(3))
         self.kind, self.area = g.group(1), g.group(3).strip()
         self.wrote = {int(x.split("#")[0]) for x in g.group(2).split(",")}
         comp = re.search(r"^theorem computes .*?:\n    (\S+) (.*?) ⦃ r =>\n      \(r = true ↔ (.*?)\) ∧ Leads s \(Back s r\) ⦄",
@@ -418,7 +418,7 @@ end {ns}
         written = self.wrote
         zs = sorted(written | arm0.wrote)
         area = arm0.area.replace("s0.", "s.")
-        concl = (f"WroteIn {regs(zs)} {area} s u" if arm0.kind == "WroteIn" else f"Wrote {regs(zs)} s u")
+        concl = (f"{arm0.kind} {regs(zs)} {area} s u" if arm0.kind != "Wrote" else f"Wrote {regs(zs)} s u")
         call_at, read_entry, call_args, read_wrote, _ = self.calls[0]
         ret = call_at + 4
         need = sorted({int(x) for _, rhs in arm0.fields + self.arms[1].fields
@@ -469,11 +469,26 @@ end {ns}
                         fields.append(f"by first | (with_reducible exact h.{mine}) | (rw [hwu.1]; with_reducible exact h.{mine}) | (simp only [{simp_set}]; with_reducible exact h.{mine})")
             args = " ".join(p if p != "s" else "u0" for p in arm.params) + " u0"
             built = ",\n        ".join(f"({f})" for f in fields)
-            frame = ("      have hl := hloaded.wrote_in hwv (by have := hb.code_frame; simp only ["
-                     + ", ".join(ks) + "] at this; exact this)") if arm.kind == "WroteIn" else "      have hl : Loaded v.mem entry code := by rw [hwv.1]; exact hloaded"
-            then = "WroteIn.after" if arm.kind == "WroteIn" else "Wrote.then"
+            if arm.kind == "WroteIn":
+                frame = ("      have hl := hloaded.wrote_in hwv (by have := hb.code_frame; simp only ["
+                         + ", ".join(ks) + "] at this; exact this)")
+            elif arm.kind == "WroteAll":
+                # The words stored lie in the area that the code is apart from.
+                frame = ("      have hcf := hb.code_frame\n"
+                         f"      simp only [{', '.join(ks)}] at hcf\n"
+                         "      have hl := hloaded.wrote_in (hwv.within (by\n"
+                         "        simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]\n"
+                         "        repeat' apply And.intro\n"
+                         "        all_goals bv_omega)) hcf")
+            else:
+                frame = "      have hl : Loaded v.mem entry code := by rw [hwv.1]; exact hloaded"
+            then = {"WroteIn": "WroteIn.after", "WroteAll": "WroteAll.then"}.get(arm.kind, "Wrote.then")
+            if arm.kind == "WroteAll":
+                then += " (hwu.all _) hwv"
+            else:
+                then += " hwu hwv"
             kept = "".join(f", (hwv.get (by decide)).trans h{n}" for n in consts)
-            rw_area = f"    simp only [{', '.join(ks)}] at hwv\n" if arm.kind == "WroteIn" else ""
+            rw_area = f"    simp only [{', '.join(ks)}] at hwv\n" if arm.kind != "Wrote" else ""
             out.append(f'''  | {value} =>
     have hb : {arm.namespace}.Before {args} :=
       ⟨{built}⟩
@@ -487,7 +502,7 @@ end {ns}
       all_goals (arrive; first
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => ⟨by tidy, by tidy⟩⟩
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => trivial⟩)
-    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, {then} hwu hwv (by decide) (by decide){kept}⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩''')
+    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, {then} (by decide) (by decide){kept}⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩''')
         cases_text = "\n".join(out)
         held = "".join(f" ∧ u.get {n}#5 = {self.values[n]}" for n in consts)
         before_lines = "\n".join(f"  {n} : {rhs}" for n, rhs in lines)

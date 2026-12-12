@@ -17,8 +17,9 @@ the areas at a constant distance from a register, of one window around
 them for each register.
 
 Where the theorem of `tools/reads.py` says that the code before left the
-memory as it was, the tool joins the two (`continues`): from the reads
-of the check's arguments to the end of `<function>` or a halt.
+memory as it was, or names the words of the stack that it wrote, the
+tool joins the two (`continues`): from the reads of the check's
+arguments to the end of `<function>` or a halt.
 
 Lean is the judge: the file is kept if it is accepted, and the same
 statement with one byte more copied must be refused.
@@ -186,7 +187,7 @@ class Onward:
         self.image, self.read_image, self.function = image, read_image, function
         self.names = CALLED[image]
         resumed = (HERE / f"lean/MC/Find/{image}/Resumed/Consistent.lean").read_text()
-        m = re.search(r"u\.pc = 0x([0-9a-f]+)#32 ∧ (?:Wrote|WroteIn) ", resumed)
+        m = re.search(r"u\.pc = 0x([0-9a-f]+)#32 ∧ (?:Wrote|WroteIn|WroteAll) ", resumed)
         if not m:
             raise ValueError("the reads' theorem says no place where the entry goes on")
         self.start, self.whole = int(m.group(1), 16), True
@@ -594,17 +595,22 @@ class Onward:
         """The theorem from where the reads of the check's arguments begin:
         `resumes` of `tools/reads.py`, then `onward` where it goes on. `None`
         and why, where the reads' theorem says no more of the memory than
-        that an area may have changed, which can hold what `onward` needs."""
+        that an area may have changed, which can hold what `onward` needs,
+        or writes a register that `onward`'s assumptions name."""
         path = HERE / f"lean/MC/Find/{self.image}/Resumed/Consistent.lean"
         text = path.read_text()
         m = re.search(r"theorem resumes (.*?) \(s : State\) \(h : Before (.*?) s\) :\n    Leads s fun u =>\n"
-                      r"      \((.*?) →\n        u\.pc = 0x[0-9a-f]+#32 ∧ (Wrote|WroteIn) \[(.*?)\] (.*?)s u"
+                      r"      \((.*?) →\n        u\.pc = 0x[0-9a-f]+#32 ∧ (Wrote|WroteIn|WroteAll) \[(.*?)\] (.*?)s u"
                       r"((?: ∧ u\.get \d+#5 = \d+#32)*)\) ∧", text, re.S)
         if not m:
             return None, "the reads' theorem is not of the form the tool knows"
-        params, args, cond, kind, wrote, _, held = m.groups()
-        if kind != "Wrote":
+        params, args, cond, kind, wrote, stored, held = m.groups()
+        if kind == "WroteIn":
             return None, "the reads' theorem lets an area of the stack change as a whole, and this theorem reads words in it"
+        # Areas that the reads may have written: words of the stack.
+        stored = re.findall(r"\((s\.get 2#5(?: \+ \d+#32)?), (\d+)\)", stored) if kind == "WroteAll" else []
+        if kind == "WroteAll" and not stored:
+            return None, "the reads' theorem writes areas that are not words of the stack"
         consts = {int(r_): int(v) % WORD for r_, v in re.findall(r"u\.get (\d+)#5 = (\d+)#32", held)}
         ns = re.search(r"^namespace (\S+)", text, re.M).group(1)
         opens = " ".join(o for line in re.findall(r"^open (.*)$", text, re.M) for o in line.split()
@@ -618,29 +624,81 @@ class Onward:
             pattern = "|".join(str(r_) for r_ in consts) or "x"
             return re.sub(rf"s\.get ({pattern})#5(?: \+ (\d+)#32)?", one, ty)
         hyps, _ = self.hyps()
-        binders, given = [], []
+        binders, given, carried = [], [], []
+        before = [int(x) for x in re.findall(r"(\d+)#5", wrote)]
+        mentioned = {int(r_) for _, ty in hyps for r_ in re.findall(r"s\.get (\d+)#5", ty)}
+        if mentioned & set(before) - set(consts):
+            return None, "the reads write a register that this theorem's assumptions name"
+        kept_regs = sorted(mentioned - set(before) - set(consts) - {2})
+        for r_ in kept_regs:
+            carried.append(f"have e{r_} : v.get {r_}#5 = s.get {r_}#5 := hw.get (by decide)")
+        same_regs = "".join(f"e{r_}, " for r_ in kept_regs)
+        # Where the reads wrote words of the stack: what lies apart from
+        # the window of the stack pointer, and every word that the
+        # statement reads, is carried across.
+        areas_text = lambda: "\n".join([
+            "simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]",
+            "repeat' apply And.intro", "all_goals bv_omega"])
+        if stored:
+            window = next(re.fullmatch(r"Apart entry code\.size \((.*)\) (\d+)", ty).groups() for n_, ty in hyps if n_ == "code2")
+            apart = {re.match(r"Apart Image\.(\w+)\.entry", ty).group(1): n_ for n_, ty in hyps
+                     if n_.startswith("code2_")}
+            table = next(n_ for n_, ty in hyps if n_.startswith("table") and ty.endswith(f"({window[0]}) {window[1]}"))
+            words = sorted({w for _, ty in hyps for w in re.findall(r"s\.word \((s\.get 2#5(?: \+ \d+#32)?)\)", ty)})
+            carried.append(f"have hwin : WroteIn [{wrote}] ({window[0]}) {window[1]} s v := hw.within (by\n  "
+                           + areas_text().replace("\n", "\n  ") + ")")
+            for i, w in enumerate(words):
+                carried.append(f"have hk{i} : v.word ({w}) = s.word ({w}) := hw.word _ (by\n  "
+                               + areas_text().replace("\n", "\n  ") + ")")
+            word_rw = "".join(f"hk{i}, " for i in range(len(words)))
+            moved = lambda h_, image: f"({h_}.wrote_in hwin {apart[image] if image else 'code2'})"
+        else:
+            word_rw = "hw.word, "
+            moved = lambda h_, image: f"(by rw [hw.1]; exact {h_})"
         for n_, ty in hyps:
             ty2 = known(ty)
+            image = re.match(r"Loaded s\.mem Image\.(\w+)\.entry", ty)
+            image = image.group(1) if image else None
             if n_ == "hload":
-                given.append("(by rw [hw.1]; exact h.loaded)")
+                given.append(moved("h.loaded", None))
             elif n_ == "hpc":
                 given.append("hpc")
-            elif ty == f"Loaded s.mem Image.{self.read_image}.entry Image.{self.read_image}.code":
-                given.append("(by rw [hw.1]; exact h.read)")
+            elif image == self.read_image:
+                given.append(moved("h.read", image))
             elif ty.startswith("Loaded "):
                 binders.append((n_, ty2))
-                given.append(f"(by rw [hw.1]; exact {n_})")
+                given.append(moved(n_, image))
             elif n_ == "hregions":
                 binders.append((n_, ty2))
-                given.append(f"(by simp only [e2, hw.word]; exact {self.names['calls']}.Regions.kept (fun x _ => by rw [hw.1]) hregions)")
+                same = ("fun x hx => hwin.1 x (by have := " + table + ".after; have := " + table + ".before; bv_omega)"
+                        if stored else "fun x _ => by rw [hw.1]")
+                given.append(f"(by simp only [e2, {word_rw.rstrip(', ')}]; exact {self.names['calls']}.Regions.kept ({same}) hregions)")
             elif "s." not in ty2 and n_.startswith(("fit", "room")):
                 given.append(f"(by simp only [{', '.join(f'h{r_}' for r_ in consts)}]; decide)")
             else:
                 binders.append((n_, ty2))
-                given.append(f"(by simp only [e2, {''.join(f'h{r_}, ' for r_ in consts)}hw.word, BitVec.reduceAdd]; exact {n_})")
+                given.append(f"(by simp only [e2, {same_regs}{''.join(f'h{r_}, ' for r_ in consts)}{word_rw}BitVec.reduceAdd]; exact {n_})")
         areas, regs, names, _, halt, why_reg, reasons = self.ending()
         areas = [(known(a), n_) for a, n_ in areas]
-        before = [int(x) for x in re.findall(r"(\d+)#5", wrote)]
+        areas += [(a, int(n_)) for a, n_ in stored if (a, int(n_)) not in areas]
+        if stored:
+            pattern = " | ".join("rfl" for _ in stored)
+
+            def member(k):
+                m_ = "List.mem_cons_self .."
+                for _ in range(k):
+                    m_ = f"List.mem_cons_of_mem _ ({m_})"
+                return m_
+            places = [areas.index((a, int(n_))) for a, n_ in stored]
+            first_part = (f"(hw.more (by intro p hp; simp only [List.mem_cons, List.not_mem_nil, or_false] at hp; "
+                          f"rcases hp with {pattern}; exacts [{', '.join(member(k) for k in places)}]))")
+            copied = ("simp only [e2] at this\n        rw [this]\n        exact hw.1 _ fun p hp => by\n"
+                      "          simp only [List.mem_cons, List.not_mem_nil, or_false] at hp\n"
+                      f"          rcases hp with {pattern} <;> (dsimp only; bv_omega)")
+        else:
+            first_part = "(hw.all _)"
+            copied = "simp only [e2, hw.1] at this\n        exact this"
+        carried_text = "".join("\n    " + c.replace("\n", "\n    ") for c in carried)
         every = sorted(set(before) | set(regs))
         (db, do), (sb, so), n = self.copy
         dst, src = place(db, do), place(sb, so)
@@ -666,17 +724,16 @@ theorem continues {params} (s : State) (h : Before {args} s)
   rintro v ⟨hyes, hno⟩
   by_cases hc : {cond}
   · obtain ⟨hpc, hw{"".join(f", h{r_}" for r_ in consts)}⟩ := hyes hc
-    have e2 : v.get 2#5 = s.get 2#5 := hw.get (by decide)
+    have e2 : v.get 2#5 = s.get 2#5 := hw.get (by decide){carried_text}
     refine Leads.then (onward v {" ".join(given)}) ?_
     rintro u (⟨{", ".join(names)}, hu, hcopy⟩ | ⟨hpc', hwhy⟩)
     · refine Leads.here ⟨fun _ => Or.inl ⟨by rw [hu]; rfl, ?_, ?_⟩, fun hn => absurd hc hn⟩
-      · simp only [e2, {"".join(f"h{r_}, " for r_ in consts)}BitVec.reduceAdd] at hu
+      · simp only [e2, {same_regs}{"".join(f"h{r_}, " for r_ in consts)}BitVec.reduceAdd] at hu
         rw [hu]
-        exact WroteAll.then (ys := [{", ".join(f"{r_}#5" for r_ in regs)}]) (hw.all _) (by wrote_all) (by decide) (by decide)
+        exact WroteAll.then (ys := [{", ".join(f"{r_}#5" for r_ in regs)}]) {first_part} (by wrote_all) (by decide) (by decide)
       · intro i hi
         have := hcopy i hi
-        simp only [e2, hw.1] at this
-        exact this
+        {copied}
     · exact Leads.here ⟨fun _ => Or.inr ⟨hpc', hwhy⟩, fun hn => absurd hc hn⟩
   · exact Leads.here ⟨fun hy => absurd hy hc, hno⟩
 

@@ -49,16 +49,26 @@ structure Before (tasks : Slice task.Task) (channels : Slice config.Channel) (la
   code_frame : Apart entry code.size (s.get 2#5 + 12#32) 52
 
 /-- Where the caller goes on, which the result decides, and of the
-state `s0` at the first stretch the memory outside 52 bytes of the stack and every register that the
+state `s0` at the first stretch the memory outside the words of the stack that the code stores to and every register that the
 code does not write. -/
 def Back (s0 : State) (r : Bool) (s : State) : Prop :=
-  s.pc = (if r then 0x80004f86#32 else 0x80005016#32) ∧ WroteIn [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] (s0.get 2#5 + 12#32) 52 s0 s
+  s.pc = (if r then 0x80004f86#32 else 0x80005016#32) ∧ WroteAll [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] [(s0.get 2#5 + 12#32, 4), (s0.get 2#5 + 60#32, 4)] s0 s
 
 set_option hygiene false in
 /-- What the machine wrote since the first state, before the frame is left. -/
 local macro "wrote_since " base:term : tactic => `(tactic| (
   (repeat (with_reducible first | refine WroteIn.jump ?_ _ | refine WroteIn.set ?_ (by decide) _ | refine WroteIn.put ?_ _ _ ?_ | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _))
   all_goals first | exact $base | exact Wrote.inside $base _ _ | (simp; done) | bv_omega))
+
+set_option hygiene false in
+/-- As `wrote_since`, of the words of the stack that the code stores to. -/
+local macro "wrote_since_all " base:term : tactic => `(tactic| (
+  repeat (with_reducible first
+    | refine WroteAll.jump ?_ _
+    | (refine WroteAll.set ?_ ?hr _; case hr => decide)
+    | (refine WroteAll.put ?_ _ _ (List.mem_cons_self ..) ?hb; case hb => bv_omega)
+    | (refine WroteAll.put ?_ _ _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)) ?hb; case hb => bv_omega))
+  first | exact $base | exact Wrote.all $base _))
 
 set_option hygiene false in
 /-- What the machine wrote since the first state, at the return: stores
@@ -80,7 +90,11 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
     Gen.Returns (kernel.consistent tasks channels none last) fun r => Leads s (Back s r) := by
   unfold kernel.consistent sched.pick_next
   simp only []
-  have hc : WroteIn [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] (s.get 2#5 + 12#32) 52 s s := WroteIn.none _ _ _ _
+  have hc : WroteAll [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] [(s.get 2#5 + 12#32, 4), (s.get 2#5 + 60#32, 4)] s s := WroteAll.none _ _ _
+  have hin : ∀ p ∈ [(s.get 2#5 + 12#32, 4), (s.get 2#5 + 60#32, 4)], (p.1 - (s.get 2#5 + 12#32)).toNat + p.2 ≤ 52 := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+    repeat' apply And.intro
+    all_goals bv_omega
   have hload := h.loaded
   have hpc := h.pc
   have hcf := h.code_frame
@@ -91,12 +105,12 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
   have hwaits_permitted_guard0 := h.waits_permitted_guard0
   have hz0 : ¬tasks.val.length = 0 := by have := h.given_1; omega
   have link0 : Leads s fun w0 =>
-      (Settled.Before tasks last w0 ∧ WroteIn [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] (s.get 2#5 + 12#32) 52 s w0 ∧ w0.get 2#5 = s.get 2#5 ∧ w0.get 1#5 = s.get 1#5 ∧ w0.get 10#5 = s.get 10#5 ∧ w0.get 18#5 = s.get 18#5 ∧ w0.get 19#5 = s.get 19#5 ∧ w0.get 20#5 = s.get 20#5 ∧ w0.get 23#5 = s.get 23#5 ∧ w0.get 27#5 = s.get 27#5 ∧ w0.word (s.get 2#5 + 72#32) = s.word (s.get 2#5 + 72#32)) := by
+      (Settled.Before tasks last w0 ∧ WroteAll [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] [(s.get 2#5 + 12#32, 4), (s.get 2#5 + 60#32, 4)] s w0 ∧ w0.get 2#5 = s.get 2#5 ∧ w0.get 1#5 = s.get 1#5 ∧ w0.get 10#5 = s.get 10#5 ∧ w0.get 18#5 = s.get 18#5 ∧ w0.get 19#5 = s.get 19#5 ∧ w0.get 20#5 = s.get 20#5 ∧ w0.get 23#5 = s.get 23#5 ∧ w0.get 27#5 = s.get 27#5 ∧ w0.word (s.get 2#5 + 72#32) = s.word (s.get 2#5 + 72#32)) := by
     walk_all 0x80004e26#32
     all_goals (
       subst_vars
       first
-      | (refine Leads.here ⟨⟨by is_loaded, by tidy, ?_, ?_, ?_, ?_⟩, by wrote_since hc, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      | (refine Leads.here ⟨⟨by is_loaded, by tidy, ?_, ?_, ?_, ?_⟩, by wrote_since_all hc, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
          · first
            | ((try clear hsettled_r0); (first | (tidy; done) | (have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | bv_omega | omega | scalar_tac) | (tidy; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | assumption | bv_omega | omega) | (tidy; simp only [Slice.len_val] at *; done) | (tidy; simp only [Slice.len_val] at *; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | assumption | bv_omega | omega) | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done)) | (show ∃ _, _; refine ⟨_, rfl, ?_⟩; (tidy; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega))); trace "FREE settled_r0")
            | ((first
@@ -117,8 +131,8 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
          · intro j hj
            have e := h.settled_table j hj
            by_cases hj0 : j = 0 <;> simp only [hj0, ↓reduceIte] at e ⊢
-           · exact e.kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (by wrote_since hc) h.apart_settled_table0) (by bv_omega)) (by tidy) rfl
-           · exact e.kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (by wrote_since hc) h.apart_settled_table1) (by bv_omega)) (by tidy) rfl
+           · exact e.kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (WroteAll.within (by wrote_since_all hc) hin) h.apart_settled_table0) (by bv_omega)) (by tidy) rfl
+           · exact e.kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (WroteAll.within (by wrote_since_all hc) hin) h.apart_settled_table1) (by bv_omega)) (by tidy) rfl
          · tidy
          · tidy
          · tidy
@@ -134,7 +148,7 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
   refine returns_then (Settled.called tasks last w0 hb0) fun b u0 hq0 => ?_
   obtain ⟨hpc0, hw0, hv0⟩ := hq0
   try obtain ⟨hv0, ht0⟩ := hv0
-  have hc0 : WroteIn [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] (s.get 2#5 + 12#32) 52 s u0 := WroteIn.then (zs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) hcw0 (hw0.inside _ _) (by decide) (by decide)
+  have hc0 : WroteAll [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] [(s.get 2#5 + 12#32, 4), (s.get 2#5 + 60#32, 4)] s u0 := WroteAll.then (zs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) hcw0 (hw0.all _) (by decide) (by decide)
   have hload0 : Loaded u0.mem entry code := hw0.1 ▸ hb0.loaded
   have hk0_0 : u0.get 2#5 = s.get 2#5 := (hw0.get (by decide)).trans hf0_0
   have hk0_1 : u0.get 1#5 = s.get 1#5 := (hw0.get (by decide)).trans hf0_1
@@ -151,18 +165,18 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
     all_goals (
       subst_vars
       first
-      | (refine Leads.here (show Back s false _ from ⟨?_, by wrote_since hc0⟩)
+      | (refine Leads.here (show Back s false _ from ⟨?_, by wrote_since_all hc0⟩)
          first | (tidy; done) | (tidy; exact hv0) | (tidy; rw [ht0]; exact hv0) | (tidy; rfl) | (tidy; (try simp only [lt_one, BitVec.xor_eq_zero_iff, UScalar.eq_equiv, decide_eq_true_eq] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; split_ifs <;> first | decide | (exfalso; bv_omega)) | (simp; done) | (tidy; scalar_tac) | (tidy; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega) | (have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | bv_omega | omega | scalar_tac))
       | (exfalso; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide, flag_zero, flag_one, Classical.not_not, BitVec.lt_def] at *; bv_omega))
   · try simp only [↓reduceIte] at hv0 ⊢
     have hz1 : ¬tasks.val.length = 0 := by have := h.given_1; omega
     have link1 : Leads u0 fun w1 =>
-        (Waits_permitted.Before tasks channels w1 ∧ WroteIn [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] (s.get 2#5 + 12#32) 52 s w1 ∧ w1.get 2#5 = s.get 2#5 ∧ w1.get 1#5 = s.get 1#5 ∧ w1.get 18#5 = s.get 18#5 ∧ w1.get 19#5 = s.get 19#5 ∧ w1.get 20#5 = s.get 20#5 ∧ w1.get 23#5 = s.get 23#5 ∧ w1.get 27#5 = s.get 27#5 ∧ w1.word (s.get 2#5 + 72#32) = s.word (s.get 2#5 + 72#32)) := by
+        (Waits_permitted.Before tasks channels w1 ∧ WroteAll [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] [(s.get 2#5 + 12#32, 4), (s.get 2#5 + 60#32, 4)] s w1 ∧ w1.get 2#5 = s.get 2#5 ∧ w1.get 1#5 = s.get 1#5 ∧ w1.get 18#5 = s.get 18#5 ∧ w1.get 19#5 = s.get 19#5 ∧ w1.get 20#5 = s.get 20#5 ∧ w1.get 23#5 = s.get 23#5 ∧ w1.get 27#5 = s.get 27#5 ∧ w1.word (s.get 2#5 + 72#32) = s.word (s.get 2#5 + 72#32)) := by
       walk_all 0x80004ea0#32
       all_goals (
         subst_vars
         first
-        | (refine Leads.here ⟨⟨by is_loaded, by tidy, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, by wrote_since hc0, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+        | (refine Leads.here ⟨⟨by is_loaded, by tidy, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, by wrote_since_all hc0, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
            · first
              | ((try clear hgiven_1); (first | (tidy; done) | (tidy; exact hv0) | (have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; first | bv_omega | omega | scalar_tac) | (tidy; have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; first | assumption | bv_omega | omega) | (tidy; simp only [Slice.len_val] at *; done) | (tidy; simp only [Slice.len_val] at *; have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; first | assumption | bv_omega | omega) | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done)) | (show ∃ _, _; refine ⟨_, rfl, ?_⟩; (tidy; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega))); trace "FREE given_1")
              | ((first
@@ -177,8 +191,8 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
            · intro j hj
              have e := h.waits_permitted_table j hj
              by_cases hj0 : j = 0 <;> simp only [hj0, ↓reduceIte] at e ⊢
-             · exact e.kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (by wrote_since hc0) h.apart_settled_table0) (by bv_omega)) (by tidy) rfl
-             · exact e.kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (by wrote_since hc0) h.apart_settled_table1) (by bv_omega)) (by tidy) rfl
+             · exact e.kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (WroteAll.within (by wrote_since_all hc0) hin) h.apart_settled_table0) (by bv_omega)) (by tidy) rfl
+             · exact e.kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (WroteAll.within (by wrote_since_all hc0) hin) h.apart_settled_table1) (by bv_omega)) (by tidy) rfl
            · first
              | ((try clear hwaits_permitted_inner_more); (first | (tidy; done) | (tidy; exact hv0) | (have := h.settled_r0; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | bv_omega | omega | scalar_tac) | (tidy; have := h.settled_r0; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | assumption | bv_omega | omega) | (tidy; simp only [Slice.len_val] at *; done) | (tidy; simp only [Slice.len_val] at *; have := h.settled_r0; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | assumption | bv_omega | omega) | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done)) | (show ∃ _, _; refine ⟨_, rfl, ?_⟩; (tidy; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega))); trace "FREE waits_permitted_inner_more")
              | ((first
@@ -196,7 +210,7 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
                  | (tidy; simp only [Slice.len_val]; done)
                  | exact Steps.of_eq h.waits_permitted_inner_rest (by tidy) (by tidy) rfl); trace "BOUND waits_permitted_inner_rest")
            · intro j hj
-             exact (h.waits_permitted_inner_table j hj).kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (by wrote_since hc0) (Apart.row h.apart_waits_permitted_inner_table (by omega))) (by bv_omega)) (by tidy) rfl
+             exact (h.waits_permitted_inner_table j hj).kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (WroteAll.within (by wrote_since_all hc0) hin) (Apart.row h.apart_waits_permitted_inner_table (by omega))) (by bv_omega)) (by tidy) rfl
            · first
              | ((try clear hwaits_permitted_guard0); (first | (tidy; done) | (tidy; exact hv0) | (have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.given_0; have := h.given_1; first | bv_omega | omega | scalar_tac) | (tidy; have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.given_0; have := h.given_1; first | assumption | bv_omega | omega) | (tidy; simp only [Slice.len_val] at *; done) | (tidy; simp only [Slice.len_val] at *; have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.given_0; have := h.given_1; first | assumption | bv_omega | omega) | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done)) | (show ∃ _, _; refine ⟨_, rfl, ?_⟩; (tidy; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega))); trace "FREE waits_permitted_guard0")
              | ((first
@@ -219,7 +233,7 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
     refine returns_then (Waits_permitted.called tasks channels w1 hb1) fun b1 u1 hq1 => ?_
     obtain ⟨hpc1, hw1, hv1⟩ := hq1
     try obtain ⟨hv1, ht1⟩ := hv1
-    have hc1 : WroteIn [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] (s.get 2#5 + 12#32) 52 s u1 := WroteIn.then (zs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) hcw1 (hw1.inside _ _) (by decide) (by decide)
+    have hc1 : WroteAll [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] [(s.get 2#5 + 12#32, 4), (s.get 2#5 + 60#32, 4)] s u1 := WroteAll.then (zs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) hcw1 (hw1.all _) (by decide) (by decide)
     have hload1 : Loaded u1.mem entry code := hw1.1 ▸ hb1.loaded
     have hk1_0 : u1.get 2#5 = s.get 2#5 := (hw1.get (by decide)).trans hf1_0
     have hk1_1 : u1.get 1#5 = s.get 1#5 := (hw1.get (by decide)).trans hf1_1
@@ -236,18 +250,18 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
       all_goals (
         subst_vars
         first
-        | (refine Leads.here (show Back s false _ from ⟨?_, by wrote_since hc1⟩)
+        | (refine Leads.here (show Back s false _ from ⟨?_, by wrote_since_all hc1⟩)
            first | (tidy; done) | (tidy; exact hv0) | (tidy; exact hv1) | (tidy; rw [ht0]; exact hv0) | (tidy; rw [ht1]; exact hv1) | (tidy; rfl) | (tidy; (try simp only [lt_one, BitVec.xor_eq_zero_iff, UScalar.eq_equiv, decide_eq_true_eq] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; split_ifs <;> first | decide | (exfalso; bv_omega)) | (simp; done) | (tidy; scalar_tac) | (tidy; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega) | (have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | bv_omega | omega | scalar_tac))
         | (exfalso; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide, flag_zero, flag_one, Classical.not_not, BitVec.lt_def] at *; bv_omega))
     · try simp only [↓reduceIte] at hv1 ⊢
       have hz2 : ¬tasks.val.length = 0 := by have := h.given_1; omega
       have link2 : Leads u1 fun w2 =>
-          (Attentive.Before tasks w2 ∧ WroteIn [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] (s.get 2#5 + 12#32) 52 s w2 ∧ w2.get 2#5 = s.get 2#5 ∧ w2.get 1#5 = s.get 1#5 ∧ w2.get 18#5 = s.get 18#5 ∧ w2.get 19#5 = s.get 19#5 ∧ w2.get 20#5 = s.get 20#5 ∧ w2.get 23#5 = s.get 23#5 ∧ w2.get 27#5 = s.get 27#5 ∧ w2.word (s.get 2#5 + 72#32) = s.word (s.get 2#5 + 72#32)) := by
+          (Attentive.Before tasks w2 ∧ WroteAll [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] [(s.get 2#5 + 12#32, 4), (s.get 2#5 + 60#32, 4)] s w2 ∧ w2.get 2#5 = s.get 2#5 ∧ w2.get 1#5 = s.get 1#5 ∧ w2.get 18#5 = s.get 18#5 ∧ w2.get 19#5 = s.get 19#5 ∧ w2.get 20#5 = s.get 20#5 ∧ w2.get 23#5 = s.get 23#5 ∧ w2.get 27#5 = s.get 27#5 ∧ w2.word (s.get 2#5 + 72#32) = s.word (s.get 2#5 + 72#32)) := by
         walk_all 0x80004ef2#32
         all_goals (
           subst_vars
           first
-          | (refine Leads.here ⟨⟨by is_loaded, by tidy, ?_, ?_, ?_⟩, by wrote_since hc1, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+          | (refine Leads.here ⟨⟨by is_loaded, by tidy, ?_, ?_, ?_⟩, by wrote_since_all hc1, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
              · first
                | ((try clear hattentive_rest); (first | (tidy; done) | (tidy; exact hv0) | (tidy; exact hv1) | (have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | bv_omega | omega | scalar_tac) | (tidy; have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | assumption | bv_omega | omega) | (tidy; simp only [Slice.len_val] at *; done) | (tidy; simp only [Slice.len_val] at *; have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | assumption | bv_omega | omega) | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done)) | (show ∃ _, _; refine ⟨_, rfl, ?_⟩; (tidy; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega))); trace "FREE attentive_rest")
                | ((first
@@ -258,7 +272,7 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
                    | exact Steps.of_eq h.attentive_rest (by tidy) (by tidy) rfl); trace "BOUND attentive_rest")
              · (have := hz2; omega)
              · intro j hj
-               exact (h.attentive_table j hj).kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (by wrote_since hc1) (Apart.row h.apart_attentive_table (by omega))) (by bv_omega)) (by tidy) rfl
+               exact (h.attentive_table j hj).kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (WroteAll.within (by wrote_since_all hc1) hin) (Apart.row h.apart_attentive_table (by omega))) (by bv_omega)) (by tidy) rfl
              · tidy
              · tidy
              · tidy
@@ -273,7 +287,7 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
       refine returns_then (Attentive.called tasks w2 hb2) fun b2 u2 hq2 => ?_
       obtain ⟨hpc2, hw2, hv2⟩ := hq2
       try obtain ⟨hv2, ht2⟩ := hv2
-      have hc2 : WroteIn [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] (s.get 2#5 + 12#32) 52 s u2 := WroteIn.then (zs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) hcw2 (hw2.inside _ _) (by decide) (by decide)
+      have hc2 : WroteAll [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] [(s.get 2#5 + 12#32, 4), (s.get 2#5 + 60#32, 4)] s u2 := WroteAll.then (zs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) hcw2 (hw2.all _) (by decide) (by decide)
       have hload2 : Loaded u2.mem entry code := hw2.1 ▸ hb2.loaded
       have hk2_0 : u2.get 2#5 = s.get 2#5 := (hw2.get (by decide)).trans hf2_0
       have hk2_1 : u2.get 1#5 = s.get 1#5 := (hw2.get (by decide)).trans hf2_1
@@ -290,18 +304,18 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
         all_goals (
           subst_vars
           first
-          | (refine Leads.here (show Back s false _ from ⟨?_, by wrote_since hc2⟩)
+          | (refine Leads.here (show Back s false _ from ⟨?_, by wrote_since_all hc2⟩)
              first | (tidy; done) | (tidy; exact hv0) | (tidy; exact hv1) | (tidy; exact hv2) | (tidy; rw [ht0]; exact hv0) | (tidy; rw [ht1]; exact hv1) | (tidy; rw [ht2]; exact hv2) | (tidy; rfl) | (tidy; (try simp only [lt_one, BitVec.xor_eq_zero_iff, UScalar.eq_equiv, decide_eq_true_eq] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; split_ifs <;> first | decide | (exfalso; bv_omega)) | (simp; done) | (tidy; scalar_tac) | (tidy; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega) | (have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | bv_omega | omega | scalar_tac))
           | (exfalso; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide, flag_zero, flag_one, Classical.not_not, BitVec.lt_def] at *; bv_omega))
       · try simp only [↓reduceIte] at hv2 ⊢
         have hz3 : ¬tasks.val.length = 0 := by have := h.given_1; omega
         have link3 : Leads u2 fun w3 =>
-            (Most_urgent.Before tasks none w3 ∧ WroteIn [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] (s.get 2#5 + 12#32) 52 s w3 ∧ w3.get 2#5 = s.get 2#5 ∧ w3.get 1#5 = s.get 1#5 ∧ w3.get 18#5 = s.get 18#5 ∧ w3.get 19#5 = s.get 19#5 ∧ w3.get 20#5 = s.get 20#5 ∧ w3.get 23#5 = s.get 23#5 ∧ w3.get 27#5 = s.get 27#5 ∧ w3.word (s.get 2#5 + 72#32) = s.word (s.get 2#5 + 72#32)) := by
+            (Most_urgent.Before tasks none w3 ∧ WroteAll [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] [(s.get 2#5 + 12#32, 4), (s.get 2#5 + 60#32, 4)] s w3 ∧ w3.get 2#5 = s.get 2#5 ∧ w3.get 1#5 = s.get 1#5 ∧ w3.get 18#5 = s.get 18#5 ∧ w3.get 19#5 = s.get 19#5 ∧ w3.get 20#5 = s.get 20#5 ∧ w3.get 23#5 = s.get 23#5 ∧ w3.get 27#5 = s.get 27#5 ∧ w3.word (s.get 2#5 + 72#32) = s.word (s.get 2#5 + 72#32)) := by
           walk_all 0x80004f2a#32
           all_goals (
             subst_vars
             first
-            | (refine Leads.here ⟨⟨by is_loaded, by tidy, ?_, ?_, ?_, ?_, ?_, ?_⟩, by wrote_since hc2, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+            | (refine Leads.here ⟨⟨by is_loaded, by tidy, ?_, ?_, ?_, ?_, ?_, ?_⟩, by wrote_since_all hc2, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
                · first | (tidy; done) | (tidy; exact hv0) | (tidy; exact hv1) | (tidy; exact hv2) | (have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | bv_omega | omega | scalar_tac) | (tidy; have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | assumption | bv_omega | omega) | (tidy; simp only [Slice.len_val] at *; done) | (tidy; simp only [Slice.len_val] at *; have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | assumption | bv_omega | omega) | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done)) | (show ∃ _, _; refine ⟨_, rfl, ?_⟩; (tidy; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega))
                · first
                  | ((try clear hgiven_1); (first | (tidy; done) | (tidy; exact hv0) | (tidy; exact hv1) | (tidy; exact hv2) | (have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; first | bv_omega | omega | scalar_tac) | (tidy; have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; first | assumption | bv_omega | omega) | (tidy; simp only [Slice.len_val] at *; done) | (tidy; simp only [Slice.len_val] at *; have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; first | assumption | bv_omega | omega) | (refine ⟨?_, ?_⟩ <;> first | (tidy; done) | (tidy; rfl) | (tidy; simp [wide]; done)) | (show ∃ _, _; refine ⟨_, rfl, ?_⟩; (tidy; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega))); trace "FREE given_1")
@@ -315,12 +329,12 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
                · intro j hj
                  have e := h.most_urgent_table j hj
                  by_cases hj0 : j = 0 <;> simp only [hj0, ↓reduceIte] at e ⊢
-                 · exact e.kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (by wrote_since hc2) h.apart_settled_table0) (by bv_omega)) (by tidy) rfl
-                 · exact e.kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (by wrote_since hc2) h.apart_settled_table1) (by bv_omega)) (by tidy) rfl
+                 · exact e.kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (WroteAll.within (by wrote_since_all hc2) hin) h.apart_settled_table0) (by bv_omega)) (by tidy) rfl
+                 · exact e.kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (WroteAll.within (by wrote_since_all hc2) hin) h.apart_settled_table1) (by bv_omega)) (by tidy) rfl
                · intro hj
-                 exact (h.most_urgent_all0 hj).kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (by wrote_since hc2) h.apart_settled_table0) (by bv_omega)) (by tidy) rfl
+                 exact (h.most_urgent_all0 hj).kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (WroteAll.within (by wrote_since_all hc2) hin) h.apart_settled_table0) (by bv_omega)) (by tidy) rfl
                · intro hj
-                 exact (h.most_urgent_all1 hj).kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (by wrote_since hc2) h.apart_most_urgent_all1) (by bv_omega)) (by tidy) rfl
+                 exact (h.most_urgent_all1 hj).kept (Kept.of_eq (WroteIn.kept (rs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) (WroteAll.within (by wrote_since_all hc2) hin) h.apart_most_urgent_all1) (by bv_omega)) (by tidy) rfl
                · tidy
                · tidy
                · tidy
@@ -335,7 +349,7 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
         refine returns_then (Most_urgent.called tasks none w3 hb3) fun o u3 hq3 => ?_
         obtain ⟨hpc3, hw3, hv3⟩ := hq3
         try obtain ⟨hv3, ht3⟩ := hv3
-        have hc3 : WroteIn [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] (s.get 2#5 + 12#32) 52 s u3 := WroteIn.then (zs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) hcw3 (hw3.inside _ _) (by decide) (by decide)
+        have hc3 : WroteAll [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5] [(s.get 2#5 + 12#32, 4), (s.get 2#5 + 60#32, 4)] s u3 := WroteAll.then (zs := [5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5]) hcw3 (hw3.all _) (by decide) (by decide)
         have hload3 : Loaded u3.mem entry code := hw3.1 ▸ hb3.loaded
         have hk3_0 : u3.get 2#5 = s.get 2#5 := (hw3.get (by decide)).trans hf3_0
         have hk3_1 : u3.get 1#5 = s.get 1#5 := (hw3.get (by decide)).trans hf3_1
@@ -353,7 +367,7 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
           all_goals (
             subst_vars
             first
-            | (refine Leads.here (show Back s true _ from ⟨?_, by wrote_since hc3⟩)
+            | (refine Leads.here (show Back s true _ from ⟨?_, by wrote_since_all hc3⟩)
                first | (tidy; done) | (tidy; exact hv0) | (tidy; exact hv1) | (tidy; exact hv2) | (tidy; exact hv3) | (tidy; rw [ht0]; exact hv0) | (tidy; rw [ht1]; exact hv1) | (tidy; rw [ht2]; exact hv2) | (tidy; rw [ht3]; exact hv3) | (tidy; rfl) | (tidy; (try simp only [lt_one, BitVec.xor_eq_zero_iff, UScalar.eq_equiv, decide_eq_true_eq] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; split_ifs <;> first | decide | (exfalso; bv_omega)) | (simp; done) | (tidy; scalar_tac) | (tidy; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega) | (have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | bv_omega | omega | scalar_tac))
             | (exfalso; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide, flag_zero, flag_one, Classical.not_not, BitVec.lt_def] at *; bv_omega))
         · try simp only [Most_urgent.Kept] at hv3
@@ -364,7 +378,7 @@ theorem returns (tasks : Slice task.Task) (channels : Slice config.Channel) (las
           all_goals (
             subst_vars
             first
-            | (refine Leads.here (show Back s false _ from ⟨?_, by wrote_since hc3⟩)
+            | (refine Leads.here (show Back s false _ from ⟨?_, by wrote_since_all hc3⟩)
                first | (tidy; done) | (tidy; exact hv0) | (tidy; exact hv1) | (tidy; exact hv2) | (tidy; exact hv3) | (tidy; rw [ht0]; exact hv0) | (tidy; rw [ht1]; exact hv1) | (tidy; rw [ht2]; exact hv2) | (tidy; rw [ht3]; exact hv3) | (tidy; rfl) | (tidy; (try simp only [lt_one, BitVec.xor_eq_zero_iff, UScalar.eq_equiv, decide_eq_true_eq] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; split_ifs <;> first | decide | (exfalso; bv_omega)) | (simp; done) | (tidy; scalar_tac) | (tidy; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide] at *; (try split_ifs at *) <;> (try simp only [pick_none, pick_all, BitVec.lt_def] at *) <;> bv_omega) | (have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; first | bv_omega | omega | scalar_tac))
             | (exfalso; (try simp (disch := first | decide_closed | bv_omega | fail) only [put_word_base, put_word_ahead, State.put_word_off] at *); have := h.settled_r0; have := h.waits_permitted_inner_more; have := h.waits_permitted_guard0; have := h.given_0; have := h.given_1; have h0 : (0#u64).val = 0 := rfl; have h1 : (0#usize).val = 0 := rfl; simp only [wide, flag_zero, flag_one, Classical.not_not, BitVec.lt_def] at *; bv_omega))
 

@@ -64,7 +64,7 @@ the model's function answers true, and halts otherwise. -/
 theorem resumes (tasks : Slice task.Task) (channels : Slice config.Channel) (current : Option Std.Usize) (last : Std.U64) (s : State) (h : Before tasks channels current last s) :
     Leads s fun u =>
       (Intact s ∧ Consistent tasks.val channels.val (answer current) last.val →
-        u.pc = 0x80004f86#32 ∧ WroteIn [1#5, 5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5, 19#5, 22#5, 23#5, 27#5] (s.get 2#5 + 12#32) 52 s u) ∧
+        u.pc = 0x80004f86#32 ∧ WroteAll [1#5, 5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5, 19#5, 22#5, 23#5, 27#5] [(s.get 2#5 + 12#32, 4), (s.get 2#5 + 60#32, 4)] s u) ∧
       (¬ (Intact s ∧ Consistent tasks.val channels.val (answer current) last.val) → Halted u) := by
   have link : Leads s fun w =>
       (¬ s.word (s.get 24#5 + 828#32) = ~~~ s.word (s.get 24#5 + 824#32) ∧ Halted w) ∨
@@ -144,12 +144,17 @@ theorem resumes (tasks : Slice task.Task) (channels : Slice config.Channel) (cur
     simp only [hk2, hk18, hk20] at hwv
     cases r
     · simp only [Bool.false_eq_true, ↓reduceIte] at hpv
-      have hl := hloaded.wrote_in hwv (by have := hb.code_frame; simp only [hk2, hk18, hk20] at this; exact this)
+      have hcf := hb.code_frame
+      simp only [hk2, hk18, hk20] at hcf
+      have hl := hloaded.wrote_in (hwv.within (by
+        simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+        repeat' apply And.intro
+        all_goals bv_omega)) hcf
       walk_all 0x80006488#32
       all_goals (arrive; first
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => ⟨by tidy, by tidy⟩⟩
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => trivial⟩)
-    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, WroteIn.after hwu hwv (by decide) (by decide)⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩
+    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, WroteAll.then (hwu.all _) hwv (by decide) (by decide)⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩
   | some tid =>
     have hb : MC.Find.KernelTrap.InlineConsistentSomeTid.Before tasks channels tid last u0 :=
       ⟨(by rw [hwu.1]; exact h.loaded),
@@ -181,12 +186,17 @@ theorem resumes (tasks : Slice task.Task) (channels : Slice config.Channel) (cur
     simp only [hk2, hk18, hk20] at hwv
     cases r
     · simp only [Bool.false_eq_true, ↓reduceIte] at hpv
-      have hl := hloaded.wrote_in hwv (by have := hb.code_frame; simp only [hk2, hk18, hk20] at this; exact this)
+      have hcf := hb.code_frame
+      simp only [hk2, hk18, hk20] at hcf
+      have hl := hloaded.wrote_in (hwv.within (by
+        simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
+        repeat' apply And.intro
+        all_goals bv_omega)) hcf
       walk_all 0x80006488#32
       all_goals (arrive; first
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => ⟨by tidy, by tidy⟩⟩
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => trivial⟩)
-    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, WroteIn.after hwu hwv (by decide) (by decide)⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩
+    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, WroteAll.then (hwu.all _) hwv (by decide) (by decide)⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩
 
 #print axioms resumes
 

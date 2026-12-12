@@ -276,10 +276,10 @@ application. It comes after the phase with real hardware.
   next: in both kernels a tool proves the stretch from where the entry
   goes on, through the moving of the task table and the periodic check
   of the images and the saved registers, to where that check ends or
-  the board halts. In the second kernel it is joined with the theorem
-  before; in the first, that theorem lets a stretch of the stack change
-  that holds what the check needs, and the join waits for it to name
-  the two words that the code stores.
+  the board halts, joined with the theorem before in both kernels. For
+  the first kernel the check's theorem had to name the two words of the
+  stack that the code stores, not the stretch between them, which holds
+  what the code after it reads.
 
 ## The phase with real hardware (begun)
 
