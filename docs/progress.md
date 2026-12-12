@@ -283,7 +283,9 @@ application. It comes after the phase with real hardware.
   where the entry has saved the registers of the task that ran and the
   core has said whether its stack pointer is inside its stack: the
   machine goes where the core's answer says, joined with its
-  specification, and the theorem names what the code may have written.
+  specification, and the theorem names what the code may have written;
+  a further tool joins it with the theorems before, so that it holds
+  from the first read of the check's arguments on.
 
 ## The phase with real hardware (begun)
 

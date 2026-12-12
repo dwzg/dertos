@@ -192,13 +192,16 @@ theorem continues (tasks : Slice task.Task) (channels : Slice config.Channel) (c
       (Intact s ∧ Consistent tasks.val channels.val (answer current) last.val →
         (u.pc = 0x8000509e#32 ∧ WroteAll [1#5, 5#5, 6#5, 7#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5, 19#5, 20#5, 22#5, 23#5, 27#5, 28#5, 29#5, 30#5, 31#5]
             [(s.get 2#5 + 376#32, 160), (s.get 2#5 + 4294967264#32, 32), (s.get 2#5 + 4294967024#32, 272), (s.get 2#5 + 216#32, 132), (s.get 24#5 + 848#32, 16), (s.get 2#5 + 12#32, 4), (s.get 2#5 + 60#32, 4)] s u ∧
-          ∀ i, i < 160 → u.mem (s.get 2#5 + 376#32 + BitVec.ofNat 32 i) = s.mem (s.get 2#5 + 216#32 + BitVec.ofNat 32 i)) ∨
+          (∀ i, i < 160 → u.mem (s.get 2#5 + 376#32 + BitVec.ofNat 32 i) = s.mem (s.get 2#5 + 216#32 + BitVec.ofNat 32 i)) ∧
+          u.get 19#5 = s.word (s.get 24#5 + 824#32) ∧
+          u.get 23#5 = s.word (s.get 24#5 + 832#32) ∧
+          u.get 27#5 = s.word (s.get 24#5 + 836#32)) ∨
         (u.pc = 0x80006488#32 ∧ (u.get 12#5 = 3#32 ∨ u.get 12#5 = 4#32))) ∧
       (¬ (Intact s ∧ Consistent tasks.val channels.val (answer current) last.val) → Halted u) := by
   refine Leads.then (resumes tasks channels current last s h) ?_
   rintro v ⟨hyes, hno⟩
   by_cases hc : Intact s ∧ Consistent tasks.val channels.val (answer current) last.val
-  · obtain ⟨hpc, hw⟩ := hyes hc
+  · obtain ⟨hpc, hw, h19, h22, h23, h27⟩ := hyes hc
     have e2 : v.get 2#5 = s.get 2#5 := hw.get (by decide)
     have e24 : v.get 24#5 = s.get 24#5 := hw.get (by decide)
     have hwin : WroteIn [1#5, 5#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5, 19#5, 22#5, 23#5, 27#5] (s.get 2#5 + 4294967024#32) 808 s v := hw.within (by
@@ -215,7 +218,7 @@ theorem continues (tasks : Slice task.Task) (channels : Slice config.Channel) (c
       all_goals bv_omega)
     refine Leads.then (onward v (h.loaded.wrote_in hwin code2) (hl0.wrote_in hwin code2_0) (hl1.wrote_in hwin code2_1) (hl2.wrote_in hwin code2_2) (hl3.wrote_in hwin code2_3) (h.read.wrote_in hwin code2_4) hpc (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact fit2) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact room2) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact fit24) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact code2) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact code2_0) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact code2_1) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact code2_2) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact code2_3) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact code2_4) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact code24) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact code24_0) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact code24_1) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact code24_2) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact code24_3) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact code24_4) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact apart2_24) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact also0) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact also1) (by simp only [e2, hk0, hk1]; exact KernelCalls.Regions.kept (fun x hx => hwin.1 x (by have := table2.after; have := table2.before; bv_omega)) hregions) (by simp only [e2, e24, hk0, hk1, BitVec.reduceAdd]; exact table2)) ?_
     rintro u (⟨f0, f1, f2, f3, f4, j1, j5, j6, j7, j8, j9, j10, j11, j12, j13, j14, j15, j16, j17, j20, j22, j28, j29, j30, j31, hu, hcopy⟩ | ⟨hpc', hwhy⟩)
-    · refine Leads.here ⟨fun _ => Or.inl ⟨by rw [hu]; rfl, ?_, ?_⟩, fun hn => absurd hc hn⟩
+    · refine Leads.here ⟨fun _ => Or.inl ⟨by rw [hu]; rfl, ?_, ?_, ?_, ?_, ?_⟩, fun hn => absurd hc hn⟩
       · simp only [e2, e24, BitVec.reduceAdd] at hu
         rw [hu]
         exact WroteAll.then (ys := [1#5, 5#5, 6#5, 7#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5, 20#5, 22#5, 28#5, 29#5, 30#5, 31#5]) (hw.more (by intro p hp; simp only [List.mem_cons, List.not_mem_nil, or_false] at hp; rcases hp with rfl | rfl; exacts [List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))))), List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))))))])) (by wrote_all) (by decide) (by decide)
@@ -226,6 +229,9 @@ theorem continues (tasks : Slice task.Task) (channels : Slice config.Channel) (c
         exact hw.1 _ fun p hp => by
           simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
           rcases hp with rfl | rfl <;> (dsimp only; bv_omega)
+      · rw [hu]; simp only [State.jump_get, State.set_get, State.patch_get, BitVec.reduceEq, ↓reduceIte]; exact h19
+      · rw [hu]; simp only [State.jump_get, State.set_get, State.patch_get, BitVec.reduceEq, ↓reduceIte]; exact h23
+      · rw [hu]; simp only [State.jump_get, State.set_get, State.patch_get, BitVec.reduceEq, ↓reduceIte]; exact h27
     · exact Leads.here ⟨fun _ => Or.inr ⟨hpc', hwhy⟩, fun hn => absurd hc hn⟩
   · exact Leads.here ⟨fun hy => absurd hy hc, hno⟩
 

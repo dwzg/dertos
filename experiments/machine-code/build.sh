@@ -171,4 +171,8 @@ if [ -f "$KERNEL" ]; then
   # the core, joined with its specification, in both systems.
   python3 tools/guard.py KernelTrap "$KERNEL" config.stack_holds
   python3 tools/guard.py IpcTrap "$OTHER" config.stack_holds
+  # And joined with the theorem before it, from the reads of the check's
+  # arguments to where the guard has decided.
+  python3 tools/decided.py KernelTrap
+  python3 tools/decided.py IpcTrap
 fi

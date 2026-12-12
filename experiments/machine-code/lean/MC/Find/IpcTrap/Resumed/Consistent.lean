@@ -65,7 +65,7 @@ the model's function answers true, and halts otherwise. -/
 theorem resumes (tasks : Slice task.Task) (channels : Slice config.Channel) (current : Option Std.Usize) (last : Std.U64) (s : State) (h : Before tasks channels current last s) :
     Leads s fun u =>
       (Intact s ∧ Consistent tasks.val channels.val (answer current) last.val →
-        u.pc = 0x8000500c#32 ∧ Wrote [1#5, 5#5, 6#5, 7#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5, 19#5, 20#5, 21#5, 23#5, 24#5, 25#5, 28#5] s u ∧ u.get 19#5 = 2148532224#32) ∧
+        u.pc = 0x8000500c#32 ∧ Wrote [1#5, 5#5, 6#5, 7#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5, 19#5, 20#5, 21#5, 23#5, 24#5, 25#5, 28#5] s u ∧ u.get 19#5 = 2148532224#32 ∧ u.get 21#5 = s.word (2148534068#32) ∧ u.get 24#5 = s.word (2148534056#32) ∧ u.get 25#5 = s.word (2148534064#32)) ∧
       (¬ (Intact s ∧ Consistent tasks.val channels.val (answer current) last.val) → Halted u) := by
   have link : Leads s fun w =>
       (¬ s.word (0x8010072c#32) = ~~~ s.word (0x80100728#32) ∧ Halted w) ∨
@@ -151,7 +151,7 @@ theorem resumes (tasks : Slice task.Task) (channels : Slice config.Channel) (cur
       all_goals (arrive; first
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => ⟨by tidy, by tidy⟩⟩
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => trivial⟩)
-    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, Wrote.then hwu hwv (by decide) (by decide), (hwv.get (by decide)).trans h19⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩
+    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, Wrote.then hwu hwv (by decide) (by decide), (hwv.get (by decide)).trans h19, (hwv.get (by decide)).trans h21, (hwv.get (by decide)).trans h24, (hwv.get (by decide)).trans h25⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩
   | some tid =>
     have hb : MC.Find.IpcTrap.InlineConsistentSomeTid.Before tasks channels tid last u0 :=
       ⟨(by rw [hwu.1]; exact h.loaded),
@@ -188,7 +188,7 @@ theorem resumes (tasks : Slice task.Task) (channels : Slice config.Channel) (cur
       all_goals (arrive; first
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => ⟨by tidy, by tidy⟩⟩
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => trivial⟩)
-    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, Wrote.then hwu hwv (by decide) (by decide), (hwv.get (by decide)).trans h19⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩
+    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, Wrote.then hwu hwv (by decide) (by decide), (hwv.get (by decide)).trans h19, (hwv.get (by decide)).trans h21, (hwv.get (by decide)).trans h24, (hwv.get (by decide)).trans h25⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩
 
 #print axioms resumes
 

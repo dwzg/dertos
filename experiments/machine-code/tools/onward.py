@@ -19,7 +19,9 @@ them for each register.
 Where the theorem of `tools/reads.py` says that the code before left the
 memory as it was, or names the words of the stack that it wrote, the
 tool joins the two (`continues`): from the reads of the check's
-arguments to the end of `<function>` or a halt.
+arguments to the end of `<function>` or a halt, with the registers that
+the reads' theorem names the value of and that this code leaves alone
+holding that value at the end.
 
 Lean is the judge: the file is kept if it is accepted, and the same
 statement with one byte more copied must be refused.
@@ -601,7 +603,7 @@ class Onward:
         text = path.read_text()
         m = re.search(r"theorem resumes (.*?) \(s : State\) \(h : Before (.*?) s\) :\n    Leads s fun u =>\n"
                       r"      \((.*?) →\n        u\.pc = 0x[0-9a-f]+#32 ∧ (Wrote|WroteIn|WroteAll) \[(.*?)\] (.*?)s u"
-                      r"((?: ∧ u\.get \d+#5 = \d+#32)*)\) ∧", text, re.S)
+                      r"((?: ∧ u\.get \d+#5 = (?:\d+#32|s\.word \([^()]*\)))*)\) ∧", text, re.S)
         if not m:
             return None, "the reads' theorem is not of the form the tool knows"
         params, args, cond, kind, wrote, stored, held = m.groups()
@@ -612,6 +614,9 @@ class Onward:
         if kind == "WroteAll" and not stored:
             return None, "the reads' theorem writes areas that are not words of the stack"
         consts = {int(r_): int(v) % WORD for r_, v in re.findall(r"u\.get (\d+)#5 = (\d+)#32", held)}
+        # Every register the reads' theorem says the value of, in its order;
+        # where `onward` leaves one alone, it holds the value at the end.
+        said = [(int(r_), v) for r_, v in re.findall(r"u\.get (\d+)#5 = (\d+#32|s\.word \([^()]*\))", held)]
         ns = re.search(r"^namespace (\S+)", text, re.M).group(1)
         opens = " ".join(o for line in re.findall(r"^open (.*)$", text, re.M) for o in line.split()
                          if o not in ("MC",) and not o.startswith("MC."))
@@ -700,6 +705,12 @@ class Onward:
             copied = "simp only [e2, hw.1] at this\n        exact this"
         carried_text = "".join("\n    " + c.replace("\n", "\n    ") for c in carried)
         every = sorted(set(before) | set(regs))
+        still = [(r_, v) for r_, v in said if r_ not in regs]
+        still_said = "".join(f" ∧\n          u.get {r_}#5 = {v}" for r_, v in still)
+        still_proofs = "".join(
+            f"\n      · rw [hu]; simp only [State.jump_get, State.set_get, State.patch_get, BitVec.reduceEq, ↓reduceIte]; exact h{r_}"
+            for r_, _ in still)
+        still_holes = "".join(", ?_" for _ in still)
         (db, do), (sb, so), n = self.copy
         dst, src = place(db, do), place(sb, so)
         halt_said = " ∨ ".join(f"u.get {why_reg}#5 = {x}#32" for x in reasons)
@@ -717,23 +728,23 @@ theorem continues {params} (s : State) (h : Before {args} s)
       ({cond} →
         (u.pc = {self.end:#x}#32 ∧ WroteAll [{", ".join(f"{r_}#5" for r_ in every)}]
             [{", ".join(f"({a}, {n_})" for a, n_ in areas)}] s u ∧
-          ∀ i, i < {n} → u.mem ({dst} + BitVec.ofNat 32 i) = s.mem ({src} + BitVec.ofNat 32 i)) ∨
+          (∀ i, i < {n} → u.mem ({dst} + BitVec.ofNat 32 i) = s.mem ({src} + BitVec.ofNat 32 i)){still_said}) ∨
         (u.pc = {halt:#x}#32 ∧ ({halt_said}))) ∧
       (¬ ({cond}) → Halted u) := by
   refine Leads.then (resumes {args} s h) ?_
   rintro v ⟨hyes, hno⟩
   by_cases hc : {cond}
-  · obtain ⟨hpc, hw{"".join(f", h{r_}" for r_ in consts)}⟩ := hyes hc
+  · obtain ⟨hpc, hw{"".join(f", h{r_}" for r_, _ in said)}⟩ := hyes hc
     have e2 : v.get 2#5 = s.get 2#5 := hw.get (by decide){carried_text}
     refine Leads.then (onward v {" ".join(given)}) ?_
     rintro u (⟨{", ".join(names)}, hu, hcopy⟩ | ⟨hpc', hwhy⟩)
-    · refine Leads.here ⟨fun _ => Or.inl ⟨by rw [hu]; rfl, ?_, ?_⟩, fun hn => absurd hc hn⟩
+    · refine Leads.here ⟨fun _ => Or.inl ⟨by rw [hu]; rfl, ?_, ?_{still_holes}⟩, fun hn => absurd hc hn⟩
       · simp only [e2, {same_regs}{"".join(f"h{r_}, " for r_ in consts)}BitVec.reduceAdd] at hu
         rw [hu]
         exact WroteAll.then (ys := [{", ".join(f"{r_}#5" for r_ in regs)}]) {first_part} (by wrote_all) (by decide) (by decide)
       · intro i hi
         have := hcopy i hi
-        {copied}
+        {copied}{still_proofs}
     · exact Leads.here ⟨fun _ => Or.inr ⟨hpc', hwhy⟩, fun hn => absurd hc hn⟩
   · exact Leads.here ⟨fun hy => absurd hy hc, hno⟩
 

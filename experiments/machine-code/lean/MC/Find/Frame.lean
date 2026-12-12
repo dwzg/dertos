@@ -27,6 +27,13 @@ theorem WroteAll.kept {rs : List Reg} {areas : List (Word × Nat)} {t u : State}
     {q : Word} {m : Nat} (ha : ∀ p ∈ areas, Apart q m p.1 p.2) : Kept t u q m :=
   fun d hd => h.1 _ fun p hp => by have := (ha p hp).after; have := (ha p hp).before; bv_omega
 
+/-- Code apart from every area that a stretch stored in is still loaded behind it. -/
+theorem _root_.MC.Loaded.wrote_all {rs : List Reg} {areas : List (Word × Nat)} {t u : State} {base : Word}
+    {bytes : Array (BitVec 8)} (h : Loaded t.mem base bytes) (hw : WroteAll rs areas t u)
+    (ha : ∀ p ∈ areas, Apart base bytes.size p.1 p.2) : Loaded u.mem base bytes := fun i hi => by
+  rw [hw.1 _ fun p hp => by have := (ha p hp).after; have := (ha p hp).before; bv_omega]
+  exact h i hi
+
 /-- Areas that lie within one: what was written in them was written in it. -/
 theorem WroteAll.within {rs : List Reg} {areas : List (Word × Nat)} {t u : State} (h : WroteAll rs areas t u)
     {a : Word} {n : Nat} (hin : ∀ p ∈ areas, (p.1 - a).toNat + p.2 ≤ n) :

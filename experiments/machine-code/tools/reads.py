@@ -9,7 +9,9 @@ every bit inverted), and compares the two: in place, or in a call of
 joins that code with the copy's theorems. From the first read on, the
 caller goes on exactly where every value read is intact and the model's
 function answers true; otherwise it enters the board's halt, with the
-reason that the code gives it.
+reason that the code gives it. Where it goes on, the theorem also says
+what each register holds that the code loaded a value read or a constant
+into and the copy leaves alone: what comes after uses some of them.
 
     reads.py <Image> <program> <function> <Image of the called read>
 
@@ -423,9 +425,10 @@ end {ns}
         ret = call_at + 4
         need = sorted({int(x) for _, rhs in arm0.fields + self.arms[1].fields
                        for x in re.findall(r"\.get (\d+)#5", rhs)} & (written - set(read_wrote) - {1}))
-        # The registers that hold a constant where the copy begins, which
-        # the copy leaves alone: they hold it where the caller goes on.
-        consts = sorted(n for n, term in self.values.items() if re.fullmatch(r"\d+#32", term)
+        # The registers that hold a constant or a word read from the start
+        # where the copy begins, which the copy leaves alone: they hold it
+        # where the caller goes on.
+        consts = sorted(n for n, term in self.values.items() if re.fullmatch(r"\d+#32|s\.word \([^()]*\)", term)
                         and n in written - set(read_wrote) - {1} and not any(n in a.wrote for a in self.arms))
         need = sorted(set(need) | set(consts))
         mentioned_kept = sorted({int(x) for a in self.arms for _, rhs in a.fields

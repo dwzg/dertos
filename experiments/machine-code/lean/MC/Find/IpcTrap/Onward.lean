@@ -200,17 +200,21 @@ theorem continues (tasks : Slice task.Task) (channels : Slice config.Channel) (c
       (Intact s ∧ Consistent tasks.val channels.val (answer current) last.val →
         (u.pc = 0x80005128#32 ∧ WroteAll [1#5, 5#5, 6#5, 7#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5, 19#5, 20#5, 21#5, 23#5, 24#5, 25#5, 28#5, 29#5, 30#5, 31#5]
             [(s.get 2#5 + 60#32, 4), (s.get 2#5 + 12#32, 4), (s.get 2#5 + 856#32, 400), (s.get 2#5 + 4294967264#32, 32), (s.get 2#5 + 4294967024#32, 272), (s.get 2#5 + 216#32, 132), (0x80100740#32, 16)] s u ∧
-          ∀ i, i < 400 → u.mem (s.get 2#5 + 856#32 + BitVec.ofNat 32 i) = s.mem (s.get 2#5 + 216#32 + BitVec.ofNat 32 i)) ∨
+          (∀ i, i < 400 → u.mem (s.get 2#5 + 856#32 + BitVec.ofNat 32 i) = s.mem (s.get 2#5 + 216#32 + BitVec.ofNat 32 i)) ∧
+          u.get 19#5 = 2148532224#32 ∧
+          u.get 21#5 = s.word (2148534068#32) ∧
+          u.get 24#5 = s.word (2148534056#32) ∧
+          u.get 25#5 = s.word (2148534064#32)) ∨
         (u.pc = 0x800064e8#32 ∧ (u.get 12#5 = 3#32 ∨ u.get 12#5 = 4#32))) ∧
       (¬ (Intact s ∧ Consistent tasks.val channels.val (answer current) last.val) → Halted u) := by
   refine Leads.then (resumes tasks channels current last s h) ?_
   rintro v ⟨hyes, hno⟩
   by_cases hc : Intact s ∧ Consistent tasks.val channels.val (answer current) last.val
-  · obtain ⟨hpc, hw, h19⟩ := hyes hc
+  · obtain ⟨hpc, hw, h19, h21, h24, h25⟩ := hyes hc
     have e2 : v.get 2#5 = s.get 2#5 := hw.get (by decide)
     refine Leads.then (onward v (by rw [hw.1]; exact h.loaded) (by rw [hw.1]; exact hl0) (by rw [hw.1]; exact hl1) (by rw [hw.1]; exact hl2) (by rw [hw.1]; exact hl3) (by rw [hw.1]; exact h.read) hpc (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact fit2) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact room2) (by simp only [h19]; decide) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact code2) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact code2_0) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact code2_1) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact code2_2) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact code2_3) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact code2_4) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact code19) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact code19_0) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact code19_1) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact code19_2) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact code19_3) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact code19_4) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact apart2_19) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact also0) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact also1) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact also2) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact also3) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact also4) (by simp only [e2, hw.word]; exact IpcCalls.Regions.kept (fun x _ => by rw [hw.1]) hregions) (by simp only [e2, h19, hw.word, BitVec.reduceAdd]; exact table2)) ?_
     rintro u (⟨f0, f1, f2, f3, f4, f5, f6, j1, j5, j6, j7, j8, j9, j10, j11, j12, j13, j14, j15, j16, j17, j20, j23, j28, j29, j30, j31, hu, hcopy⟩ | ⟨hpc', hwhy⟩)
-    · refine Leads.here ⟨fun _ => Or.inl ⟨by rw [hu]; rfl, ?_, ?_⟩, fun hn => absurd hc hn⟩
+    · refine Leads.here ⟨fun _ => Or.inl ⟨by rw [hu]; rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩, fun hn => absurd hc hn⟩
       · simp only [e2, h19, BitVec.reduceAdd] at hu
         rw [hu]
         exact WroteAll.then (ys := [1#5, 5#5, 6#5, 7#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5, 20#5, 23#5, 28#5, 29#5, 30#5, 31#5]) (hw.all _) (by wrote_all) (by decide) (by decide)
@@ -218,6 +222,10 @@ theorem continues (tasks : Slice task.Task) (channels : Slice config.Channel) (c
         have := hcopy i hi
         simp only [e2, hw.1] at this
         exact this
+      · rw [hu]; simp only [State.jump_get, State.set_get, State.patch_get, BitVec.reduceEq, ↓reduceIte]; exact h19
+      · rw [hu]; simp only [State.jump_get, State.set_get, State.patch_get, BitVec.reduceEq, ↓reduceIte]; exact h21
+      · rw [hu]; simp only [State.jump_get, State.set_get, State.patch_get, BitVec.reduceEq, ↓reduceIte]; exact h24
+      · rw [hu]; simp only [State.jump_get, State.set_get, State.patch_get, BitVec.reduceEq, ↓reduceIte]; exact h25
     · exact Leads.here ⟨fun _ => Or.inr ⟨hpc', hwhy⟩, fun hn => absurd hc hn⟩
   · exact Leads.here ⟨fun hy => absurd hy hc, hno⟩
 
