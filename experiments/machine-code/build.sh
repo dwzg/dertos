@@ -160,4 +160,10 @@ if [ -f "$KERNEL" ]; then
   python3 tools/moved.py Kernel=IpcCheck KernelMemcmp=IpcMemcmp KernelMemcpy=IpcMemcpy KernelGet=IpcGet \
     KernelCalls=IpcCalls KernelNew=IpcNew KernelRead=IpcRead
   python3 tools/loops.py "$OTHER" dertos_trap IpcTrap
+  # What the entry does after the check: from where the reads' theorem
+  # leaves it to the end of the inlined `check`, through `memcpy`, a read,
+  # `images_intact` and a loop that calls; joined with the reads' theorem
+  # where that keeps the memory.
+  python3 tools/onward.py KernelTrap "$KERNEL" KernelRead check
+  python3 tools/onward.py IpcTrap "$OTHER" IpcRead check
 fi

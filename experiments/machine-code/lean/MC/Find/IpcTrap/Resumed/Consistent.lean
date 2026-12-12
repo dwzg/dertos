@@ -65,7 +65,7 @@ the model's function answers true, and halts otherwise. -/
 theorem resumes (tasks : Slice task.Task) (channels : Slice config.Channel) (current : Option Std.Usize) (last : Std.U64) (s : State) (h : Before tasks channels current last s) :
     Leads s fun u =>
       (Intact s ∧ Consistent tasks.val channels.val (answer current) last.val →
-        u.pc = 0x8000500c#32 ∧ Wrote [1#5, 5#5, 6#5, 7#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5, 19#5, 20#5, 21#5, 23#5, 24#5, 25#5, 28#5] s u) ∧
+        u.pc = 0x8000500c#32 ∧ Wrote [1#5, 5#5, 6#5, 7#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5, 19#5, 20#5, 21#5, 23#5, 24#5, 25#5, 28#5] s u ∧ u.get 19#5 = 2148532224#32) ∧
       (¬ (Intact s ∧ Consistent tasks.val channels.val (answer current) last.val) → Halted u) := by
   have link : Leads s fun w =>
       (¬ s.word (0x8010072c#32) = ~~~ s.word (0x80100728#32) ∧ Halted w) ∨
@@ -76,6 +76,7 @@ theorem resumes (tasks : Slice task.Task) (channels : Slice config.Channel) (cur
         w.get 11#5 = s.word (2148534068#32) ∧
         w.get 12#5 = s.word (2148534072#32) ∧
         w.get 13#5 = s.word (2148534076#32) ∧
+        w.get 19#5 = 2148532224#32 ∧
         w.get 21#5 = s.word (2148534068#32) ∧
         w.get 24#5 = s.word (2148534056#32) ∧
         w.get 25#5 = s.word (2148534064#32)) := by
@@ -91,7 +92,7 @@ theorem resumes (tasks : Slice task.Task) (channels : Slice config.Channel) (cur
            | ((repeat (with_reducible first | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _)); exact Wrote.none _ _))
       | (rename_i hf; exact Or.inl ⟨fun he => hf (mirror_iff.mpr he), by tidy, by tidy⟩)
   refine Leads.then link fun w hw => ?_
-  rcases hw with ⟨hn, hpw, h4⟩ | ⟨hc, hpw, hww, h1, h10, h11, h12, h13, h21, h24, h25⟩
+  rcases hw with ⟨hn, hpw, h4⟩ | ⟨hc, hpw, hww, h1, h10, h11, h12, h13, h19, h21, h24, h25⟩
   · exact Leads.here ⟨fun hi => absurd hi.1.1 hn, fun _ => ⟨hpw, h4⟩⟩
   refine Leads.then (MC.Find.IpcTrap.Read.read w (by rw [hww.1]; exact h.read) hpw) fun u hu => ?_
   by_cases hf : w.get 12#5 = ~~~ w.get 10#5 ∧ w.get 13#5 = ~~~ w.get 11#5
@@ -108,6 +109,7 @@ theorem resumes (tasks : Slice task.Task) (channels : Slice config.Channel) (cur
   have hpu : u0.pc = 0x80004ede#32 := by rw [← hu0, h1]; rfl
   have hk2 : u0.get 2#5 = s.get 2#5 := hwu.get (by decide)
   have hk18 : u0.get 18#5 = s.get 18#5 := hwu.get (by decide)
+  replace h19 : u0.get 19#5 = 2148532224#32 := by rw [← hu0]; tidy; first | done | exact h19
   replace h21 : u0.get 21#5 = s.word (2148534068#32) := by rw [← hu0]; tidy; first | done | exact h21
   replace h24 : u0.get 24#5 = s.word (2148534056#32) := by rw [← hu0]; tidy; first | done | exact h24
   replace h25 : u0.get 25#5 = s.word (2148534064#32) := by rw [← hu0]; tidy; first | done | exact h25
@@ -119,26 +121,26 @@ theorem resumes (tasks : Slice task.Task) (channels : Slice config.Channel) (cur
       ⟨(by rw [hwu.1]; exact h.loaded),
         (hpu),
         (by rw [h24]; exact hcur),
-        (by first | (with_reducible exact h.given_1) | (rw [hwu.1]; with_reducible exact h.given_1) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.given_1)),
-        (by first | (with_reducible exact h.settled_r0) | (rw [hwu.1]; with_reducible exact h.settled_r0) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.settled_r0)),
-        (by first | (with_reducible exact h.settled_rest) | (rw [hwu.1]; with_reducible exact h.settled_rest) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.settled_rest)),
-        (by intro j hj; refine (h.settled_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by intro j hj; refine (h.waits_permitted_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by first | (with_reducible exact h.waits_permitted_inner_more) | (rw [hwu.1]; with_reducible exact h.waits_permitted_inner_more) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_inner_more)),
-        (by first | (with_reducible exact h.waits_permitted_inner_rest) | (rw [hwu.1]; with_reducible exact h.waits_permitted_inner_rest) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_inner_rest)),
-        (by intro j hj; refine (h.waits_permitted_inner_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by first | (with_reducible exact h.waits_permitted_guard0) | (rw [hwu.1]; with_reducible exact h.waits_permitted_guard0) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_guard0)),
-        (by first | (with_reducible exact h.attentive_rest) | (rw [hwu.1]; with_reducible exact h.attentive_rest) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.attentive_rest)),
-        (by intro j hj; refine (h.attentive_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by first | (with_reducible exact h.most_urgent_call_callee) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_callee) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_callee)),
-        (by first | (with_reducible exact h.most_urgent_call_r0) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_r0) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_r0)),
-        (by first | (with_reducible exact h.most_urgent_call_len) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_len) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_len)),
-        (by intro j hj; refine (h.most_urgent_call_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by intro hh; refine (h.most_urgent_call_row0 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by intro hh; refine (h.most_urgent_call_row1 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by intro hh; refine (h.most_urgent_call_row2 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by intro hh; refine (h.most_urgent_call_row3 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by intro hh; refine (h.most_urgent_call_row4 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word])⟩
+        (by first | (with_reducible exact h.given_1) | (rw [hwu.1]; with_reducible exact h.given_1) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.given_1)),
+        (by first | (with_reducible exact h.settled_r0) | (rw [hwu.1]; with_reducible exact h.settled_r0) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.settled_r0)),
+        (by first | (with_reducible exact h.settled_rest) | (rw [hwu.1]; with_reducible exact h.settled_rest) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.settled_rest)),
+        (by intro j hj; refine (h.settled_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by intro j hj; refine (h.waits_permitted_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by first | (with_reducible exact h.waits_permitted_inner_more) | (rw [hwu.1]; with_reducible exact h.waits_permitted_inner_more) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_inner_more)),
+        (by first | (with_reducible exact h.waits_permitted_inner_rest) | (rw [hwu.1]; with_reducible exact h.waits_permitted_inner_rest) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_inner_rest)),
+        (by intro j hj; refine (h.waits_permitted_inner_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by first | (with_reducible exact h.waits_permitted_guard0) | (rw [hwu.1]; with_reducible exact h.waits_permitted_guard0) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_guard0)),
+        (by first | (with_reducible exact h.attentive_rest) | (rw [hwu.1]; with_reducible exact h.attentive_rest) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.attentive_rest)),
+        (by intro j hj; refine (h.attentive_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by first | (with_reducible exact h.most_urgent_call_callee) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_callee) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_callee)),
+        (by first | (with_reducible exact h.most_urgent_call_r0) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_r0) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_r0)),
+        (by first | (with_reducible exact h.most_urgent_call_len) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_len) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_len)),
+        (by intro j hj; refine (h.most_urgent_call_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row0 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row1 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row2 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row3 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row4 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word])⟩
     obtain ⟨r, _, hr1, hr2⟩ := returned (MC.Find.IpcTrap.InlineConsistent.computes tasks channels last u0 hb)
     refine Leads.then hr2 fun v hv => ?_
     obtain ⟨hpv, hwv⟩ := hv
@@ -149,33 +151,33 @@ theorem resumes (tasks : Slice task.Task) (channels : Slice config.Channel) (cur
       all_goals (arrive; first
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => ⟨by tidy, by tidy⟩⟩
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => trivial⟩)
-    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, Wrote.then hwu hwv (by decide) (by decide)⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩
+    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, Wrote.then hwu hwv (by decide) (by decide), (hwv.get (by decide)).trans h19⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩
   | some tid =>
     have hb : MC.Find.IpcTrap.InlineConsistentSomeTid.Before tasks channels tid last u0 :=
       ⟨(by rw [hwu.1]; exact h.loaded),
         (hpu),
         (by rw [h24]; exact hcur.1),
         (by rw [h24]; exact hcur.2),
-        (by first | (with_reducible exact h.given_1) | (rw [hwu.1]; with_reducible exact h.given_1) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.given_1)),
-        (by first | (with_reducible exact h.settled_r0) | (rw [hwu.1]; with_reducible exact h.settled_r0) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.settled_r0)),
-        (by first | (with_reducible exact h.settled_rest) | (rw [hwu.1]; with_reducible exact h.settled_rest) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.settled_rest)),
-        (by intro j hj; refine (h.settled_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by intro j hj; refine (h.waits_permitted_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by first | (with_reducible exact h.waits_permitted_inner_more) | (rw [hwu.1]; with_reducible exact h.waits_permitted_inner_more) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_inner_more)),
-        (by first | (with_reducible exact h.waits_permitted_inner_rest) | (rw [hwu.1]; with_reducible exact h.waits_permitted_inner_rest) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_inner_rest)),
-        (by intro j hj; refine (h.waits_permitted_inner_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by first | (with_reducible exact h.waits_permitted_guard0) | (rw [hwu.1]; with_reducible exact h.waits_permitted_guard0) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_guard0)),
-        (by first | (with_reducible exact h.attentive_rest) | (rw [hwu.1]; with_reducible exact h.attentive_rest) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.attentive_rest)),
-        (by intro j hj; refine (h.attentive_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by first | (with_reducible exact h.most_urgent_call_callee) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_callee) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_callee)),
-        (by first | (with_reducible exact h.most_urgent_call_r0) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_r0) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_r0)),
-        (by first | (with_reducible exact h.most_urgent_call_len) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_len) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_len)),
-        (by intro j hj; refine (h.most_urgent_call_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by intro hh; refine (h.most_urgent_call_row0 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by intro hh; refine (h.most_urgent_call_row1 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by intro hh; refine (h.most_urgent_call_row2 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by intro hh; refine (h.most_urgent_call_row3 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
-        (by intro hh; refine (h.most_urgent_call_row4 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word])⟩
+        (by first | (with_reducible exact h.given_1) | (rw [hwu.1]; with_reducible exact h.given_1) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.given_1)),
+        (by first | (with_reducible exact h.settled_r0) | (rw [hwu.1]; with_reducible exact h.settled_r0) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.settled_r0)),
+        (by first | (with_reducible exact h.settled_rest) | (rw [hwu.1]; with_reducible exact h.settled_rest) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.settled_rest)),
+        (by intro j hj; refine (h.settled_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by intro j hj; refine (h.waits_permitted_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by first | (with_reducible exact h.waits_permitted_inner_more) | (rw [hwu.1]; with_reducible exact h.waits_permitted_inner_more) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_inner_more)),
+        (by first | (with_reducible exact h.waits_permitted_inner_rest) | (rw [hwu.1]; with_reducible exact h.waits_permitted_inner_rest) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_inner_rest)),
+        (by intro j hj; refine (h.waits_permitted_inner_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by first | (with_reducible exact h.waits_permitted_guard0) | (rw [hwu.1]; with_reducible exact h.waits_permitted_guard0) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_guard0)),
+        (by first | (with_reducible exact h.attentive_rest) | (rw [hwu.1]; with_reducible exact h.attentive_rest) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.attentive_rest)),
+        (by intro j hj; refine (h.attentive_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by first | (with_reducible exact h.most_urgent_call_callee) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_callee) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_callee)),
+        (by first | (with_reducible exact h.most_urgent_call_r0) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_r0) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_r0)),
+        (by first | (with_reducible exact h.most_urgent_call_len) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_len) | (simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_len)),
+        (by intro j hj; refine (h.most_urgent_call_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row0 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row1 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row2 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row3 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row4 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h19, h21, h24, h25, hwu.word])⟩
     obtain ⟨r, _, hr1, hr2⟩ := returned (MC.Find.IpcTrap.InlineConsistentSomeTid.computes tasks channels tid last u0 hb)
     refine Leads.then hr2 fun v hv => ?_
     obtain ⟨hpv, hwv⟩ := hv
@@ -186,7 +188,7 @@ theorem resumes (tasks : Slice task.Task) (channels : Slice config.Channel) (cur
       all_goals (arrive; first
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => ⟨by tidy, by tidy⟩⟩
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => trivial⟩)
-    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, Wrote.then hwu hwv (by decide) (by decide)⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩
+    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, Wrote.then hwu hwv (by decide) (by decide), (hwv.get (by decide)).trans h19⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩
 
 #print axioms resumes
 

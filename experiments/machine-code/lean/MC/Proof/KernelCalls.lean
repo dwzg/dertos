@@ -1,6 +1,7 @@
 import MC.Image.KernelNew
 import MC.Image.KernelRead
 import MC.Proof.KernelGet
+import MC.Proof.Kernel
 
 /-!
 # Functions, in the form that a walk passes by
@@ -93,6 +94,62 @@ theorem get_passed (s : State) (hload : Loaded s.mem Image.KernelGet.entry Image
   rw [hu.pc] at frame
   exact ⟨k, u, hrun, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, frame⟩
 
+/-- What `images_intact` assumes, with its frame of 32 bytes at `p` and the
+table of `count` regions at `base`: the frame is none of its code, of the
+table at `base`, and of the code of a region that holds code. -/
+structure Regions (s : State) (p base : Word) (count : Nat) : Prop where
+  bound : 20 * count < 2 ^ 32
+  code : Clear p Image.Kernel.entry Image.Kernel.code.size
+  table : Clear p base (20 * count)
+  images : ∀ i, i < count → s.mem (Kernel.record base i + 17#32) = 2#8 →
+    Clear p (s.word (Kernel.record base i + 8#32)) (s.word (Kernel.record base i + 12#32)).toNat
+
+/-- **`images_intact`.** From its first instruction the machine comes to
+the return address, in the state in which it began but for the registers
+that a function need not keep and for its frame of 32 bytes below the
+stack pointer. Assumed is what the theorem of that function assumes, of
+the table in `a0` and the count of regions in `a1`. -/
+theorem images_passed (s : State)
+    (hload : Loaded s.mem Image.Kernel.entry Image.Kernel.code) (hpc : s.pc = Image.Kernel.entry)
+    (h : Regions s (s.get 2#5 - 32#32) (s.get 10#5) (s.get 11#5).toNat) :
+    Leads s fun u => ∃ f0 j1 j5 j6 j7 j10 j11 j12 j13 j14 j15 j16 j17 j28 j29 j30 j31, u =
+      (((((((((((((((((s.patch (s.get 2#5 + 4294967264#32) 32 f0).set
+        1#5 j1).set 5#5 j5).set 6#5 j6).set 7#5 j7).set 10#5 j10).set 11#5 j11).set 12#5 j12).set
+        13#5 j13).set 14#5 j14).set 15#5 j15).set 16#5 j16).set 17#5 j17).set 28#5 j28).set
+        29#5 j29).set 30#5 j30).set 31#5 j31).jump (s.get 1#5 &&& ~~~1#32) := by
+  obtain ⟨k, u, hrun, hpc', _, hmem, hkept⟩ :=
+    Kernel.images_intact s (s.get 11#5).toNat hload hpc (by simp) h.bound h.code h.table h.images
+  have hzero := run_reg_zero k s u hrun
+  have frame := State.frame_in (s := u) (t := s)
+    [1#5, 5#5, 6#5, 7#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5, 28#5, 29#5, 30#5, 31#5]
+    [(s.get 2#5 + 4294967264#32, 32)] (by decide)
+    (fun q hq => by
+      rcases kept_or_zero q hq with rfl | hk
+      · exact hzero
+      · have h := hkept q hk
+        have hne : q ≠ 0#5 := fun e => by subst e; revert hk; unfold kept; decide
+        simpa [State.get, hne] using h)
+    (fun x hx => hmem x (by rw [Kernel.frame_base]; exact hx (s.get 2#5 + 4294967264#32, 32) (by simp)))
+  rw [hpc'] at frame
+  exact ⟨k, u, hrun, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, frame⟩
+
+/-- What `images_intact` assumes holds of a state whose bytes of the table
+are those of the first. -/
+theorem Regions.kept {s t : State} {p table : Word} {count : Nat}
+    (hsame : ∀ x, (x - table).toNat < 20 * count → t.mem x = s.mem x)
+    (h : Regions s p table count) : Regions t p table count := by
+  refine ⟨h.bound, h.code, h.table, fun i hi => ?_⟩
+  have hbound := h.bound
+  have hr : (BitVec.ofNat 32 (20 * i)).toNat = 20 * i := by
+    rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+  have at_ : ∀ y, (y - Kernel.record table i).toNat < 20 → t.mem y = s.mem y := fun y hy =>
+    hsame _ (by unfold Kernel.record at hy; bv_omega)
+  have w : ∀ y, (y - Kernel.record table i).toNat + 4 ≤ 20 → t.word y = s.word y := fun y hy => by
+    simp only [State.word]
+    rw [at_ y (by omega), at_ (y + 1) (by bv_omega), at_ (y + 2) (by bv_omega), at_ (y + 3) (by bv_omega)]
+  rw [at_ _ (by bv_omega), w _ (by bv_omega), w (Kernel.record table i + 12#32) (by bv_omega)]
+  exact h.images i hi
+
 section New
 
 open MC.Image.KernelNew
@@ -137,6 +194,8 @@ end Read
 
 #print axioms memcpy_passed
 #print axioms get_passed
+#print axioms images_passed
+#print axioms Regions.kept
 #print axioms new_passed
 #print axioms read_passed
 

@@ -420,6 +420,7 @@ theorem put_reg (s : State) (a v : Word) : (s.put a v).reg = s.reg := rfl
 theorem store_reg (s : State) (a : Word) (b : BitVec 8) : (s.store a b).reg = s.reg := rfl
 theorem patch_reg (s : State) (a : Word) (n : Nat) (f : Word → BitVec 8) :
     (s.patch a n f).reg = s.reg := rfl
+theorem copy_reg (s : State) (a b : Word) (n : Nat) : (s.copy a b n).reg = s.reg := rfl
 
 /-- As `frame`, for code that stores: a state that has the registers of `t`
 but for those of `rs`, and its memory but for the bytes of `areas` (where
@@ -1146,9 +1147,10 @@ macro "only_wrote " rs:term : tactic =>
                  | rw [State.set_reg _ _ (by simp only [hq, ne_eq, not_false_eq_true])])
              · simp only [State.set_mem, State.jump_mem]))
 
-/-- As `only_wrote`, for code that stores: the memory is that of `t` but
-for the bytes of `areas`, a list of pairs of where an area begins and how
-many bytes it has. Those bytes are given the values that they have. -/
+/-- As `only_wrote`, for code that stores or copies: the memory is that of
+`t` but for the bytes of `areas`, a list of pairs of where an area begins
+and how many bytes it has. Those bytes are given the values that they
+have. -/
 macro "only_wrote " rs:term " in " areas:term : tactic =>
   `(tactic| (refine State.frame_in $rs $areas (by decide) (fun q hq => ?_) (fun x hx => ?_)
              · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at hq
@@ -1157,6 +1159,7 @@ macro "only_wrote " rs:term " in " areas:term : tactic =>
                  | rw [State.put_reg]
                  | rw [State.store_reg]
                  | rw [State.patch_reg]
+                 | rw [State.copy_reg]
                  | rw [State.set_reg _ _ (by simp only [hq, ne_eq, not_false_eq_true])])
              · simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hx
                repeat (first
@@ -1164,7 +1167,8 @@ macro "only_wrote " rs:term " in " areas:term : tactic =>
                  | rw [State.set_mem]
                  | rw [State.put_mem_ne _ _ (by clear * - hx; bv_omega)]
                  | rw [State.store_mem_ne _ _ (by clear * - hx; bv_omega)]
-                 | rw [State.patch_mem, passed _ _ (by clear * - hx; bv_omega)])))
+                 | rw [State.patch_mem, passed _ _ (by clear * - hx; bv_omega)]
+                 | rw [State.copy_mem, passed _ _ (by clear * - hx; bv_omega)])))
 
 /-- Every instruction up to the end of the run, or up to a branch that the
 facts at hand do not decide. -/

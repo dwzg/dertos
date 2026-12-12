@@ -272,7 +272,14 @@ application. It comes after the phase with real hardware.
   proofs written by hand for functions of the first kernel are moved by
   a tool to the same functions in the second, where they lie elsewhere;
   Lean checks them against the bytes there, and with them the loop tool
-  reaches 24 of the second kernel's 27 loops.
+  reaches 24 of the second kernel's 27 loops. The code after the check is
+  next: in both kernels a tool proves the stretch from where the entry
+  goes on, through the moving of the task table and the periodic check
+  of the images and the saved registers, to where that check ends or
+  the board halts. In the second kernel it is joined with the theorem
+  before; in the first, that theorem lets a stretch of the stack change
+  that holds what the check needs, and the join waits for it to name
+  the two words that the code stores.
 
 ## The phase with real hardware (begun)
 

@@ -423,6 +423,11 @@ end {ns}
         ret = call_at + 4
         need = sorted({int(x) for _, rhs in arm0.fields + self.arms[1].fields
                        for x in re.findall(r"\.get (\d+)#5", rhs)} & (written - set(read_wrote) - {1}))
+        # The registers that hold a constant where the copy begins, which
+        # the copy leaves alone: they hold it where the caller goes on.
+        consts = sorted(n for n, term in self.values.items() if re.fullmatch(r"\d+#32", term)
+                        and n in written - set(read_wrote) - {1} and not any(n in a.wrote for a in self.arms))
+        need = sorted(set(need) | set(consts))
         mentioned_kept = sorted({int(x) for a in self.arms for _, rhs in a.fields
                                  for x in re.findall(r"\.get (\d+)#5", rhs)} - written)
         (ib, ic), (nb, nc) = self.inline_pairs[0]
@@ -467,6 +472,7 @@ end {ns}
             frame = ("      have hl := hloaded.wrote_in hwv (by have := hb.code_frame; simp only ["
                      + ", ".join(ks) + "] at this; exact this)") if arm.kind == "WroteIn" else "      have hl : Loaded v.mem entry code := by rw [hwv.1]; exact hloaded"
             then = "WroteIn.after" if arm.kind == "WroteIn" else "Wrote.then"
+            kept = "".join(f", (hwv.get (by decide)).trans h{n}" for n in consts)
             rw_area = f"    simp only [{', '.join(ks)}] at hwv\n" if arm.kind == "WroteIn" else ""
             out.append(f'''  | {value} =>
     have hb : {arm.namespace}.Before {args} :=
@@ -481,8 +487,9 @@ end {ns}
       all_goals (arrive; first
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => ⟨by tidy, by tidy⟩⟩
         | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => trivial⟩)
-    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, {then} hwu hwv (by decide) (by decide)⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩''')
+    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, {then} hwu hwv (by decide) (by decide){kept}⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩''')
         cases_text = "\n".join(out)
+        held = "".join(f" ∧ u.get {n}#5 = {self.values[n]}" for n in consts)
         before_lines = "\n".join(f"  {n} : {rhs}" for n, rhs in lines)
         imports = "\n".join(f"import {a.module.replace('/', '.')}" for a in self.arms)
         ns = f"MC.Find.{self.image}.Read{self.name}"
@@ -532,7 +539,7 @@ the model's function answers true, and halts otherwise. -/
 theorem resumes {binders} (s : State) (h : Before {params} s) :
     Leads s fun u =>
       (Intact s ∧ {meaning} →
-        u.pc = {arm0.on:#x}#32 ∧ {concl}) ∧
+        u.pc = {arm0.on:#x}#32 ∧ {concl}{held}) ∧
       (¬ (Intact s ∧ {meaning}) → Halted u) := by
   have link : Leads s fun w =>
       (¬ {inline_fit} ∧ Halted w) ∨
