@@ -129,4 +129,11 @@ if [ -f "$KERNEL" ]; then
   MC_SYMBOL=$CONSISTENT python3 tools/call.py SelftestConsistent "$SELF" SelftestUrgent $URGENT Most_urgent
   MC_SYMBOL=$CONSISTENT python3 tools/whole.py SelftestConsistent "$SELF" kernel.consistent current=none
   MC_SYMBOL=$CONSISTENT python3 tools/whole.py SelftestConsistent "$SELF" kernel.consistent "current=some tid"
+  # The same check where the compiler put it into the kernel's entry of the
+  # first two systems: from its first stretch to where the entry goes on,
+  # which its result decides (on, or to the halt).
+  python3 tools/whole.py KernelTrap "$KERNEL" kernel.consistent current=none
+  python3 tools/whole.py KernelTrap "$KERNEL" kernel.consistent "current=some tid"
+  python3 tools/whole.py IpcTrap "$OTHER" kernel.consistent current=none
+  python3 tools/whole.py IpcTrap "$OTHER" kernel.consistent "current=some tid"
 fi

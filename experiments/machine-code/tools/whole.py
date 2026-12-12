@@ -82,6 +82,28 @@ def pieces(die, code):
     return out
 
 
+def constants(die):
+    """The parts of a variable that the debug information gives as a
+    constant everywhere: their values by where they begin."""
+    found = None
+    for line in die.attrs.get("DW_AT_location", "").split("\n"):
+        m = re.match(r"\(?(?:0x[0-9a-f]+: )?\[0x[0-9a-f]+, 0x[0-9a-f]+\): (.*)", line.strip())
+        if not m:
+            continue
+        here, at, ops = {}, 0, []
+        for op in re.findall(r"DW_OP_\w+(?: [^,)]+)?", m.group(1)):
+            if op.startswith("DW_OP_piece "):
+                c = re.fullmatch(r"DW_OP_(?:lit(\d+)|constu (0x[0-9a-f]+))", ops[0]) if len(ops) == 2 and ops[1] == "DW_OP_stack_value" else None
+                if c:
+                    here[at] = int(c.group(1)) if c.group(1) else int(c.group(2), 16)
+                at += int(op.split()[1], 16)
+                ops = []
+            else:
+                ops.append(op)
+        found = here if found is None else {k: v for k, v in found.items() if here.get(k) == v}
+    return found or {}
+
+
 def words(parts, size):
     """The register of each word of a value of `size` bytes, `None` for a
     word that is not given."""
@@ -111,16 +133,22 @@ class Whole:
     def __init__(self, image, program, function, picked):
         self.image, self.function, self.picked = image, function, picked
         name, code = outline.function(program, enter.SYMBOL)
-        if not name.endswith(mangled(function)):
-            raise ValueError(f"`{enter.SYMBOL}` is not the function `{function}` of its own")
+        # A function that the compiler put into its caller: from its first
+        # stretch to where the caller goes on, which its result decides.
+        self.inline = not name.endswith(mangled(function))
         self.name = short(function).capitalize() + "".join(
             w.capitalize() for v in picked.values() for w in re.findall(r"[A-Za-z]+", v) if w != "none")
         self.code = code
         self.entry = code[0][0]
         self.at = {a: (op, args) for a, op, args in code}
         self.after = {a: b for (a, _, _), (b, _, _) in zip(code, code[1:])}
-        self.frame, self.saved = self.prologue()
-        self.ret = next(a for a, op, args in code if (op, args) in (("jr", "ra"), ("ret", "")))
+        if self.inline:
+            self.frame, self.saved, self.ret, self.frame_at = 0, {}, None, 0
+        else:
+            self.frame, self.saved = self.prologue()
+            self.frame_at = -self.frame
+            self.ret = next(a for a, op, args in code if (op, args) in (("jr", "ra"), ("ret", "")))
+        self.ends = {}
         # Calls of a panic: the model's step that fails there does not return.
         self.panics = {a for a, op, args in code if op == "auipc" and self.at.get(self.after.get(a), ("", ""))[0] == "jalr"
                        and "panic" in self.at[self.after[a]][1]}
@@ -143,9 +171,14 @@ class Whole:
                 raise ValueError(f"no stretch for `{f}`")
             options.append(fits)
         self.choices = [c for c in itertools.product(*options)
-                        if self.reach(self.entry, c[0].start) and all(self.reach(a.exit, b.start) for a, b in zip(c, c[1:]))]
+                        if (self.inline or self.reach(self.entry, c[0].start)) and all(self.reach(a.exit, b.start) for a, b in zip(c, c[1:]))]
         if not self.choices:
             raise ValueError("no stretches in a row that the code goes through")
+        if self.inline:
+            firsts = {c[0].start for c in self.choices}
+            if len(firsts) != 1:
+                raise ValueError("the first stretch is not one")
+            self.entry = firsts.pop()
         self.debug(program)
 
     def prologue(self):
@@ -169,17 +202,41 @@ class Whole:
         """The places of the arguments and the layout of the result."""
         dies = hints.dies(program)
         model_text = re.sub(r"\(Option\n +", "(Option ", enter.MODEL.read_text())
-        sub = next(d for d in dies.values() if d.tag == "DW_TAG_subprogram"
-                   and d.attrs.get("DW_AT_low_pc") == f"0x{self.entry:08x}")
-        self.places = {p.name(): pieces(p, self.code) for p in sub.children if p.tag == "DW_TAG_formal_parameter"}
+        own = lambda d: dies[d.origin()] if d.origin() in dies else d
+        if self.inline:
+            # The copy in the caller whose code the stretches are, and where
+            # it ends: what the debug information gives it, from the first
+            # stretch on.
+            marks = [x for s in self.choices[0] for x in (s.start, s.exit)]
+            sub = next((d for d in dies.values() if d.tag == "DW_TAG_inlined_subroutine"
+                        and (d.name() or "").endswith(mangled(self.function)) and any(map(d.covers, marks))), None)
+            if sub is None:
+                raise ValueError("the debug information has no copy of the function here")
+            self.hull = (min(self.entry, *(a for a, _ in sub.ranges())), max(b for _, b in sub.ranges()))
+            self.ends = self.places_after()
+            # The words of the caller's stack that the code stores to.
+            offs = self.stack_stores(self.choices[0])
+            if offs:
+                self.frame_at, self.frame = min(offs), max(offs) + 4 - min(offs)
+            code = [c for c in self.code if c[0] >= self.entry]
+        else:
+            sub = next(d for d in dies.values() if d.tag == "DW_TAG_subprogram"
+                       and d.attrs.get("DW_AT_low_pc") == f"0x{self.entry:08x}")
+            code = self.code
+        self.places = {p.name(): pieces(p, code) for p in sub.children if p.tag == "DW_TAG_formal_parameter"}
+        self.constants = {p.name(): constants(p) for p in sub.children if p.tag == "DW_TAG_formal_parameter"}
         layout = find.Layout(dies, model_text)
-        whole = layout.of(sub)
+        whole = layout.of(own(sub))
         self.size = int(whole.attrs["DW_AT_byte_size"], 16)
         kinds_, rtype = header(self.function)
         # A result of at most two words is in registers, said as the loops'
         # theorems say their values.
         self.in_regs = None
-        if self.size <= 8:
+        if self.inline:
+            if chain.bare(rtype) != "Bool" or len(self.ends) != 2:
+                raise ValueError("a function put into its caller whose result is not where the caller goes")
+            self.in_regs = "place"
+        elif self.size <= 8:
             form = find.HELD.get(chain.bare(rtype))
             if not form or form[0] not in find.FORM:
                 raise ValueError("a result in registers of a form that is not read")
@@ -195,9 +252,15 @@ class Whole:
         self.arm_lines = []
         for n, value in self.picked.items():
             d = next(p for p in sub.children if p.tag == "DW_TAG_formal_parameter" and p.name() == n)
-            arms = layout.arms(layout.of(d), kinds_[n], 0)
+            arms = layout.arms(layout.of(own(d)), kinds_[n], 0)
             ws = words(self.places[n], 4 * 8)
             arm = next(a for a in arms if a[0].split()[0] == "." + value.split()[0])
+            if kinds_[n].startswith("Option") and ws[0] is None and len(ws) > 1 and ws[1] is not None:
+                # Whether the value is there has no place of its own: the
+                # caller made it of the number, which has one value that
+                # means none, the one that the code compares it with.
+                c = self.sentinel(ws[1])
+                self.arm_lines.append(f"s.get {ws[1]}#5 {'=' if value == 'none' else '≠'} {c}#32")
             for line in arm[2]:
                 at = [int(g or 0) for g in re.findall(r"w \(p(?: \+ (\d+)#32)?\)", line)]
                 if any(k // 4 >= len(ws) or ws[k // 4] is None for k in at):
@@ -206,6 +269,89 @@ class Whole:
                 if len(arm[0].split()) > 1:
                     line = re.sub(rf"(?<![\w.]){arm[0].split()[1]}(?!\w)", value.split()[1], line)
                 self.arm_lines.append(line)
+
+    def places_after(self):
+        """For a function put into its caller whose result is a truth value:
+        for each value the place where the caller goes on. The ways from the
+        stretches that do not lead to the next one leave the function's code;
+        the two places are the first pair that every such way passes and
+        from which the ways do not meet again."""
+        lo, hi = self.hull
+        starts = {s.start for s in self.choices[0]}
+        paths = []
+
+        def go(a, way, out):
+            if a in starts and way:
+                return      # on to the next stretch: not a way to an end
+            if a not in self.at or a in self.panics or out >= 12 or len(way) >= 3 * LIMIT:
+                paths.append(way)
+                return
+            way = way + [a]
+            out += not lo <= a < hi
+            op, args = self.at[a]
+            if op == "j":
+                go(outline.target(args), way, out)
+            elif op in outline.BRANCH:
+                go(outline.target(args), way, out)
+                go(self.after[a], way, out)
+            elif op in ("jal", "jalr", "jr", "ret", "mret", "ecall", "ebreak") or a not in self.after:
+                paths.append(way)
+            else:
+                go(self.after[a], way, out)
+
+        for s in self.choices[0]:
+            go(s.exit, [], 0)
+        outs = [[a for a in way if not lo <= a < hi] for way in paths]
+        places = sorted({a for o in outs for a in o})
+
+        def onward(p):
+            return {a for o in outs if p in o for a in o[o.index(p) + 1:]}
+
+        found = []
+        for p, q in itertools.combinations(places, 2):
+            if not all(p in o or q in o for o in outs):
+                continue
+            if p in onward(q) or q in onward(p) or onward(p) & onward(q):
+                continue
+            depth = sum(min(o.index(x) for x in (p, q) if x in o) for o in outs)
+            found.append((depth, p, q))
+        if not found:
+            return {}
+        _, p, q = min(found)
+        # Which is which: the way out behind the first stretch, where the
+        # model returns a value without a further call.
+        early = [o for way, o in zip(paths, outs) if way and way[0] == self.choices[0][0].exit and o]
+        first = {p if p in o else q for o in early}
+        value = None
+        node = chain.skip(self.calls[0][4]) if self.calls else None
+        if node and node[0] == "if":
+            leaves = [chain.skip(b) for b in node[2:4] if chain.skip(b)[0] == "leaf"]
+            value = leaves[0][1] if len(leaves) == 1 and leaves[0][1] in ("true", "false") else None
+        if len(first) != 1 or value is None:
+            return {}
+        a = first.pop()
+        return {value: a, ("false" if value == "true" else "true"): q if a == p else p}
+
+    def sentinel(self, reg):
+        """The constant that the code compares a register with."""
+        held, found = {}, set()
+        for a, op, args in self.code:
+            if not self.hull[0] <= a < max(self.hull[1], *self.ends.values()):
+                continue
+            parts = [x.strip() for x in args.split("#")[0].split(",")]
+            if op in ("jal", "jalr"):
+                held.clear()        # a call leaves no register known
+            elif op == "li":
+                held[parts[0]] = int(parts[1], 0) % 2 ** 32
+            elif op in ("beq", "bne") and REG[reg] in parts[:2]:
+                other = parts[1] if parts[0] == REG[reg] else parts[0]
+                if other in held:
+                    found.add(held[other])
+            elif (r := outline.written(op, args)):
+                held.pop(r, None)
+        if len(found) != 1:
+            raise ValueError(f"which value of `{REG[reg]}` means none is not one")
+        return found.pop()
 
     def number(self, node):
         if node[0] == "pure":
@@ -275,14 +421,32 @@ class Whole:
             found = here if found is None else {g: x for g, x in found.items() if here.get(g) == x}
         return found or {}
 
+    def stack_stores(self, st):
+        """Where the code (but the stretches) stores words, by their distance
+        from the stack pointer."""
+        out = set()
+        for a in self.walked(st)[1]:
+            op, args = self.at[a]
+            if op in outline.STORE:
+                m = re.fullmatch(r"\w+,(-?\d+)\(sp\)", args.split("#")[0].strip())
+                if op not in ("sw", "swsp") or not m:
+                    raise ValueError(f"a store at {a:#x} that is not followed")
+                out.add(int(m.group(1)))
+        return out
+
     def written(self, st):
         """The registers that the code from the entry to the return writes,
         through the stretches `st` and no other."""
+        return self.walked(st)[0]
+
+    def walked(self, st):
+        """The registers written and the instructions run, but those of the
+        stretches."""
         mine = {s.start: s for s in st}
         regs, seen, todo = set(), set(), [self.entry]
         while todo:
             a = todo.pop()
-            if a in seen or a not in self.at or a in self.panics or (a in self.starts and a not in mine):
+            if a in seen or a not in self.at or a in self.panics or (a in self.starts and a not in mine) or a in self.ends.values():
                 continue
             seen.add(a)
             if a in mine:
@@ -299,7 +463,7 @@ class Whole:
             elif op not in ("jr", "ret", "jal", "jalr") and a in self.after:
                 todo.append(self.after[a])
         regs.discard(0)
-        return regs
+        return regs, seen - set(mine)
 
     def stack_words(self):
         """The words of the caller's stack that the code reads, as places
@@ -323,11 +487,12 @@ class Whole:
         arguments of two words."""
         image, st = self.image, list(choice)
         nl = "\n"
-        frame = f"s.get 2#5 + {2 ** 32 - self.frame}#32"
-        frame0 = f"s0.get 2#5 + {2 ** 32 - self.frame}#32"
+        frame = f"s.get 2#5 + {self.frame_at % 2 ** 32}#32" if self.frame_at else "s.get 2#5"
+        frame0 = f"s0.get 2#5 + {self.frame_at % 2 ** 32}#32" if self.frame_at else "s0.get 2#5"
+        bare = self.inline and not self.frame      # no area at all
         # Facts that the prologue makes and every later state keeps.
-        start_facts = [("get", 2, frame)] + [("word", f"s.get 2#5 + {(off - self.frame) % 2 ** 32}#32", f"s.get {r}#5")
-                                              for r, off in sorted(self.saved.items())]
+        start_facts = [("get", 2, "s.get 2#5")] if self.inline else [("get", 2, frame)] + [
+            ("word", f"s.get 2#5 + {(off - self.frame) % 2 ** 32}#32", f"s.get {r}#5") for r, off in sorted(self.saved.items())]
         bound = {v for _, pattern, _, _, _ in self.calls for v in pattern} | {n[2] for n in self.every_pure(self.tree)}
         # What the stretches ask for that the code does not make: lines of Before.
         args, lines, alias, tables = [], [], {}, []
@@ -353,13 +518,37 @@ class Whole:
                     break
             return text_
 
+        # In a function put into its caller, the code between two stretches
+        # may set a register that a later stretch reads (an address loaded
+        # from the caller's stack): what it sets, said of the first state,
+        # where nothing before has written what it is made of.
+        linked_words = []
+
+        def linked(text_, m):
+            if not self.inline or m == 0:
+                return text_
+            vals = None
+            for reg in sorted({int(g) for g in re.findall(r"\bs\.get (\d+)#5", text_)} & link_writes[m]):
+                vals = self.values(st[m - 1].exit, st[m].start) if vals is None else vals
+                expr = vals.get(reg)
+                if expr is None:
+                    continue
+                gs = {int(g) for g in re.findall(r"\bs\.get (\d+)#5", expr)}
+                if any(g in link_writes[i] or g in st[i].wrote for g in gs for i in range(m)):
+                    continue
+                for w in re.findall(r"s\.word \(([^()]*)\)", expr):
+                    if w not in linked_words:
+                        linked_words.append(w)
+                text_ = re.sub(rf"\bs\.get {reg}#5", f"({expr})", text_)
+            return text_
+
         for k, (s, (_, _, _, given, _)) in enumerate(zip(st, self.calls)):
             names = {b: e for b, e in zip(s.given, given) if b in s.names}
             if sorted(names) != sorted(s.names):
                 raise ValueError(f"the arguments of `{s.name}` are not all arguments of the model's function")
             args.append([names[b] for b in s.names])
             for f, field in s.fields:
-                new = lefted(chain.named(field, names), k)
+                new = linked(lefted(chain.named(field, names), k), k)
                 new = re.sub(r"(?<![\w.])(Entry|Row)\b", rf"{s.name}.\1", new)
                 new = re.sub(r"\(Slice\.len (\w+)\)\.val", r"\1.val.length", new)
                 mine = f"{s.name.lower()}_{f}"
@@ -420,22 +609,49 @@ class Whole:
         # Where each table lies, apart from the frame.
         aparts = []
         for mine, s, stretch, kind, place, line in tables:
+            if bare:
+                # Nothing is stored: one entry, or entries numbered by `j`.
+                alias[("apart", mine)] = ("bare", "one" if re.match(r"∀ h : \d+ < ", line) else "row")
+                continue
             shift, stride = self.kept_of(stretch, kind)
+
+            def shifted(base):
+                if not shift:
+                    return base
+                b = re.fullmatch(r"(s\.get \d+#5) \+ (\d+)#32", base) or (
+                    re.fullmatch(r"(.*) \+ (\d+)#32", base) if self.inline else None)
+                if b and int(b.group(2)) == shift:
+                    return b.group(1)
+                if b and self.inline and int(b.group(2)) > shift:
+                    return f"{b.group(1)} + {int(b.group(2)) - shift}#32"
+                return f"({base} - {shift}#32)"
+
+            def apart(text_, k=""):
+                if text_ not in [t for _, t in aparts]:
+                    aparts.append((f"apart_{mine}{k}", text_))
+                return next(a for a, t in aparts if t == text_)
+
             m = re.fullmatch(r"(.*) \+ BitVec\.ofNat 32 \((\d+) \* (\w+)\)", place)
             n = re.search(r"∀ (\w+) \(h : (?:0 \+ )?\w+ < (\S+)\)", line)
-            if not m or not n or int(m.group(2)) != stride:
+            two = re.fullmatch(r"if (\w+) = 0 then (.*) else (.*)", place)
+            if m and n and int(m.group(2)) == stride:
+                # Entries one after another.
+                base = shifted(chain.bare(m.group(1)))
+                alias[("apart", mine)] = ("row", [apart(f"Apart ({base}) ({stride} * {n.group(2)}) ({frame}) {self.frame}")])
+            elif two and n:
+                # The first entry at one place, the others at another.
+                alias[("apart", mine)] = ("two", [apart(f"Apart ({shifted(chain.bare(b))}) {stride} ({frame}) {self.frame}", k)
+                                                   for k, b in enumerate(two.groups()[1:])])
+            elif re.match(r"∀ h : \d+ < ", line) and "BitVec.ofNat" not in place and " if " not in place:
+                # One entry.
+                alias[("apart", mine)] = ("one", [apart(f"Apart ({shifted(chain.bare(place))}) {stride} ({frame}) {self.frame}")])
+            else:
                 raise ValueError(f"the place of the entries of `{mine}` is not read")
-            base = chain.bare(m.group(1))
-            if shift:
-                b = re.fullmatch(r"(s\.get \d+#5) \+ (\d+)#32", base)
-                base = b.group(1) if b and int(b.group(2)) == shift else f"({base} - {shift}#32)"
-            text_ = f"Apart ({base}) ({stride} * {n.group(2)}) ({frame}) {self.frame}"
-            if text_ not in [t for _, t in aparts]:
-                aparts.append((f"apart_{mine}", text_))
-            alias[("apart", mine)] = next(a for a, t in aparts if t == text_)
         # The code of a called function lies apart from the frame too.
         for mine, text_ in lines:
-            if c := re.fullmatch(r"Loaded s\.mem (\S+)\.entry (\S+)\.code", text_):
+            if (c := re.fullmatch(r"Loaded s\.mem (\S+)\.entry (\S+)\.code", text_)) and bare:
+                alias[("loaded", mine)] = None
+            elif c:
                 aparts.append((f"apart_{mine}", f"Apart {c.group(1)}.entry {c.group(1)}.code.size ({frame}) {self.frame}"))
                 alias[("loaded", mine)] = f"apart_{mine}"
         # The arguments: the arm picked, the lengths of tables that may be
@@ -445,9 +661,13 @@ class Whole:
         for s in st:
             if s.guard:
                 ws = words(self.places.get(s.guard, []), 8)
-                if len(ws) < 2 or ws[1] is None:
+                fixed = self.constants.get(s.guard, {}).get(4)
+                if fixed is not None:
+                    line = f"{s.guard}.val.length = {fixed}"
+                elif len(ws) < 2 or ws[1] is None:
                     raise ValueError(f"the length of `{s.guard}` is not in a register")
-                line = f"(s.get {ws[1]}#5).toNat = {s.guard}.val.length"
+                else:
+                    line = f"(s.get {ws[1]}#5).toNat = {s.guard}.val.length"
                 if line not in given_lines:
                     given_lines.append(line)
         used = " ".join(" ".join(n[3][1]) if n[1] == "spec" else f"{n[3][0]} {n[3][2]}" for n in self.every_pure(self.tree))
@@ -465,7 +685,7 @@ class Whole:
         # Registers.
         mid = self.written(st)
         back = sorted(mid - {2} - set(self.saved))
-        mlist = "[" + ", ".join(f"{r}#5" for r in sorted(mid | {2} | set(self.saved))) + "]"
+        mlist = "[" + ", ".join(f"{r}#5" for r in sorted(mid if self.inline else mid | {2} | set(self.saved))) + "]"
         blist = "[" + ", ".join(f"{r}#5" for r in back) + "]"
         # And the return address and the place of the result, which the
         # end uses.
@@ -524,11 +744,16 @@ class Whole:
             value = chain.named(node[1], env) if env else node[1]
             hc = f"hc{k}" if k is not None else "hc"
             out.append(f"{pad}refine Gen.Returns.ok_iff.mpr ?_")
-            out.append(f"{pad}walk_out")
+            out.append(f"{pad}walk_" + (f"all {', '.join(f'{a:#x}#32' for a in self.ends.values())}" if self.inline else "out"))
             out.append(f"{pad}all_goals (")
             out.append(f"{pad}  subst_vars")
             out.append(f"{pad}  first")
-            out.append(f"{pad}  | (refine Leads.here (show Back s {value} _ from ⟨by tidy, by wrote_all {hc}, ?_⟩)")
+            if bare:
+                out.append(f"{pad}  | (refine Leads.here (show Back s {value} _ from ⟨?_, WroteIn.as_wrote (a := {frame}) (by wrote_since {hc})⟩)")
+            elif self.inline:
+                out.append(f"{pad}  | (refine Leads.here (show Back s {value} _ from ⟨?_, by wrote_since {hc}⟩)")
+            else:
+                out.append(f"{pad}  | (refine Leads.here (show Back s {value} _ from ⟨by tidy, by wrote_all {hc}, ?_⟩)")
             if self.in_regs:
                 out.append(f"{pad}     {value_closers(k if k is not None else -1)})")
                 out.append(f"{pad}  | {absurd})")
@@ -561,12 +786,26 @@ class Whole:
                      + f" | (show ∃ _, _; refine ⟨_, rfl, ?_⟩; {counted})")
             if mine is None:
                 return f"{deep}· first | {alone}"
+            if ("loaded", mine) in alias and alias[("loaded", mine)] is None:
+                return f"{deep}· exact Loaded.wrote_nothing (a := {frame}) h.{mine} (by wrote_since {hc})"
             if ("loaded", mine) in alias:
                 return f"{deep}· exact Loaded.wrote_in h.{mine} (by wrote_since {hc}) h.{alias[('loaded', mine)]}"
+            if ("apart", mine) in alias and alias[("apart", mine)][0] == "bare":
+                args_ = "hj" if alias[("apart", mine)][1] == "one" else "j hj"
+                return (f"{deep}· intro {args_}\n"
+                        f"{deep}  exact (h.{mine} {args_}).kept (WroteIn.kept_all (rs := {mlist}) (a := {frame}) (by wrote_since {hc}) _ _) (by tidy) rfl")
             if ("apart", mine) in alias:
-                return (f"{deep}· intro j hj\n"
-                        f"{deep}  exact (h.{mine} j hj).kept (Kept.of_eq (WroteIn.kept (rs := {mlist}) (by wrote_since {hc})"
-                        f" (Apart.row h.{alias[('apart', mine)]} (by omega))) (by bv_omega)) (by tidy) rfl")
+                form, names = alias[("apart", mine)]
+                kept = lambda e, a: (f"{e}.kept (Kept.of_eq (WroteIn.kept (rs := {mlist}) (by wrote_since {hc})"
+                                     f" {a}) (by bv_omega)) (by tidy) rfl")
+                if form == "row":
+                    return f"{deep}· intro j hj\n{deep}  exact {kept(f'(h.{mine} j hj)', f'(Apart.row h.{names[0]} (by omega))')}"
+                if form == "one":
+                    return f"{deep}· intro hj\n{deep}  exact {kept(f'(h.{mine} hj)', f'h.{names[0]}')}"
+                # The first entry, then the others: each where its place says.
+                return (f"{deep}· intro j hj\n{deep}  have e := h.{mine} j hj\n"
+                        f"{deep}  by_cases hj0 : j = 0 <;> simp only [hj0, ↓reduceIte] at e ⊢"
+                        + "".join(f"\n{deep}  · exact {kept('e', f'h.{a}')}" for a in names))
             return f"""{deep}· first
 {deep}  | ((try clear h{mine}); (first | {alone}); trace "FREE {mine}")
 {deep}  | ((first
@@ -605,7 +844,9 @@ class Whole:
                     follow(pad, sub, cur, k, known, more)
                     return
                 x = next(a.split()[1] for a, _ in arms if a.startswith("some"))
-                defs = ", ".join(sorted(set(re.findall(r"[\w.]*\b(?:Kept|Given)\b", " ".join(st[k].said))))) if k is not None else ""
+                # A name of the stretch's own file, not the library's.
+                defs = ", ".join(sorted({d if "." in d else f"{st[k].name}.{d}"
+                                         for d in re.findall(r"[\w.]*\b(?:Kept|Given)\b", " ".join(st[k].said))})) if k is not None else ""
                 out.append(f"{pad}rcases {var} with _ | {x}")
                 for head in ("none", "some"):
                     sub = next(b for a, b in arms if a.split()[0] == head)
@@ -621,7 +862,12 @@ class Whole:
                 n = self.calls.index(node)
                 s = st[n]
                 given = [chain.named(a, env) if env else a for a in args[n]]
-                if s.guard:
+                fixed = self.constants.get(s.guard, {}).get(4) if s.guard else None
+                if fixed:
+                    # A table whose length the caller fixes: never empty.
+                    given_fixed = next(g for g, u in given_lines if u == f"{s.guard}.val.length = {fixed}")
+                    out.append(f"{pad}have hz{n} : ¬{s.guard}.val.length = 0 := by have := h.{given_fixed}; omega")
+                elif s.guard:
                     out.append(f"{pad}by_cases hz{n} : {s.guard}.val.length = 0")
                     fparams = list(header(s.function)[0])
                     values = [chain.named(v, dict(zip(fparams, node[3]))) for v in self.empty(s)]
@@ -646,6 +892,7 @@ class Whole:
                 facts = [f for f, _ in known if not (f[0] == "get" and f[1] in writes) and not (f[0] == "field" and f[2] <= n)]
                 if k is None:
                     facts = start_facts + [("get", g, f"s.get {g}#5") for g in keep if g not in writes]
+                    facts += [("word", w, f"s.word ({w})") for w in linked_words]
                     # What the code before it leaves in saved registers
                     # (which calls keep too) and the first stretch keeps,
                     # when that is made of registers only.
@@ -706,14 +953,15 @@ class Whole:
             given_lines = [(n, re.sub(r"= 0#32$", "= 1#32", t) if t.endswith("= 0#32") else re.sub(r"= 1#32$", "= 0#32", t))
                            for n, t in given_lines]
         out.append(f"  have hc : WroteIn {mlist} ({frame}) {self.frame} s s := WroteIn.none _ _ _ _")
-        out.append("  have hload := h.loaded\n  have hpc := h.pc\n  have hcf := h.code_frame" + ("" if self.in_regs else "\n  have hco := h.code_out\n  have hfo := h.frame_out"))
+        out.append("  have hload := h.loaded\n  have hpc := h.pc" + ("" if bare else "\n  have hcf := h.code_frame")
+                   + ("" if self.in_regs else "\n  have hco := h.code_out\n  have hfo := h.frame_out"))
         for n, _ in given_lines + [(n, t) for n, t in lines if not re.search(r"∀|Steps|Loaded", t)]:
             out.append(f"  have h{n} := h.{n}")
         follow("  ", self.tree, "s", None, [], {})
         # The value that the model's function returns for an empty table.
         empties = ""
         for s in st:
-            if s.guard:
+            if s.guard and not self.constants.get(s.guard, {}).get(4):
                 fparams = list(header(s.function)[0])
                 values = [chain.named(v, dict(zip(fparams, s.given))) for v in self.empty(s)]
                 value = values[0] if len(values) == 1 else f"({', '.join(values)})"
@@ -749,42 +997,73 @@ theorem {short(s.function)}_empty {s.binders} (hz : {s.guard}.val.length = 0) :
         stretched = {s.function for s in st}
         wrappers = "".join(sorted({f" {g.group(1)}" for g in re.finditer(r"← (\S+) (.*)", body)
                                    if g.group(1) not in stretched and chain.unwrapped(g.group(1), chain.split(g.group(2)), stretched)}))
-        return f"""{nl.join(imports)}
-import MC.Find.Frame
-import DeRTOS.Proofs.Kernel
-
-/-!
-# `{self.function}`, from its first instruction to its return
-
-Written by `tools/whole.py`. The model's function calls {len(st)} functions
+        lines_text = "".join(f"  {n} : {t}{nl}" for n, t in given_lines + lines + aparts)
+        if self.inline:
+            # The wrong statement: each value goes where the other goes.
+            ends = {"true": self.ends["false"], "false": self.ends["true"]} if wrong else self.ends
+            title = f"`{self.function}` in its caller, from its first stretch to where the caller goes on"
+            about = f"""Written by `tools/whole.py`. The compiler put the function into its
+caller. The model's function calls {len(st)} functions with a loop each:
+{", ".join(f"`{s.function}`" for s in st)}. The machine's code for them is the stretches
+`{'`, `'.join(s.name for s in st)}`; the code between them and behind them decides where
+the caller goes on: to {ends['true']:#x} where the result is true, to
+{ends['false']:#x} where it is false. Where a table may be empty both cases are
+taken: the stretch, or the code that passes its loop by."""
+            area = "" if bare else f"\n  code_frame : Apart entry code.size ({frame}) {self.frame}"
+            before = f"""/-- At the first stretch: where the arguments are, and what the
+stretches ask for that the code does not make{"" if bare else ", and where the words of the stack lie that the code stores to"}. -/
+structure Before {params} (s : State) : Prop where
+  loaded : Loaded s.mem entry code
+  pc : s.pc = {self.entry:#x}#32
+{lines_text.rstrip(nl)}{area}
+"""
+            back = f"""/-- Where the caller goes on, which the result decides, and of the
+state `s0` at the first stretch the memory{"" if bare else f" outside {self.frame} bytes of the stack"} and every register that the
+code does not write. -/
+def Back (s0 : State) (r : {self.rtype}) (s : State) : Prop :=
+  s.pc = (if r then {ends['true']:#x}#32 else {ends['false']:#x}#32) ∧ {f"Wrote {mlist} s0 s" if bare else f"WroteIn {mlist} ({frame0}) {self.frame} s0 s"}
+"""
+        else:
+            title = f"`{self.function}`, from its first instruction to its return"
+            about = f"""Written by `tools/whole.py`. The model's function calls {len(st)} functions
 with a loop each: {", ".join(f"`{s.function}`" for s in st)}. The machine's code for
 them is the stretches `{'`, `'.join(s.name for s in st)}`; the code around them makes
 a frame of {self.frame} bytes, saves {", ".join(REG[r] for r in sorted(self.saved))} in it and loads them back, and {"leaves" if self.in_regs else "stores"}
 the result {"in `a0`" if self.in_regs else "where `a0` says"}. Where a table may be empty both cases are
-taken: the stretch, or the code that passes its loop by.
--/
-
-open MC MC.Image.{image}
-open Aeneas Aeneas.Std Result ControlFlow dertos_core dertos_core.task dertos_core.config
-
-namespace MC.Find.{image}.Whole{self.name}
-
-{told}/-- At the first instruction: where the arguments are, what the
+taken: the stretch, or the code that passes its loop by."""
+            before = f"""/-- At the first instruction: where the arguments are, what the
 stretches ask for that the code does not make, and where the frame{" lies" if self.in_regs else " and the"}
 {"" if self.in_regs else "result lie"}. -/
 structure Before {params} (s : State) : Prop where
   loaded : Loaded s.mem entry code
   pc : s.pc = {self.entry:#x}#32
-{"".join(f"  {n} : {t}{nl}" for n, t in given_lines + lines + aparts)}  code_frame : Apart entry code.size ({frame}) {self.frame}{out_lines}
-
-/-- Back at the caller: the result {where}, and of the state `s0`
+{lines_text}  code_frame : Apart entry code.size ({frame}) {self.frame}{out_lines}
+"""
+            back = f"""/-- Back at the caller: the result {where}, and of the state `s0`
 at the first instruction the memory outside the frame{"" if self.in_regs else " and the result"}, and
 every register that the function does not write or loads back. -/
 def Back (s0 : State) (r : {self.rtype}) (s : State) : Prop :=
   s.pc = s0.get 1#5 &&& 4294967294#32 ∧
   WroteAll {blist} {areas} s0 s ∧
   {result}
+"""
+        return f"""{nl.join(imports)}
+import MC.Find.Frame
+import DeRTOS.Proofs.Kernel
 
+/-!
+# {title}
+
+{about}
+-/
+
+open MC MC.Image.{image}
+open Aeneas Aeneas.Std Result ControlFlow dertos_core dertos_core.task dertos_core.config
+
+namespace MC.Find.{image}.{"Inline" if self.inline else "Whole"}{self.name}
+
+{told}{before}
+{back}
 {empties}set_option hygiene false in
 /-- What the machine wrote since the first state, before the frame is left. -/
 local macro "wrote_since " base:term : tactic => `(tactic| (
@@ -826,7 +1105,7 @@ end
 
 #print axioms computes
 
-end MC.Find.{image}.Whole{self.name}
+end MC.Find.{image}.{"Inline" if self.inline else "Whole"}{self.name}
 """
 
     def left(self, s):
@@ -899,7 +1178,7 @@ def main():
     except ValueError as why:
         print(f"| `{function}` | | {why} |")
         sys.exit(1)
-    module = f"MC/Find/{image}/Whole/{whole.name}"
+    module = f"MC/Find/{image}/{'Inline' if whole.inline else 'Whole'}/{whole.name}"
     enter.checked("MC/Find/Frame")
     for s in {s.name for c in whole.choices for s in c}:
         enter.checked(f"MC/Find/{image}/Before/{s}")

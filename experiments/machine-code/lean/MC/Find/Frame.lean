@@ -58,4 +58,18 @@ theorem Apart.row {base a : Word} {c len j n : Nat} (ha : Apart base (c * len) a
   have h4 : k < 2 ^ 32 := by omega
   exact ⟨by bv_omega, by bv_omega⟩
 
+/-! Code that the compiler put into its caller has no frame: an area of
+no bytes, outside which the memory is as it was. -/
+
+theorem WroteIn.as_wrote {rs : List Reg} {a : Word} {t u : State} (h : WroteIn rs a 0 t u) : Wrote rs t u :=
+  ⟨funext fun x => h.1 x (Nat.zero_le _), h.2⟩
+
+theorem WroteIn.kept_all {rs : List Reg} {a : Word} {t u : State} (h : WroteIn rs a 0 t u)
+    (q : Word) (m : Nat) : Kept t u q m :=
+  fun _ _ => h.1 _ (Nat.zero_le _)
+
+theorem _root_.MC.Loaded.wrote_nothing {t u : State} {base a : Word} {bytes : Array (BitVec 8)}
+    {rs : List Reg} (h : Loaded t.mem base bytes) (hw : WroteIn rs a 0 t u) : Loaded u.mem base bytes := by
+  rw [hw.as_wrote.1]; exact h
+
 end MC.Find

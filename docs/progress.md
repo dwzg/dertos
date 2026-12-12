@@ -260,7 +260,11 @@ application. It comes after the phase with real hardware.
   last step asks for the most urgent task. The callee is proven from its
   own first instruction, and its theorem is used at the call; the whole
   check is proven in both arms and joined with its specification: the
-  machine answers yes exactly when the state is consistent.
+  machine answers yes exactly when the state is consistent. In the
+  kernels of real systems the compiler put this check into the kernel's
+  entry; the same tool proves that copy too, in two kernels, from its
+  first stretch to where the entry goes on: into the rest of the entry
+  exactly when the state is consistent, to the halt otherwise.
 
 ## The phase with real hardware (begun)
 
