@@ -64,6 +64,42 @@ theorem Apart.row {base a : Word} {c len j n : Nat} (ha : Apart base (c * len) a
   have h4 : k < 2 ^ 32 := by omega
   exact ⟨by bv_omega, by bv_omega⟩
 
+/-- Bytes copied into an area of the list leave the rest. -/
+theorem WroteAll.copy {rs : List Reg} {areas : List (Word × Nat)} {t u : State} (h : WroteAll rs areas t u)
+    (a b : Word) (n : Nat) {c : Word} {m : Nat} (hm : (c, m) ∈ areas) (hb : (a - c).toNat + n ≤ m) :
+    WroteAll rs areas t (u.copy a b n) :=
+  ⟨fun x hx => by
+    have := hx _ hm
+    dsimp only at this
+    rw [State.copy_mem, passed _ _ (by bv_omega)]
+    exact h.1 x hx, h.2⟩
+
+/-- Bytes written into an area of the list leave the rest. -/
+theorem WroteAll.patch {rs : List Reg} {areas : List (Word × Nat)} {t u : State} (h : WroteAll rs areas t u)
+    (a : Word) (n : Nat) (f : Word → BitVec 8) {c : Word} {m : Nat} (hm : (c, m) ∈ areas)
+    (hb : (a - c).toNat + n ≤ m) : WroteAll rs areas t (u.patch a n f) :=
+  ⟨fun x hx => by
+    have := hx _ hm
+    dsimp only at this
+    rw [State.patch_mem, passed _ _ (by bv_omega)]
+    exact h.1 x hx, h.2⟩
+
+/-- The machine has come to `p`, and has written no register but `rs` and
+no byte outside `areas`. -/
+def Reached (p : Word) (rs : List Reg) (areas : List (Word × Nat)) (s u : State) : Prop :=
+  u.pc = p ∧ WroteAll rs areas s u
+
+/-- A word inside an area `A` that lies apart from an area `a`, of which
+the bytes from `w` on are a part, is none of them. -/
+theorem Apart.word_out {A a w x : Word} {N M n : Nat} (h : Apart A N a M) (hx : (x - A).toNat + 4 ≤ N)
+    (hw : (w - a).toNat + n ≤ M) : n ≤ (x - w).toNat ∧ (x - w).toNat + 4 ≤ 2 ^ 32 := by
+  have := h.after; have := h.before; bv_omega
+
+/-- The same, for a word stored at `w`. -/
+theorem Apart.put_out {A a w x : Word} {N M : Nat} (h : Apart A N a M) (hx : (x - A).toNat + 4 ≤ N)
+    (hw : (w - a).toNat + 4 ≤ M) : 4 ≤ (x - w).toNat ∧ 4 ≤ (w - x).toNat := by
+  have := h.after; have := h.before; bv_omega
+
 /-! Code that the compiler put into its caller has no frame: an area of
 no bytes, outside which the memory is as it was. -/
 

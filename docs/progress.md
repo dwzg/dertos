@@ -279,7 +279,11 @@ application. It comes after the phase with real hardware.
   the board halts, joined with the theorem before in both kernels. For
   the first kernel the check's theorem had to name the two words of the
   stack that the code stores, not the stretch between them, which holds
-  what the code after it reads.
+  what the code after it reads. A further tool goes on in both kernels to
+  where the entry has saved the registers of the task that ran and the
+  core has said whether its stack pointer is inside its stack: the
+  machine goes where the core's answer says, joined with its
+  specification, and the theorem names what the code may have written.
 
 ## The phase with real hardware (begun)
 

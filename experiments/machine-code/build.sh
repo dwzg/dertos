@@ -166,4 +166,9 @@ if [ -f "$KERNEL" ]; then
   # where that keeps the memory.
   python3 tools/onward.py KernelTrap "$KERNEL" KernelRead check
   python3 tools/onward.py IpcTrap "$OTHER" IpcRead check
+  # From the end of `check` to where the guard of the entry's `match` has
+  # decided: the registers of the task that ran saved, and the stack test of
+  # the core, joined with its specification, in both systems.
+  python3 tools/guard.py KernelTrap "$KERNEL" config.stack_holds
+  python3 tools/guard.py IpcTrap "$OTHER" config.stack_holds
 fi
