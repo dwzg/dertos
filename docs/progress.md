@@ -268,7 +268,11 @@ application. It comes after the phase with real hardware.
   tool joins that with the code before it, which reads the check's
   arguments from the two copies in which the kernel keeps them: from the
   first read on, the entry goes on exactly when both values are intact
-  and the state is consistent, and halts the system otherwise.
+  and the state is consistent, and halts the system otherwise. The
+  proofs written by hand for functions of the first kernel are moved by
+  a tool to the same functions in the second, where they lie elsewhere;
+  Lean checks them against the bytes there, and with them the loop tool
+  reaches 24 of the second kernel's 27 loops.
 
 ## The phase with real hardware (begun)
 

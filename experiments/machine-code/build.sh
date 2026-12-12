@@ -41,10 +41,11 @@ if [ -f "$KERNEL" ]; then
   # A function of the kernel outside the core, which calls it.
   python3 tools/image.py kernel-started KernelStarted "$KERNEL" dertos_kernel7started
   python3 tools/compare.py kernel-started KernelStarted "$KERNEL"
-  # Two more that the compiler brought; `memcpy` is two functions, one after the other.
+  # Two more that the compiler brought; `memcpy` is two functions, one after the other:
+  # `memcpy` and `compiler_builtins::mem::memcpy`, which `emcpy` finds both of.
   python3 tools/image.py kernel-memcmp KernelMemcmp "$KERNEL" memcmp
   python3 tools/compare.py kernel-memcmp KernelMemcmp "$KERNEL"
-  python3 tools/image.py kernel-memcpy KernelMemcpy "$KERNEL" memcpy
+  python3 tools/image.py kernel-memcpy KernelMemcpy "$KERNEL" emcpy
   python3 tools/compare.py kernel-memcpy KernelMemcpy "$KERNEL"
   # A function of the kernel with a frame of its own, which calls both.
   python3 tools/image.py kernel-get KernelGet "$KERNEL" 7ContextE3get
@@ -143,4 +144,20 @@ if [ -f "$KERNEL" ]; then
   python3 tools/compare.py ipc-read IpcRead "$OTHER"
   python3 tools/reads.py KernelTrap "$KERNEL" kernel.consistent KernelRead
   python3 tools/reads.py IpcTrap "$OTHER" kernel.consistent IpcRead
+  # The proofs written by hand for functions of the first kernel, moved to the
+  # same functions in the second, where `memcpy` and `memcmp` lie elsewhere; and
+  # with them the loops of the second kernel's entry, among them those that call.
+  python3 tools/image.py ipc-check IpcCheck "$OTHER" images_intact
+  python3 tools/compare.py ipc-check IpcCheck "$OTHER"
+  python3 tools/image.py ipc-memcmp IpcMemcmp "$OTHER" memcmp
+  python3 tools/compare.py ipc-memcmp IpcMemcmp "$OTHER"
+  python3 tools/image.py ipc-memcpy IpcMemcpy "$OTHER" emcpy
+  python3 tools/compare.py ipc-memcpy IpcMemcpy "$OTHER"
+  python3 tools/image.py ipc-get IpcGet "$OTHER" 7ContextE3get
+  python3 tools/compare.py ipc-get IpcGet "$OTHER"
+  python3 tools/image.py ipc-new IpcNew "$OTHER" 4Kept3new
+  python3 tools/compare.py ipc-new IpcNew "$OTHER"
+  python3 tools/moved.py Kernel=IpcCheck KernelMemcmp=IpcMemcmp KernelMemcpy=IpcMemcpy KernelGet=IpcGet \
+    KernelCalls=IpcCalls KernelNew=IpcNew KernelRead=IpcRead
+  python3 tools/loops.py "$OTHER" dertos_trap IpcTrap
 fi

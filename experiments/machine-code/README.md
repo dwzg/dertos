@@ -5,7 +5,7 @@ nothing in a shipped image depends on it.
 
 ## TL;DR
 
-One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. A fifth is a function of the kernel outside the proven core, `started`, which prepares the registers of a task, contains unsafe code of the board, and calls `memset`: Lean proves that its 62 instructions return what its source says, and the proof takes the call with the theorem about `memset` and goes on after the return. Two more functions of the compiler's library are proven as well: `memcmp`, and `memcpy`, which the kernel calls in 41 places, for two areas that lie alike in a word or are shorter than sixteen bytes. A sixth subject is the function with which the kernel reads what it keeps twice, `Twice::get`: 50 instructions with a frame of 272 bytes, a loop and three calls of those two. Lean proves that it returns the value exactly if every byte of the second copy is the byte of the first, inverted, and that it changes nothing but its frame and its result. The function that calls it, `saved`, is proven with that theorem: it gives the registers of a task, or halts the system if their two copies do not fit. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and seventeen of its thirty-one forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand. A first tool takes a part of that: for the kernel's entry, 2081 instructions with 31 loops, it finds the loops in the image and writes for 30 of them a theorem and its proof that the loop ends and changes nothing but the registers it names and, for the ten of them that store, the bytes it names; among them a loop with a loop inside, three that leave to two places, and three that call functions, which the proof passes by a theorem of each function. The one loop left prints, which the machine has no instruction for; on the kernel of a second system the tool reaches 22 of 27: its three loops that call have no theorem, because the functions' theorems are about the bytes of the first kernel, and one loop there is beyond the tool. Lean checks them, and refuses the same statements with a register, some bytes, a place to leave to or an assumption left out. A walk uses these theorems and those of the functions: through 325 instructions of the entry with seven loops and four calls, it shows where the machine comes out and what it can have changed. What the loops of the proven core compute is found by a second tool, by trying: for each of them in two kernels (19 and 15) it writes a theorem that the machine's loop returns what the model's loop returns, and a third tool joins the straight code before each loop to it, so that the theorem is about the model's function and begins before the registers are set. Each of those theorems is then joined with what the proofs of the core show of that function: the machine arrives with a value of which the core's specification holds. A fourth tool connects stretches along a function of the model that calls several functions, through the branches, stores and arithmetic between them: both arms of `idle::rest`, in both kernels. A fifth joins a stretch that changes a table with the stretches that read it afterwards (three calls in the middle of `kernel::decide`). In the second kernel, where that table has five entries, the compiler left one of the three as a function that is called: a sixth tool proves that function from its first instruction to its return against the model's function, and each of its four calls in the form of a stretch; the call between the stretches of `kernel::decide` is joined with them, so the chain is proven in both kernels. In a third kernel a seventh tool proves functions whole, from the first instruction to the return with the frame and the saved registers: `idle::rest`, and the run-time check of the kernel's state, `kernel::consistent`, which calls `most_urgent` and uses its theorem at the call; Lean joins the check with its specification, so the machine answers yes exactly when the state is consistent. In the kernels of two real systems the compiler put that check into the kernel's entry; the tool proves that copy too, from its first stretch to the place where the entry goes on, which is the rest of the entry exactly when the state is consistent and the halt otherwise. A further tool joins it with the code before it, which reads the check's arguments from the two copies in which the kernel keeps them: from the first read on, the entry goes on exactly when both values are intact and the state is consistent, and enters the board's halt otherwise.
+One function of the proven core, `checksum::with`, was compiled for RISC-V by five compilers from Rust, C and C++ sources. Three different machine codes came out, one of them with a table in place of the loop. Lean proves about the bytes of all five results that they compute what the specification says, with no axiom but the three of Lean's logic and without a solver, and about the Rust result also that it returns what the model returns that Aeneas made of the source. The statement names no language and no compiler. The same is then done for a function as it stands in a real kernel image, `images_intact` with the checksum inlined: 93 instructions, four loops inside one another, a frame on the stack, bytes read from the images. Lean proves that these bytes answer yes exactly if every code region of the table they are given holds an intact image. A third subject are two functions of the proven core that stand on their own in that image, `kernel::set` and `kernel::fault`, which read and write the table of tasks: Lean proves that their bytes do to the table in memory what the models that Aeneas made of the sources do to their tables. `fault` ends in a jump to `set`, and its proof uses the theorem about the bytes of `set`. How a task lies in memory is the compiler's choice; the proofs take it as a hint and check it. A fourth subject is code that nobody here wrote: `memset`, which comes with the compiler and is in every image. Its 35 instructions have three loops that store. Lean proves that they fill the bytes they are asked to fill and change nothing else, and also that they write nothing at all if fewer than sixteen bytes end exactly at the top of the address space. A fifth is a function of the kernel outside the proven core, `started`, which prepares the registers of a task, contains unsafe code of the board, and calls `memset`: Lean proves that its 62 instructions return what its source says, and the proof takes the call with the theorem about `memset` and goes on after the return. Two more functions of the compiler's library are proven as well: `memcmp`, and `memcpy`, which the kernel calls in 41 places, for two areas that lie alike in a word or are shorter than sixteen bytes. A sixth subject is the function with which the kernel reads what it keeps twice, `Twice::get`: 50 instructions with a frame of 272 bytes, a loop and three calls of those two. Lean proves that it returns the value exactly if every byte of the second copy is the byte of the first, inverted, and that it changes nothing but its frame and its result. The function that calls it, `saved`, is proven with that theorem: it gives the registers of a task, or halts the system if their two copies do not fit. The small processor model that the proofs use is hand-written; tying it to the official RISC-V model has begun, with the registers and seventeen of its thirty-one forms of instruction. A stretch of code without a loop needs no statement of its own any more; what holds each time round a loop, and the statement at the end, are still written by hand. A first tool takes a part of that: for the kernel's entry, 2081 instructions with 31 loops, it finds the loops in the image and writes for 30 of them a theorem and its proof that the loop ends and changes nothing but the registers it names and, for the ten of them that store, the bytes it names; among them a loop with a loop inside, three that leave to two places, and three that call functions, which the proof passes by a theorem of each function. The one loop left prints, which the machine has no instruction for; on the kernel of a second system the tool reaches 24 of 27, after a further tool moved the proofs of the functions there, written for the bytes of the first kernel, and Lean checked them against the bytes of the second; one loop there is beyond the tool, and one that calls has no proof that Lean accepts in its time. Lean checks them, and refuses the same statements with a register, some bytes, a place to leave to or an assumption left out. A walk uses these theorems and those of the functions: through 325 instructions of the entry with seven loops and four calls, it shows where the machine comes out and what it can have changed. What the loops of the proven core compute is found by a second tool, by trying: for each of them in two kernels (19 and 15) it writes a theorem that the machine's loop returns what the model's loop returns, and a third tool joins the straight code before each loop to it, so that the theorem is about the model's function and begins before the registers are set. Each of those theorems is then joined with what the proofs of the core show of that function: the machine arrives with a value of which the core's specification holds. A fourth tool connects stretches along a function of the model that calls several functions, through the branches, stores and arithmetic between them: both arms of `idle::rest`, in both kernels. A fifth joins a stretch that changes a table with the stretches that read it afterwards (three calls in the middle of `kernel::decide`). In the second kernel, where that table has five entries, the compiler left one of the three as a function that is called: a sixth tool proves that function from its first instruction to its return against the model's function, and each of its four calls in the form of a stretch; the call between the stretches of `kernel::decide` is joined with them, so the chain is proven in both kernels. In a third kernel a seventh tool proves functions whole, from the first instruction to the return with the frame and the saved registers: `idle::rest`, and the run-time check of the kernel's state, `kernel::consistent`, which calls `most_urgent` and uses its theorem at the call; Lean joins the check with its specification, so the machine answers yes exactly when the state is consistent. In the kernels of two real systems the compiler put that check into the kernel's entry; the tool proves that copy too, from its first stretch to the place where the entry goes on, which is the rest of the entry exactly when the state is consistent and the halt otherwise. A further tool joins it with the code before it, which reads the check's arguments from the two copies in which the kernel keeps them: from the first read on, the entry goes on exactly when both values are intact and the state is consistent, and enters the board's halt otherwise.
 
 ## ELI5
 
@@ -636,18 +636,21 @@ that register and another, and the tool follows a register through
 copies and constants only. The other four without a theorem call a
 function (three) or print (one).
 
-The step with calls left that count as it was. The three loops that call
-have no theorem there: the functions lie at other addresses in that
-kernel, the tool compares the bytes and finds none of the theorems to be
-about them. What a second build needs for its calls is the functions'
-theorems again, for its bytes; `memcpy` and `memcmp` come with the
-compiler and may well be the same bytes at another address, which no
-theorem here allows for.
+The step with calls left that count as it was: the functions lie at
+other addresses in that kernel, and the tool found none of the theorems
+to be about their bytes. Since the theorems of the functions were moved
+to that kernel (the section "Proofs moved to another build"), two of the
+three have a theorem, the loop of `Twice::get` among them: 24 of 27,
+with 36 of 36 wrong statements refused
+(`lean/MC/Proof/IpcTrapLoops.lean`). For the third, the loop of
+`Kept::new` that goes round five times, Lean accepted none of the tool's
+proofs in its time. The tool used to tell apart the first four times
+round a loop and no more; it now follows the machine eight times round,
+which a loop over five tasks needs. In `check` its file is the same as
+before.
 
 So the forms are not fitted to one image, but they were found on one,
-and a build with other tables showed at once what was missing. That
-result is not kept in the repository; `image.py` and `loops.py` with the
-other program give it again.
+and a build with other tables showed at once what was missing.
 
 The tool needs a disassembler for RISC-V, which the container of the
 checks does not have. So the wrong statements are tried where the tool
@@ -666,10 +669,11 @@ What this is not:
   the bytes on this machine and says nothing about a timer that counts.
 - **One loop has nothing.** It prints with `ebreak`, which the machine
   does not have.
-- **A loop that calls is proven with the functions of this build.** A
-  function's theorem is about its bytes at its address in this kernel.
+- **A loop that calls is proven with the functions of its build.** A
+  function's theorem is about its bytes at its address in one kernel.
   In another build the function lies elsewhere and may be other code;
-  the tool then finds no theorem for it, and the loop has none. And a
+  the tool then finds no theorem for it until one is moved there (the
+  section "Proofs moved to another build"). And a
   loop's theorem carries what the function's theorem lacks: `memcpy` is
   proven for two areas that lie alike in a word, so the loop that copies
   into the kernel's state assumes that of the stack pointer.
@@ -1915,6 +1919,51 @@ What this does not show:
   proven.
 - **`check`**, as in the previous section: no channels, so its
   statement never applies to a run of that system.
+
+### Proofs moved to another build
+
+The proofs of `images_intact`, `memcmp`, `memcpy` and `Twice::get` were
+written by hand, for their bytes in the kernel of `check`, and so were
+the theorems in `KernelCalls.lean` by which a walk passes a call of them.
+The kernel of `ipc` has the same functions: `images_intact`, `get` and
+`read` at the same addresses, `memcmp` and `memcpy` 224 bytes further
+up. Their bytes differ where the code calls or jumps across: `get` calls
+`memcpy` and `memcmp` at their new places.
+
+`tools/moved.py` writes such a proof again for the other build. It
+changes the names of the images and of the proofs, and every address in
+the text by where its function lies there: the same distance from the
+entry of the image it is in. An address that lies in no image given
+stops it. Nothing in the tool says that the code is the same; that is
+what Lean finds when it checks the moved proof against the bytes of
+`ipc`. A control moves every address two bytes too far, and Lean must
+refuse it.
+
+| Proof in `check` | Moved to `ipc` | Said by Lean | Moved two bytes too far |
+|---|---|---|---|
+| `images_intact` (`Kernel.lean`) | `IpcCheck` | proven | refused |
+| `memcmp` | `IpcMemcmp` | proven | refused |
+| `memcpy` | `IpcMemcpy` | proven | refused |
+| `Twice::get` | `IpcGet` | proven | refused |
+| the calls (`KernelCalls.lean`) | `IpcCalls` | proven | refused |
+
+The five take a minute and a half. The moved files are in
+`lean/MC/Moved/`; the images of `ipc` that they are about are made like
+those of `check`. With them, `loops.py` finds theorems for the calls in
+`ipc`'s entry (the section on the kernel's entry above).
+
+What this does not show:
+
+- **That a proof moves to any build.** It moves where the compiler made
+  the same instructions and only their places differ. Where it made
+  other code, Lean refuses the moved proof, and a person writes one.
+- **Anything that the proofs did not show in `check`.** A moved proof
+  says what the original says, of other bytes.
+
+On the way, `build.sh` was found to make an image of `memcpy` that is
+not the one the proofs use: since `image.py` prefers the function whose
+name is the one given, `memcpy` gave the 8-byte entry alone and not the
+function after it. It now names the two by `emcpy`.
 
 ## How
 
