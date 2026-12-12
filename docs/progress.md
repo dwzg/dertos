@@ -264,7 +264,11 @@ application. It comes after the phase with real hardware.
   kernels of real systems the compiler put this check into the kernel's
   entry; the same tool proves that copy too, in two kernels, from its
   first stretch to where the entry goes on: into the rest of the entry
-  exactly when the state is consistent, to the halt otherwise.
+  exactly when the state is consistent, to the halt otherwise. A further
+  tool joins that with the code before it, which reads the check's
+  arguments from the two copies in which the kernel keeps them: from the
+  first read on, the entry goes on exactly when both values are intact
+  and the state is consistent, and halts the system otherwise.
 
 ## The phase with real hardware (begun)
 

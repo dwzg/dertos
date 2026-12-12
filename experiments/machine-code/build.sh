@@ -136,4 +136,11 @@ if [ -f "$KERNEL" ]; then
   python3 tools/whole.py KernelTrap "$KERNEL" kernel.consistent "current=some tid"
   python3 tools/whole.py IpcTrap "$OTHER" kernel.consistent current=none
   python3 tools/whole.py IpcTrap "$OTHER" kernel.consistent "current=some tid"
+  # And from where the entry reads the check's arguments, which it keeps
+  # twice: `read<u64>` of the second system as an image of its own, then
+  # the read, and the check joined with it in both systems.
+  python3 tools/image.py ipc-read IpcRead "$OTHER" 4readyE
+  python3 tools/compare.py ipc-read IpcRead "$OTHER"
+  python3 tools/reads.py KernelTrap "$KERNEL" kernel.consistent KernelRead
+  python3 tools/reads.py IpcTrap "$OTHER" kernel.consistent IpcRead
 fi

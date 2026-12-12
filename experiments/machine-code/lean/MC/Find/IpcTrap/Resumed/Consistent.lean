@@ -1,0 +1,193 @@
+import MC.Find.IpcTrap.Inline.Consistent
+import MC.Find.IpcTrap.Inline.ConsistentSomeTid
+import MC.Find.IpcTrap.Resumed.Read
+
+/-!
+# `kernel.consistent` in its caller, from the reads of its arguments to where the caller goes on
+
+Written by `tools/reads.py`. Before the copy of the function, the caller
+reads `current`, `last` from where it keeps each twice: the value, and
+its mirror with every bit inverted (`Twice`, in the layout of the debug
+information). From the first read on (at 0x80004ea4), the caller goes on
+at 0x8000500c exactly where every value is intact and the model's function
+answers true; otherwise it enters the board's halt (at 0x800064e8) with
+the reason 4 (`Halt::StateCorrupt`) in register 12.
+-/
+
+open MC MC.Image.IpcTrap
+open Aeneas Aeneas.Std Result ControlFlow dertos_core dertos_core.task dertos_core.config
+
+namespace MC.Find.IpcTrap.ReadConsistent
+
+open DeRTOS.Spec DeRTOS.Proofs
+
+/-- At the first read: the two copies of each value where the kernel
+keeps them, and what the copy of the function asks of the rest. -/
+structure Before (tasks : Slice task.Task) (channels : Slice config.Channel) (current : Option Std.Usize) (last : Std.U64) (s : State) : Prop where
+  loaded : Loaded s.mem entry code
+  read : Loaded s.mem MC.Image.IpcRead.entry MC.Image.IpcRead.code
+  pc : s.pc = 0x80004ea4#32
+  current : OrNone 4294967295#32 (s.word (0x80100728#32)) current
+  given_1 : tasks.val.length = 5
+  settled_r0 : wide (s.word (2148534064#32)) (s.word (2148534068#32)) = last.val
+  settled_rest : Steps (s.get 2#5 + 248#32) (s.get 2#5 + 648#32) 80 (tasks.val.length - 0)
+  settled_table : ∀ j (h : 0 + j < tasks.val.length), Settled.Entry s ((s.get 2#5 + 248#32) + BitVec.ofNat 32 (80 * j)) tasks.val[0 + j]
+  waits_permitted_table : ∀ j (h : j < tasks.val.length), Waits_permitted.Entry s ((s.get 2#5 + 216#32) + BitVec.ofNat 32 (80 * j)) tasks.val[j]
+  waits_permitted_inner_more : 0 < channels.val.length
+  waits_permitted_inner_rest : Steps ((s.word (s.get 2#5 + 76#32) + 4#32)) ((s.word (s.get 2#5 + 76#32) + 4#32) + ((s.get 18#5 <<< 3))) 8 channels.val.length
+  waits_permitted_inner_table : ∀ j (h : j < channels.val.length), MC.Find.IpcTrap.Permitted.Entry s ((s.word (s.get 2#5 + 76#32) + 4#32) + BitVec.ofNat 32 (8 * j)) channels.val[j]
+  waits_permitted_guard0 : s.get 18#5 ≠ 0#32
+  attentive_rest : Steps (s.get 2#5 + 288#32) (s.get 2#5 + 688#32) 80 (tasks.val.length - 0)
+  attentive_table : ∀ j (h : 0 + j < tasks.val.length), Attentive.Entry s ((s.get 2#5 + 288#32) + BitVec.ofNat 32 (80 * j)) tasks.val[0 + j]
+  most_urgent_call_callee : Loaded s.mem MC.Image.IpcUrgent.entry MC.Image.IpcUrgent.code
+  most_urgent_call_r0 : MC.Find.IpcUrgent.Most_urgent.Given ((0#32)) ((s.get 2#5 + 688#32)) none
+  most_urgent_call_len : (5#32).toNat = tasks.val.length
+  most_urgent_call_table : ∀ j (h : 0 + j < tasks.val.length), MC.Find.IpcUrgent.Most_urgent.Entry s (((s.get 2#5 + 216#32) + 76#32) + BitVec.ofNat 32 (80 * j)) tasks.val[0 + j]
+  most_urgent_call_row0 : ∀ h : 0 < tasks.val.length, MC.Find.IpcUrgent.Most_urgent.Row s ((s.get 2#5 + 216#32)) tasks.val[0]
+  most_urgent_call_row1 : ∀ h : 1 < tasks.val.length, MC.Find.IpcUrgent.Most_urgent.Row s ((s.get 2#5 + 216#32) + 80#32) tasks.val[1]
+  most_urgent_call_row2 : ∀ h : 2 < tasks.val.length, MC.Find.IpcUrgent.Most_urgent.Row s ((s.get 2#5 + 216#32) + 160#32) tasks.val[2]
+  most_urgent_call_row3 : ∀ h : 3 < tasks.val.length, MC.Find.IpcUrgent.Most_urgent.Row s ((s.get 2#5 + 216#32) + 240#32) tasks.val[3]
+  most_urgent_call_row4 : ∀ h : 4 < tasks.val.length, MC.Find.IpcUrgent.Most_urgent.Row s ((s.get 2#5 + 216#32) + 320#32) tasks.val[4]
+
+/-- Every word of the second copy of each value is the first's, inverted. -/
+def Intact (s : State) : Prop :=
+  s.word (0x8010072c#32) = ~~~ s.word (0x80100728#32) ∧
+  s.word (0x80100738#32) = ~~~ s.word (0x80100730#32) ∧
+  s.word (0x8010073c#32) = ~~~ s.word (0x80100734#32)
+
+/-- The board's halt, entered with `Halt::StateCorrupt`. -/
+def Halted (s : State) : Prop := s.pc = 0x800064e8#32 ∧ s.get 12#5 = 4#32
+
+set_option maxRecDepth 8000 in
+set_option maxHeartbeats 6400000 in
+/-- From the first read, the caller goes on where the values are intact and
+the model's function answers true, and halts otherwise. -/
+theorem resumes (tasks : Slice task.Task) (channels : Slice config.Channel) (current : Option Std.Usize) (last : Std.U64) (s : State) (h : Before tasks channels current last s) :
+    Leads s fun u =>
+      (Intact s ∧ Consistent tasks.val channels.val (answer current) last.val →
+        u.pc = 0x8000500c#32 ∧ Wrote [1#5, 5#5, 6#5, 7#5, 8#5, 9#5, 10#5, 11#5, 12#5, 13#5, 14#5, 15#5, 16#5, 17#5, 19#5, 20#5, 21#5, 23#5, 24#5, 25#5, 28#5] s u) ∧
+      (¬ (Intact s ∧ Consistent tasks.val channels.val (answer current) last.val) → Halted u) := by
+  have link : Leads s fun w =>
+      (¬ s.word (0x8010072c#32) = ~~~ s.word (0x80100728#32) ∧ Halted w) ∨
+      (s.word (0x8010072c#32) = ~~~ s.word (0x80100728#32) ∧ w.pc = 0x80004310#32 ∧
+        Wrote [1#5, 10#5, 11#5, 12#5, 13#5, 19#5, 21#5, 24#5, 25#5] s w ∧
+        w.get 1#5 = 0x80004ede#32 ∧
+        w.get 10#5 = s.word (2148534064#32) ∧
+        w.get 11#5 = s.word (2148534068#32) ∧
+        w.get 12#5 = s.word (2148534072#32) ∧
+        w.get 13#5 = s.word (2148534076#32) ∧
+        w.get 21#5 = s.word (2148534068#32) ∧
+        w.get 24#5 = s.word (2148534056#32) ∧
+        w.get 25#5 = s.word (2148534064#32)) := by
+    have hl := h.loaded
+    have hp := h.pc
+    walk_all 0x80004310#32, 0x800064e8#32
+    all_goals (arrive; subst_vars)
+    all_goals first
+      | (rename_i hf; refine Or.inr ⟨mirror_iff.mp hf, ?_⟩
+         repeat (with_reducible refine And.intro ?_ ?_)
+         all_goals first
+           | (tidy; done)
+           | ((repeat (with_reducible first | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _)); exact Wrote.none _ _))
+      | (rename_i hf; exact Or.inl ⟨fun he => hf (mirror_iff.mpr he), by tidy, by tidy⟩)
+  refine Leads.then link fun w hw => ?_
+  rcases hw with ⟨hn, hpw, h4⟩ | ⟨hc, hpw, hww, h1, h10, h11, h12, h13, h21, h24, h25⟩
+  · exact Leads.here ⟨fun hi => absurd hi.1.1 hn, fun _ => ⟨hpw, h4⟩⟩
+  refine Leads.then (MC.Find.IpcTrap.Read.read w (by rw [hww.1]; exact h.read) hpw) fun u hu => ?_
+  by_cases hf : w.get 12#5 = ~~~ w.get 10#5 ∧ w.get 13#5 = ~~~ w.get 11#5
+  swap
+  · obtain ⟨hp, h4⟩ := hu.2 hf
+    refine Leads.here ⟨fun hi => (hf ?_).elim, fun _ => ⟨hp, h4⟩⟩
+    rw [h10, h11, h12, h13]; exact hi.1.2
+  obtain ⟨j12, j13, rfl⟩ := hu.1 hf
+  rw [h10, h11, h12, h13] at hf
+  have hi : Intact s := ⟨hc, hf⟩
+  have hwu : Wrote [1#5, 10#5, 11#5, 12#5, 13#5, 19#5, 21#5, 24#5, 25#5] s (((w.set 12#5 j12).set 13#5 j13).jump (w.get 1#5 &&& ~~~1#32)) :=
+    Wrote.then (ys := [12#5, 13#5]) hww (by (repeat (with_reducible first | refine Wrote.jump ?_ _ | refine Wrote.set ?_ (by decide) _)); exact Wrote.none _ _) (by decide) (by decide)
+  generalize hu0 : ((w.set 12#5 j12).set 13#5 j13).jump (w.get 1#5 &&& ~~~1#32) = u0 at hwu
+  have hpu : u0.pc = 0x80004ede#32 := by rw [← hu0, h1]; rfl
+  have hk2 : u0.get 2#5 = s.get 2#5 := hwu.get (by decide)
+  have hk18 : u0.get 18#5 = s.get 18#5 := hwu.get (by decide)
+  replace h21 : u0.get 21#5 = s.word (2148534068#32) := by rw [← hu0]; tidy; first | done | exact h21
+  replace h24 : u0.get 24#5 = s.word (2148534056#32) := by rw [← hu0]; tidy; first | done | exact h24
+  replace h25 : u0.get 25#5 = s.word (2148534064#32) := by rw [← hu0]; tidy; first | done | exact h25
+  have hloaded : Loaded u0.mem entry code := by rw [hwu.1]; exact h.loaded
+  have hcur := h.current
+  cases current with
+  | none =>
+    have hb : MC.Find.IpcTrap.InlineConsistent.Before tasks channels last u0 :=
+      ⟨(by rw [hwu.1]; exact h.loaded),
+        (hpu),
+        (by rw [h24]; exact hcur),
+        (by first | (with_reducible exact h.given_1) | (rw [hwu.1]; with_reducible exact h.given_1) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.given_1)),
+        (by first | (with_reducible exact h.settled_r0) | (rw [hwu.1]; with_reducible exact h.settled_r0) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.settled_r0)),
+        (by first | (with_reducible exact h.settled_rest) | (rw [hwu.1]; with_reducible exact h.settled_rest) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.settled_rest)),
+        (by intro j hj; refine (h.settled_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by intro j hj; refine (h.waits_permitted_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by first | (with_reducible exact h.waits_permitted_inner_more) | (rw [hwu.1]; with_reducible exact h.waits_permitted_inner_more) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_inner_more)),
+        (by first | (with_reducible exact h.waits_permitted_inner_rest) | (rw [hwu.1]; with_reducible exact h.waits_permitted_inner_rest) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_inner_rest)),
+        (by intro j hj; refine (h.waits_permitted_inner_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by first | (with_reducible exact h.waits_permitted_guard0) | (rw [hwu.1]; with_reducible exact h.waits_permitted_guard0) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_guard0)),
+        (by first | (with_reducible exact h.attentive_rest) | (rw [hwu.1]; with_reducible exact h.attentive_rest) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.attentive_rest)),
+        (by intro j hj; refine (h.attentive_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by first | (with_reducible exact h.most_urgent_call_callee) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_callee) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_callee)),
+        (by first | (with_reducible exact h.most_urgent_call_r0) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_r0) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_r0)),
+        (by first | (with_reducible exact h.most_urgent_call_len) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_len) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_len)),
+        (by intro j hj; refine (h.most_urgent_call_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row0 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row1 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row2 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row3 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row4 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word])⟩
+    obtain ⟨r, _, hr1, hr2⟩ := returned (MC.Find.IpcTrap.InlineConsistent.computes tasks channels last u0 hb)
+    refine Leads.then hr2 fun v hv => ?_
+    obtain ⟨hpv, hwv⟩ := hv
+    cases r
+    · simp only [Bool.false_eq_true, ↓reduceIte] at hpv
+      have hl : Loaded v.mem entry code := by rw [hwv.1]; exact hloaded
+      walk_all 0x800064e8#32
+      all_goals (arrive; first
+        | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => ⟨by tidy, by tidy⟩⟩
+        | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => trivial⟩)
+    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, Wrote.then hwu hwv (by decide) (by decide)⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩
+  | some tid =>
+    have hb : MC.Find.IpcTrap.InlineConsistentSomeTid.Before tasks channels tid last u0 :=
+      ⟨(by rw [hwu.1]; exact h.loaded),
+        (hpu),
+        (by rw [h24]; exact hcur.1),
+        (by rw [h24]; exact hcur.2),
+        (by first | (with_reducible exact h.given_1) | (rw [hwu.1]; with_reducible exact h.given_1) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.given_1)),
+        (by first | (with_reducible exact h.settled_r0) | (rw [hwu.1]; with_reducible exact h.settled_r0) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.settled_r0)),
+        (by first | (with_reducible exact h.settled_rest) | (rw [hwu.1]; with_reducible exact h.settled_rest) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.settled_rest)),
+        (by intro j hj; refine (h.settled_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by intro j hj; refine (h.waits_permitted_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by first | (with_reducible exact h.waits_permitted_inner_more) | (rw [hwu.1]; with_reducible exact h.waits_permitted_inner_more) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_inner_more)),
+        (by first | (with_reducible exact h.waits_permitted_inner_rest) | (rw [hwu.1]; with_reducible exact h.waits_permitted_inner_rest) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_inner_rest)),
+        (by intro j hj; refine (h.waits_permitted_inner_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by first | (with_reducible exact h.waits_permitted_guard0) | (rw [hwu.1]; with_reducible exact h.waits_permitted_guard0) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.waits_permitted_guard0)),
+        (by first | (with_reducible exact h.attentive_rest) | (rw [hwu.1]; with_reducible exact h.attentive_rest) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.attentive_rest)),
+        (by intro j hj; refine (h.attentive_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by first | (with_reducible exact h.most_urgent_call_callee) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_callee) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_callee)),
+        (by first | (with_reducible exact h.most_urgent_call_r0) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_r0) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_r0)),
+        (by first | (with_reducible exact h.most_urgent_call_len) | (rw [hwu.1]; with_reducible exact h.most_urgent_call_len) | (simp only [hk2, hk18, h21, h24, h25, hwu.word]; with_reducible exact h.most_urgent_call_len)),
+        (by intro j hj; refine (h.most_urgent_call_table j hj).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row0 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row1 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row2 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row3 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word]),
+        (by intro hh; refine (h.most_urgent_call_row4 hh).of_word (fun a => hwu.word a) hwu.1 ?_ rfl; simp only [hk2, hk18, h21, h24, h25, hwu.word])⟩
+    obtain ⟨r, _, hr1, hr2⟩ := returned (MC.Find.IpcTrap.InlineConsistentSomeTid.computes tasks channels tid last u0 hb)
+    refine Leads.then hr2 fun v hv => ?_
+    obtain ⟨hpv, hwv⟩ := hv
+    cases r
+    · simp only [Bool.false_eq_true, ↓reduceIte] at hpv
+      have hl : Loaded v.mem entry code := by rw [hwv.1]; exact hloaded
+      walk_all 0x800064e8#32
+      all_goals (arrive; first
+        | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => ⟨by tidy, by tidy⟩⟩
+        | exact ⟨fun hh => absurd (hr1.mpr hh.2) (by decide), fun _ => trivial⟩)
+    · refine Leads.here ⟨fun _ => ⟨by simpa using hpv, Wrote.then hwu hwv (by decide) (by decide)⟩, fun hn => (hn ⟨hi, hr1.mp rfl⟩).elim⟩
+
+#print axioms resumes
+
+end MC.Find.IpcTrap.ReadConsistent
