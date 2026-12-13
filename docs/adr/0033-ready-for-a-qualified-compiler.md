@@ -1,0 +1,82 @@
+# ADR 0033: Ready for a qualified compiler
+
+Date: 2026-12-13. Status: accepted. The check of the version is built;
+the comparison with the certified library is recorded in
+`docs/verification/compiler.md`. Nothing is bought.
+
+## TL;DR
+
+DeRTOS needs no compiler certificate today, but a product built on it must be able to get one without a rewrite. For Rust that means Ferrocene: the upstream compiler with a qualification for safety standards, open source, whose qualified binaries and signed reports are sold. So the development tools stay free and open (ADR 0006), and a product may buy the qualification of an open-source tool when it is certified. To stay ready, `cargo xtask qualifiable` builds every program of the two Arm boards and the device with the Rust that the newest Ferrocene is made from (1.97.0), in every run of `ci`. What our Arm programs use of Rust's `core` library was compared with the part that Ferrocene certifies: almost all of it is in it; what is not is listed. Ferrocene qualifies no 32-bit RISC-V target.
+
+## ELI5
+
+A product that keeps people safe must show that the tools that made it can be trusted. For the translator from our Rust to machine code, there is a company that has done that work and sells the papers. We do not buy them now, because nobody builds a product on DeRTOS yet. But we check every day that our code would go through their translator, so that whoever needs the papers can buy them and use our code as it is.
+
+## Context
+
+- ADR 0006 allows only open-source tools that cost nothing. ADR 0008
+  builds with upstream `rustc` and leaves a certificate to the product,
+  which "builds the same sources with a qualified toolchain". Nothing
+  checked that this works.
+- ADR 0031 qualifies the tools by the project itself. Its first two
+  steps give evidence an assessor can weigh; they give no certificate.
+  Its third step, which would have taken the compiler out of the
+  argument, is paused (2026-12-13).
+- The user, 2026-12-13: no certificate now, but be ready to get one;
+  relying on free tools alone is too hard for a certified product.
+- Ferrocene, as its public documents stated on 2026-12-13 (marked there
+  as a preview of the development branch):
+  - Release 26.08 is made from Rust 1.96 and 1.97 and is qualified by
+    TÜV SÜD for ISO 26262 (ASIL D), IEC 61508 (SIL 3) and IEC 62304
+    (class C).
+  - Qualified targets include `thumbv7em-none-eabi` and
+    `thumbv8m.main-none-eabi`, which are ours for the Cortex-M4 and the
+    Cortex-M33 (the device too), in their baseline form, cross-compiled
+    on x86-64 Linux only. No 32-bit RISC-V target is offered at all.
+  - A subset of `core` is certified for IEC 61508 SIL 2 and ISO 26262
+    ASIL B. Code that uses more of `core` must justify it; the
+    compiler's lint `ferrocene::unvalidated` names each such use.
+  - Conditions of use include `panic = "abort"` (ours), static linking
+    (ours), and that the user verifies `core::arch` and
+    `core::hint::spin_loop`.
+  - The source and the qualification documents are open source (MIT OR
+    Apache-2.0). The binaries cost 25 euros a month per seat; signed
+    qualification reports and assessor reports come with a contract
+    whose price is agreed.
+
+## Decision
+
+1. **Tools for development and for the checks stay free and open
+   source** (ADR 0006).
+2. **A product may buy the qualification of an open-source tool** for
+   its certification. For the compiler that is Ferrocene. A closed tool
+   is still not used.
+3. **`cargo xtask qualifiable`, in `ci`**: every program of
+   `mps2-an505`, `mps2-an386` and the device is built with the Rust that
+   the newest Ferrocene release is made from, `FERROCENE_RUST` in
+   `xtask/src/main.rs`, listed in `docs/verification/tools.md` and
+   checked by `cargo xtask tools`. A planted fault in `deep` uses a
+   library function that came with Rust 1.98, and the check must fail.
+   When Ferrocene releases a newer version, the number moves with it.
+4. **What the shipped code uses of `core`** is compared with Ferrocene's
+   certified subset, by hand, at a new Ferrocene release; the result and
+   the method are in `docs/verification/compiler.md`. The code is not
+   changed to fit the subset before a product needs it: the subset
+   grows with every release.
+5. **RISC-V stays outside.** A product on RISC-V that needs a
+   certificate has the evidence of ADR 0031 and an assessor's judgement,
+   or waits for a qualified target.
+
+## Consequences
+
+- `ci` builds the Arm programs once more, about ten seconds a board
+  when nothing changed.
+- `ci/Containerfile` installs the Rust of Ferrocene too. The container
+  is x86-64 Linux, the one kind of machine on which Ferrocene's builds
+  are qualified.
+- Open, for the day a product buys it: whether our settings (size
+  optimisation, the program as one unit, overflow checks, no jump
+  tables) are inside the qualification, which the public documents do
+  not say; the lint `ferrocene::unvalidated` over the shipped code; the
+  board's use of `spin_loop`, which the user of Ferrocene verifies.
+- ADR 0006 and ADR 0008 refer to this record.

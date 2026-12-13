@@ -659,6 +659,19 @@ const HOISTED_FAULTS: &[(Fault, &str)] = &[(
     "riscv32-virt",
 )];
 
+/// A fault that the Rust of Ferrocene cannot build, and `cargo xtask
+/// qualifiable` must fail: the kernel uses a function of the library that
+/// came with Rust 1.98. Only the build matters; the scenarios are not run.
+const QUALIFIABLE_FAULTS: &[(Fault, &str)] = &[(
+    Fault {
+        about: "The kernel uses a function newer than the Rust of Ferrocene",
+        file: KERNEL,
+        original: "self.current.set(decision.run.unwrap_or(IDLE));",
+        seeded: "self.current.set(decision.run.map_or_default(|run| run));",
+    },
+    "mps2-an505",
+)];
+
 /// Faults in the tests of the constructs of the language, and
 /// `cargo xtask constructs` must fail. The board is only built for.
 const CONSTRUCT_FAULTS: &[(Fault, &str)] = &[
@@ -841,6 +854,11 @@ fn seeded_shell_faults() -> Result {
     caught_all(STACK_FAULTS, "stack", "the stack bound")?;
     caught_all(HOISTED_FAULTS, "hoisted", "the search for it")?;
     caught_all(
+        QUALIFIABLE_FAULTS,
+        "qualifiable",
+        "the build with the Rust of Ferrocene",
+    )?;
+    caught_all(
         CONSTRUCT_FAULTS,
         "constructs",
         "the check of the constructs",
@@ -967,6 +985,7 @@ pub fn apply() -> Result {
         SHELL_FAULTS,
         STACK_FAULTS,
         HOISTED_FAULTS,
+        QUALIFIABLE_FAULTS,
         CONSTRUCT_FAULTS,
         INJECTED_FAULTS,
     ];

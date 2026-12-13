@@ -19,6 +19,7 @@ The list of what is in our toolbox, down to the model number, so that anyone can
 |---|---|---|
 | Rust (stable) | 1.100.0 | `rust-toolchain.toml` |
 | Rust (nightly) | `nightly-2026-12-06` | `xtask/src/main.rs`; runs Miri only |
+| Rust (Ferrocene's) | 1.97.0 | `xtask/src/main.rs`; the Rust of Ferrocene 26.08, builds the Arm programs once more (ADR 0033) |
 | Lean 4 | 4.36.0 | `proofs/lean-toolchain` |
 | Aeneas | commit `7d2dc3990a5947c7769da8ef5e16c028fc49b592` | `proofs/lakefile.toml` and the checkout below |
 | Charon | commit `e24d723784bbaf54f33165d3b50ef1fe056de168` | Aeneas's `charon-pin` |
@@ -57,6 +58,8 @@ whose user mode it builds, and of the C library musl 1.2.5.
 # Rust: https://rustup.rs, then inside the repository the pinned toolchain
 # and targets install themselves. Miri needs a nightly:
 rustup toolchain install nightly-2026-12-06 --profile minimal --component miri --component rust-src
+# The Rust of Ferrocene, for `cargo xtask qualifiable`:
+rustup toolchain install 1.97.0 --profile minimal --target thumbv8m.main-none-eabi --target thumbv7em-none-eabi
 
 # Lean, QEMU, and what Aeneas needs to build
 brew install elan-init qemu opam make pkgconf

@@ -290,6 +290,13 @@ application. It comes after the phase with real hardware.
   one more stretch of the one entry, and the largest part is still open.
   The experiment is kept, with its checks, as a record and for a paper
   (ADR 0031 says why and what would be needed to go on).
+- Ready for a qualified compiler (ADR 0033, 2026-12-13): no certificate is
+  bought, but `cargo xtask qualifiable`, new in `ci`, builds every Arm
+  program with the Rust of the newest Ferrocene (1.97.0), with a planted
+  fault in `deep`. What the Arm programs use of `core` was compared with
+  Ferrocene's certified subset: 437 of 460 kinds are in it; the rest,
+  mostly iterator adapters in the kernel, is listed in `compiler.md`.
+  Ferrocene qualifies no 32-bit RISC-V target.
 
 ## The phase with real hardware (begun)
 

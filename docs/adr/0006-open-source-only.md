@@ -23,7 +23,9 @@ uses it chooses one of the two.
   safety-qualified Rust toolchain, is open source itself, but its qualified
   binaries and its certificate are a paid product, and DeRTOS does not need
   them. An adopter who needs them can switch without changing code
-  (ADR 0008).
+  (ADR 0008). Since ADR 0033 a product may buy the qualification of an
+  open-source tool for its certification; the tools of development and
+  of the checks stay free.
 - `cargo xtask deny` enforces this for Rust dependencies: only the licences
   listed in `deny.toml`, only crates.io as a source.
 - All checks run locally through `cargo xtask ci`. A hosted CI service may

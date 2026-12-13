@@ -93,7 +93,14 @@ const SOURCES: &[Check] = &[
 ];
 
 /// The build of what runs on a board.
-const BUILD: &[Check] = &[("build", "build the kernel for every board", build)];
+const BUILD: &[Check] = &[
+    ("build", "build the kernel for every board", build),
+    (
+        "qualifiable",
+        "check that the Arm programs build with the Rust of Ferrocene",
+        || qualifiable(None),
+    ),
+];
 
 /// The checks of what was built, the tests and the proofs.
 const RUNS: &[Check] = &[
@@ -284,6 +291,7 @@ fn main() {
         ("board", scenario) => device::check(scenario.as_deref()),
         ("inject", Some(board)) => inject::check(Some(&board)),
         ("stack", Some(board)) => stack::check(Some(&board)),
+        ("qualifiable", Some(board)) => qualifiable(Some(&board)),
         ("compiler", _) => compiler::check(),
         ("branches", board) => branches::check(board.as_deref(), args.next().as_deref()),
         ("trace", Some(accept)) if accept == "accept" => trace::accept(),
@@ -414,6 +422,55 @@ fn build() -> Result {
 /// Builds the first stage and every program of every scenario for `board`.
 fn build_board(board: &Board) -> Result {
     board.cargo(&["build", "--release"], &["--config", EMIT])
+}
+
+/// The Rust from which the newest release of Ferrocene, a toolchain
+/// qualified for safety-related use, is made (ADR 0033). A product that
+/// needs a certificate for its compiler builds with Ferrocene, so the
+/// programs of the Arm boards must build with this version too.
+const FERROCENE_RUST: &str = "1.97.0";
+
+/// Where `qualifiable` builds, apart from the build that is tested.
+const QUALIFIABLE_DIR: &str = "target/qualifiable";
+
+/// Builds every program of every Arm board, or of the one named, with
+/// `FERROCENE_RUST`. Ferrocene qualifies no RISC-V target that we use.
+fn qualifiable(name: Option<&str>) -> Result {
+    let arm = BOARDS.iter().chain([&DEVICE]);
+    let arm = arm.filter(|board| board.target.starts_with("thumb"));
+    let mut built = Vec::new();
+    for board in arm.filter(|board| name.is_none_or(|name| board.name == name)) {
+        let dir = root().join(QUALIFIABLE_DIR).join(board.name);
+        let rust = [
+            "run",
+            FERROCENE_RUST,
+            "cargo",
+            "build",
+            "--release",
+            "--ignore-rust-version",
+        ];
+        let place = ["--target", board.target, "--target-dir", path_str(&dir)?];
+        let choice = if board.name == DEVICE.name {
+            vec![(layout::CHOICE, board.name)]
+        } else {
+            Vec::new()
+        };
+        run_with(
+            &root(),
+            "rustup",
+            &[&rust[..], DEVICE_CRATES, &place].concat(),
+            &choice,
+        )?;
+        built.push(board.name);
+    }
+    if built.is_empty() {
+        return Err(format!("no Arm board is named {}", name.unwrap_or_default()).into());
+    }
+    println!(
+        "the programs of {} build with Rust {FERROCENE_RUST}",
+        built.join(", ")
+    );
+    Ok(())
 }
 
 /// Makes the build write LLVM's code of every program beside it, which

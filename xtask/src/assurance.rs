@@ -244,6 +244,17 @@ pub fn tools() -> Result {
             "Rust (nightly)",
             ("xtask".to_owned(), crate::MIRI_TOOLCHAIN.to_owned()),
         ),
+        (
+            "Rust (Ferrocene's)",
+            ("xtask".to_owned(), crate::FERROCENE_RUST.to_owned()),
+        ),
+        (
+            "Rust (Ferrocene's)",
+            says(
+                "rustup",
+                &["run", crate::FERROCENE_RUST, "rustc", "--version"],
+            )?,
+        ),
         ("Lean 4", file(Path::new("proofs/lean-toolchain"))?),
         ("Aeneas", file(Path::new("proofs/lakefile.toml"))?),
         ("Aeneas", checkout(&aeneas)?),

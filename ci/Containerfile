@@ -27,16 +27,20 @@ ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo ELAN_HOME=/opt/elan \
     OPAMROOT=/opt/opam OPAMROOTISOK=1 DERTOS_TOOLS=/opt/dertos-tools
 ENV PATH=/opt/cargo/bin:/opt/elan/bin:$PATH
 
-# Rust: the stable toolchain that builds everything, and the nightly that
-# runs Miri. The targets and components repeat rust-toolchain.toml. Miri
+# Rust: the stable toolchain that builds everything, the nightly that runs
+# Miri, and the Rust of Ferrocene, which builds the Arm programs once more
+# (ADR 0033). The targets and components repeat rust-toolchain.toml. Miri
 # prepares its copy of the standard library when it first runs: one prepared
 # here could not be replaced on the layered file system of a container.
 ARG RUST=1.100.0
 ARG MIRI_NIGHTLY=nightly-2026-12-06
+ARG FERROCENE_RUST=1.97.0
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "${RUST}" \
         --component clippy,rustfmt,llvm-tools \
         --target thumbv8m.main-none-eabi,thumbv7em-none-eabi,riscv32imac-unknown-none-elf \
-    && rustup toolchain install "${MIRI_NIGHTLY}" --profile minimal --component miri,rust-src
+    && rustup toolchain install "${MIRI_NIGHTLY}" --profile minimal --component miri,rust-src \
+    && rustup toolchain install "${FERROCENE_RUST}" --profile minimal \
+        --target thumbv8m.main-none-eabi,thumbv7em-none-eabi
 
 # Kani and the cargo tools.
 RUN cargo install --locked kani-verifier --version 0.68.0 \

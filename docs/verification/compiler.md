@@ -446,6 +446,35 @@ the core uses of it.
 A qualified compiler is not a proven one. The comparison on the targets
 stays worth running.
 
+ADR 0033 keeps that possible. `cargo xtask qualifiable` builds every
+program of the two Arm boards and of the device with Rust 1.97.0, from
+which Ferrocene 26.08 is made; Ferrocene qualifies both Arm targets and
+no 32-bit RISC-V target.
+
+What the Arm programs use of `core`, compared with what Ferrocene
+certifies (2026-12-13): the functions of `core` in the debugging
+information of every Arm program but `selftest` (460 kinds, inlined or
+not, after generic arguments were taken away), against the list of
+certified symbols in Ferrocene's library safety report (development
+branch, for Rust 1.102). 437 are in the list. Not in it:
+
+- iterator adapters: `flatten` with `min` and `fold`, `filter` with
+  `all` and `find`, `fold` over a range, and `fuse`, which `flatten`
+  uses. In the kernel: `regions_of`, `entry_of`, `intact`,
+  `images_intact`, and the earliest wake-up time in `enter`
+  (`crates/dertos-kernel/src/lib.rs`); the interrupt lines
+  (`crates/dertos-arch-cortex-m/src/nvic.rs`); printing numbers
+  (`crates/dertos-semihosting/src/lib.rs`). Each can be written as a
+  plain loop, which the proven core already does.
+- `core::hint::spin_loop` in the boards, which the user of Ferrocene
+  verifies in any case.
+- A handful that differ only in how their name is written.
+
+The proven core uses nothing outside the list. The comparison was made
+with `llvm-dwarfdump`, the published list and a script that is not kept:
+it is to be repeated with the compiler's own lint
+`ferrocene::unvalidated` when a product builds with Ferrocene.
+
 ## What comes next
 
 ADR 0031: DeRTOS qualifies its tools for its own use. This document
