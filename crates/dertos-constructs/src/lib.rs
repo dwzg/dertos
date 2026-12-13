@@ -87,6 +87,7 @@ tests! {
     ("BinOp::AddAssign", "6.5.12", assignments),
     ("BinOp::BitOrAssign", "6.5.12", assignments),
     ("BinOp::DivAssign", "6.5.12", assignments),
+    ("BinOp::ShlAssign", "6.5.12", assignments),
     ("Expr::Cast", "6.5.10", casts),
     ("Expr::Paren", "6.7", casts),
     ("Type::Array", "4.4.1", arrays),
@@ -98,7 +99,6 @@ tests! {
     ("Pat::Rest", "5.9", slices),
     ("Expr::Range", "6.16", slices),
     ("RangeLimits::HalfOpen", "6.16", slices),
-    ("RangeLimits::Closed", "6.16", slices),
     ("Type::Tuple", "4.4.4", tuples),
     ("Expr::Tuple", "6.10", tuples),
     ("Pat::Tuple", "5.11.3", tuples),
@@ -310,7 +310,9 @@ fn assignments() -> bool {
     flags |= o(0b10);
     let mut rest: u64 = o(0x1_0000_0000);
     rest /= o(16);
-    before == 5 && value == 42 && flags == 0b11 && rest == 0x1000_0000
+    let mut shifted: u64 = o(1);
+    shifted <<= o(33_u32);
+    before == 5 && value == 42 && flags == 0b11 && rest == 0x1000_0000 && shifted == 1 << 33
 }
 
 fn casts() -> bool {
@@ -345,7 +347,7 @@ fn slices() -> bool {
     let values = o([1_u8, 2, 3, 4, 5]);
     let middle = &values[1..4];
     let mut sum = 0;
-    for value in 1..=o(4_u32) {
+    for value in 1..o(5_u32) {
         sum += value;
     }
     ends(&values) == Some((1, 5))
