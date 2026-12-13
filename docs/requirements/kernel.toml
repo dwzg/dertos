@@ -747,6 +747,23 @@ old system where the place holds a system that is older than may start."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-BOOT-006"
+title = "What the first stage keeps survives a loss of power at any moment"
+text = """
+The first stage keeps its two words (REQ-BOOT-005) in records of four \
+words in two pages of flash: the two words, a number one higher than that \
+of the record before, and the CRC-32C of the three. At a start it reads \
+the whole record with the highest number, or zero for both words if there \
+is none. It writes a record only when what it keeps changes: into the \
+first place after the newest record that reads as erased; if the record \
+does not read back as written there, into the next such place; and if no \
+place is left, into the first place of the other page, which it erases \
+first. So a loss of power while it writes or erases, at any moment, and a \
+record that the flash does not take, leave what it kept before or what it \
+was keeping."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-UPD-001"
 title = "Only a system that is there and not older than allowed starts"
 text = """

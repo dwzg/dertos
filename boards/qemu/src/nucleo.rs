@@ -314,11 +314,10 @@ fn fast() {
 /// interrupt of its alarm on. Its settings outlive a reset: they are made
 /// anew at every start.
 fn clock() {
-    set(PWR_DBPR, DBP, DBP);
+    backup();
     set(RCC_BDCR, LSEON, LSERDY);
     change(RCC_BDCR, RTCSEL, RTCSEL_LSE);
     set(RCC_BDCR, RTCEN, 0);
-    set(RCC_APB3ENR, RTCAPBEN, RTCAPBEN);
     set(RCC_SRDAMR, RTCAPBAMEN, 0);
     for key in RTC_KEYS {
         write(RTC_WPR, key);
@@ -337,6 +336,15 @@ fn clock() {
     set(DBGMCU_APB3FZR, DBG_RTC_STOP, 0);
     set(DBGMCU_CR, DBG_STOP, 0);
     change(PWR_CR1, LPMS, LPMS_STOP_1);
+}
+
+/// Lets the backup domain be written: the real-time clock, and the backup
+/// registers that hold the words that a system leaves for the first stage
+/// (ADR 0037). The first stage calls this before it reads them.
+pub fn backup() {
+    set(RCC_AHB3ENR, PWREN, PWREN);
+    set(PWR_DBPR, DBP, DBP);
+    set(RCC_APB3ENR, RTCAPBEN, RTCAPBEN);
 }
 
 /// Gives the processor 160 MHz, the kernel its clock, the UART its pin and

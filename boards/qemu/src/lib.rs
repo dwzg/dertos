@@ -118,6 +118,9 @@ pub fn prepare() {
     nucleo::start();
 }
 
+#[cfg(nucleo)]
+pub use nucleo::backup;
+
 /// Declares the kernel image of the scenario `$name`: the tables of its
 /// system, the kernel for them, and the two functions that the reset code
 /// and the trap handler call.

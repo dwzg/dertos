@@ -108,6 +108,9 @@ run after the trial began, and so is the system on trial.
   signature. Of the other three, the first place has the first stage in
   two (5.2 KiB of 8) and the two words that it keeps in the third; the
   second place has the words that a system leaves in its first page.
+  (Since ADR 0037 the first stage has 8 KiB on every board and keeps its
+  words as records in the pages up to the list; on the device the words
+  that a system leaves are in the chip's backup registers.)
 - **An image must lie in the place of its list.** A signed list that is
   copied to the other place names images that are not there, and is a
   bad list: one system is not found twice.
@@ -182,7 +185,9 @@ run after the trial began, and so is the system on trial.
 - **It does not write flash.** On the emulated boards the words are
   plain memory, written a word at a time. Replacing what is kept as a
   whole or not at all needs two copies and a way to tell which is whole,
-  on real flash (hardware phase).
+  on real flash (hardware phase). Done since: ADR 0037 keeps them as a
+  log of records with a number and a checksum in two pages, on every
+  board, and writes them with a flash driver on the device.
 - **Nothing protects the words that the first stage keeps** in an
   emulator. On a device they must be writable by the first stage only,
   like the first stage itself (ADR 0029). A bit that changes in them is

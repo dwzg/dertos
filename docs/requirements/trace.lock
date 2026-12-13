@@ -803,6 +803,20 @@ TESTS = "crates/dertos-boot/src/lib.rs: fn an_update_that_is_not_called_good_is_
 TESTS = "crates/dertos-boot/src/lib.rs: fn what_the_system_left_is_taken_back_before_anything_is_kept"
 TESTS = "crates/dertos-boot/src/lib.rs: fn when_no_system_starts_each_place_has_its_reason"
 
+[REQ-BOOT-006]
+requirement = "689964c59c2a3fd7"
+IMPLEMENTS = "boards/qemu/update/src/flash.rs: fn erase"
+IMPLEMENTS = "boards/qemu/update/src/flash.rs: fn program"
+IMPLEMENTS = "crates/dertos-boot/src/pages.rs: fn keep"
+IMPLEMENTS = "crates/dertos-boot/src/pages.rs: fn kept"
+TESTS = "boards/qemu/tasks/src/bin/updated-judge.rs: fn main"
+TESTS = "crates/dertos-boot/src/pages.rs: fn a_loss_of_power_leaves_the_old_words_or_the_new"
+TESTS = "crates/dertos-boot/src/pages.rs: fn a_record_that_the_flash_does_not_take_goes_elsewhere"
+TESTS = "crates/dertos-boot/src/pages.rs: fn a_record_with_a_bit_changed_is_not_whole"
+TESTS = "crates/dertos-boot/src/pages.rs: fn erased_flash_holds_no_record"
+TESTS = "crates/dertos-boot/src/pages.rs: fn keeping_what_is_kept_writes_nothing"
+TESTS = "crates/dertos-boot/src/pages.rs: fn what_is_kept_is_read_back"
+
 [REQ-UPD-001]
 requirement = "2fcdb3aba281624a"
 IMPLEMENTS = "crates/dertos-core/src/update.rs: fn start"

@@ -133,9 +133,9 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
     (
         Fault {
             about: "The first stage does not keep which version is on trial",
-            file: FIRST_STAGE,
-            original: "            core::ptr::write_volatile(kept.add(1), trial);\n",
-            seeded: "",
+            file: "crates/dertos-boot/src/pages.rs",
+            original: "        kept.trial,\n        number,\n        check([kept.least, kept.trial, number]),",
+            seeded: "        0,\n        number,\n        check([kept.least, 0, number]),",
         },
         "riscv32-virt",
     ),
@@ -778,6 +778,9 @@ const NOT_MUTATED: &[&str] = &[
     // is nothing whether the wake-up time is now or has passed.
     "replace < with <= in bound$",
     "replace < with <= in span$",
+    // And of two records with the same number, of which the first stage
+    // writes none, either is the newest.
+    "replace > with >= in newest$",
     // And of two equal times either is the earlier.
     "replace < with <= in expiry$",
     "replace < with <= in sooner$",

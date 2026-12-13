@@ -27,16 +27,17 @@ pub struct Board {
     pub own: &'static [&'static str],
 }
 
-/// The pages that the first stage is linked into, at the start of the
-/// flash.
-const FIRST: u32 = 2;
+/// The bytes that the first stage is linked into, at the start of the
+/// flash: two pages of the emulated boards, one of the device.
+const FIRST: u32 = 8 * KIB;
 
 /// The pages that each of the two places for a system has before the
 /// system (ADR 0030). The last is for the list of the images of the system
 /// and its signature. The others are, in the first place, the first stage
-/// and then what it keeps; in the second place, the words that a system
-/// leaves for the first stage, then the list of a system that has been
-/// received and is not installed yet, then nothing.
+/// and then the two pages in which it keeps its words (ADR 0037); in the
+/// second place, the words that a system leaves for the first stage where
+/// a board has no other place for them, then the list of a system that has
+/// been received and is not installed yet, then nothing.
 const HEAD: u32 = 4;
 
 /// The private key that signs the systems of the emulated boards, which
@@ -69,19 +70,27 @@ impl Board {
         }
     }
 
+    /// Where the head of `place` begins, and how many bytes it has.
+    pub fn head(&self, place: u32) -> (u32, u32) {
+        (self.half(place).0, self.pages(HEAD))
+    }
+
     /// What the first stage is linked into: the start of the flash, and
     /// the RAM, which it leaves to the kernel that it starts.
     pub fn first(&self) -> Link {
         Link {
-            flash: memory(self.machine.flash.base, self.pages(FIRST)),
+            flash: memory(self.machine.flash.base, FIRST),
             ram: self.machine.ram,
         }
     }
 
     /// Where the first stage keeps the oldest version that may start and
-    /// the version on trial, a word each: after itself.
-    pub fn kept(&self) -> u32 {
-        self.machine.flash.base.saturating_add(self.pages(FIRST))
+    /// the version on trial, and how many bytes it has for them: from
+    /// after itself to the list of the first place, in two pages of records
+    /// (ADR 0037).
+    pub fn kept(&self) -> (u32, u32) {
+        let begin = self.machine.flash.base.saturating_add(FIRST);
+        (begin, self.list(0).0.saturating_sub(begin))
     }
 
     /// Where the list of the images of the system in `place` is, and
@@ -91,15 +100,22 @@ impl Board {
         (begin.saturating_add(self.pages(HEAD - 1)), end)
     }
 
-    /// Where the words are that a system leaves for the first stage.
+    /// Where the words are that a system leaves for the first stage: the
+    /// device `words`.
     pub fn words(&self) -> u32 {
-        self.half(1).0
+        let words = self
+            .machine
+            .devices
+            .iter()
+            .find(|device| device.name == "words");
+        words.map_or(0, |words| words.registers.base)
     }
 
     /// Where the emulator puts the list and the signature of the system
-    /// that the scenario `update` installs.
+    /// that the scenario `update` installs: the second page of the second
+    /// place.
     pub fn staged(&self) -> u32 {
-        self.words().saturating_add(self.pages(1))
+        self.half(1).0.saturating_add(self.pages(1))
     }
 
     /// The scenarios that are built for this board.
@@ -195,9 +211,11 @@ const BOARDS: &[Board] = &[
     // 32 768 Hz and runs on in Stop. Its two sleep states, with the waking
     // times of the emulated boards, which the chip beats, are the Sleep
     // mode with the flash powered down and Stop 1 (ADR 0036). Its flash
-    // erases 8 KiB at once; no driver is written for it yet, so the
-    // scenario that writes flash does not run on this board (`cargo xtask
-    // board`). The UART is the one that the debug probe of the board
+    // erases 8 KiB at once, and the first stage keeps its words there
+    // with a driver of its own (ADR 0037). The words that a system leaves
+    // for the first stage are in the backup registers of the chip, which
+    // a reset leaves as they are. The UART is the one that the debug
+    // probe of the board
     // passes on to its USB port. The independent watchdog has a clock of
     // its own and runs in every sleep state, as the chip leaves the
     // factory (ADR 0034).
@@ -211,7 +229,12 @@ const BOARDS: &[Board] = &[
             clock_hz: 32_768,
             devices: &[
                 uart(0x4001_3800, 0x400, 61),
-                words(NUCLEO_FLASH, 8 * KIB),
+                Device {
+                    name: "words",
+                    registers: memory(0x4600_7D00, 32),
+                    line: None,
+                    depth: SLEEPS.len(),
+                },
                 update(NUCLEO_FLASH, 8 * KIB),
                 Device {
                     name: "watchdog",

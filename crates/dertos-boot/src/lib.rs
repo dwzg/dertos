@@ -26,6 +26,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod pages;
+
 use dertos_core::update::{self, Slot};
 pub use dertos_core::update::{Kept, Said};
 use dertos_core::{lms, sha256};

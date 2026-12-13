@@ -64,11 +64,8 @@ fn main() {
          const SIGNATURE: u32 = {signature};\n\
          /// The two places for a system: where the list of its images is,\n\
          /// and where the place ends.\n\
-         const PLACES: [(u32, u32); 2] = {:#x?};\n\
-         /// Where the first stage keeps two words.\n\
-         const KEPT: usize = {:#x};\n",
+         const PLACES: [(u32, u32); 2] = {:#x?};\n",
         [board.list(0), board.list(1)],
-        board.kept(),
     );
     fs::write(out.join("first.rs"), first).expect("a file can be written");
     // What the kernel image has to know of the machine.

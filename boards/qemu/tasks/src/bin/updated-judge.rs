@@ -16,6 +16,7 @@ dertos_user::task!(main);
 const VERSION: u32 = 2;
 
 // TESTS: REQ-BOOT-005
+// TESTS: REQ-BOOT-006
 // TESTS: REQ-UPD-001
 // TESTS: REQ-UPD-002
 // TESTS: REQ-UPD-003

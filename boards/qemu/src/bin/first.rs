@@ -11,8 +11,11 @@
 //! that a scenario prints what it printed before there was a first stage.
 //!
 //! On a device this program and the words that it keeps are what must not
-//! change: they lie in flash that is protected against writing. Nothing
-//! protects them in an emulator, where they are plain memory.
+//! change: they lie in flash that is to be protected against writing by any
+//! other program. Nothing protects them in an emulator, where they are
+//! plain memory. The words are kept as records in two pages, so that a
+//! loss of power while they are written leaves the old ones or the new
+//! (`dertos_boot::pages`, ADR 0037).
 
 #![no_std]
 #![no_main]
@@ -25,8 +28,9 @@ use core::slice;
 
 // Linked for the reset code and the panic handler.
 use dertos_board_qemu as _;
+use dertos_boot::pages::{self, Pages, Record};
 use dertos_boot::{Found, Kept, Refusal, Said, Words, check, start};
-use dertos_qemu_update::{said, tell};
+use dertos_qemu_update::{SLOTS, erase_page, record, said, tell, write_record};
 use dertos_semihosting::{Console, exit};
 
 #[cfg(target_arch = "arm")]
@@ -34,7 +38,7 @@ use dertos_arch_cortex_m::first::enter;
 #[cfg(target_arch = "riscv32")]
 use dertos_arch_riscv32::first::enter;
 
-// `KEY`, `SIGNATURE`, `PLACES` and `KEPT`.
+// `KEY`, `SIGNATURE` and `PLACES`.
 include!(concat!(env!("OUT_DIR"), "/first.rs"));
 
 /// The length of a list.
@@ -60,21 +64,31 @@ fn found((list, end): (u32, u32)) -> Result<Found, Refusal> {
     check(&KEY, listed, signature, flash)
 }
 
-/// The words of an emulated board: two that only this program has, and
-/// those that the systems have too.
+/// The words of a board: those that only this program has, in two pages
+/// after it, and those that the systems have too.
 struct Memory;
+
+impl Pages for Memory {
+    fn slots(&self) -> usize {
+        SLOTS
+    }
+
+    fn read(&self, page: usize, slot: usize) -> Record {
+        record(page, slot)
+    }
+
+    fn write(&mut self, page: usize, slot: usize, record: Record) {
+        write_record(page, slot, record);
+    }
+
+    fn erase(&mut self, page: usize) {
+        erase_page(page);
+    }
+}
 
 impl Words for Memory {
     fn kept(&self) -> Kept {
-        let kept = KEPT as *const u32;
-        // SAFETY: the two words after this program are its own.
-        let (least, trial) = unsafe {
-            (
-                core::ptr::read_volatile(kept),
-                core::ptr::read_volatile(kept.add(1)),
-            )
-        };
-        Kept { least, trial }
+        pages::kept(self)
     }
 
     fn said(&self) -> Said {
@@ -86,15 +100,8 @@ impl Words for Memory {
         tell(trial);
     }
 
-    /// Two words are written one after the other: an emulated board
-    /// loses no power in between.
-    fn keep(&mut self, Kept { least, trial }: Kept) {
-        let kept = KEPT as *mut u32;
-        // SAFETY: as in `kept`.
-        unsafe {
-            core::ptr::write_volatile(kept, least);
-            core::ptr::write_volatile(kept.add(1), trial);
-        }
+    fn keep(&mut self, kept: Kept) {
+        pages::keep(self, kept);
     }
 }
 
@@ -111,6 +118,8 @@ fn why(refusal: Refusal) -> &'static str {
 // IMPLEMENTS: REQ-BOOT-005
 #[unsafe(no_mangle)]
 extern "C" fn dertos_init() {
+    #[cfg(nucleo)]
+    dertos_board_qemu::backup();
     let [first, second] = PLACES.map(found);
     match start(&mut Memory, first, second) {
         // SAFETY: the kernel of a signed system is linked where the list

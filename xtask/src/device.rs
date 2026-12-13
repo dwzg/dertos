@@ -288,14 +288,16 @@ fn hex(pieces: &[(u32, Vec<u8>)]) -> String {
 
 /// Writes `system`, the one of `scenario`, to the flash of the device,
 /// all but its first stage: every image and its trailer, the list with
-/// its signature, and zero for the words that the first stage keeps and
-/// for those that a system leaves it, which erased flash would not read
-/// as.
+/// its signature, and erased pages where the first stage keeps its words
+/// and over the head of the second place, as on a new device (ADR 0037).
 fn flash(scenario: &str, system: &Loaded) -> Result {
     let (board, laid_out) = (&DEVICE, DEVICE.laid_out());
+    let erased = |(start, size): (u32, u32)| -> Result<_> {
+        Ok((start, vec![ERASED; usize::try_from(size)?]))
+    };
     let mut pieces = vec![
-        (laid_out.kept(), vec![0; 16]),
-        (laid_out.words(), vec![0; 16]),
+        erased(laid_out.kept())?,
+        erased(laid_out.head(1))?,
         (system.list.1, fs::read(&system.list.0)?),
     ];
     for (program, region) in system.programs.iter().zip(regions(board, scenario).0) {
@@ -311,6 +313,9 @@ fn flash(scenario: &str, system: &Loaded) -> Result {
     let download = [&["download"], board.machine, &download].concat();
     run(&root(), board.runner, &download)
 }
+
+/// What a byte of flash reads as when it is erased.
+const ERASED: u8 = 0xFF;
 
 /// The debug probe, told to start the first stage of `system`, the one
 /// of `scenario`, once all of it is in the flash of the device.

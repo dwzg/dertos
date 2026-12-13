@@ -12,13 +12,21 @@
 //! received both; [`install`] writes the list to where the first stage
 //! looks for it.
 //!
+//! On the NUCLEO-U575ZI-Q the words are in the backup registers of the
+//! chip, which keep what they hold through a reset and lose it with the
+//! power: so a system that the power fails under has said nothing (ADR
+//! 0037). The first stage keeps its own words in the flash after itself,
+//! in two pages of records (`dertos_boot::pages`); this library reads,
+//! writes and erases them, on the device with its flash driver.
+//!
 //! A task contains no unsafe code (ADR 0014), and memory at an address is
 //! not reached without. So this library does it for the task, behind
 //! functions that are safe to call: on the machine that it is built for,
 //! the addresses that it reads and writes are these words and pages, and
 //! no memory of any program. The kernel stops a task that calls them
 //! without having been given the device `words` or `update`. The first
-//! stage and the kernel image of a board use the same functions.
+//! stage and the kernel image of a board use the same functions; only the
+//! first stage uses those of its pages.
 
 #![no_std]
 #![allow(
@@ -27,8 +35,11 @@
 )]
 #![cfg(any(target_arch = "arm", target_arch = "riscv32"))]
 
-// `WORDS`, `STAGED` and `LIST`.
+// `WORDS`, `STAGED`, `LIST`, `KEPT` and `KEPT_PAGE`.
 include!(concat!(env!("OUT_DIR"), "/update.rs"));
+
+#[cfg(nucleo)]
+mod flash;
 
 /// The words, in their order.
 const WANTED: usize = 0;
@@ -100,6 +111,59 @@ pub fn tell(trial: u32) {
     write(WANTED, 0);
     write(GOOD, 0);
     write(TRIAL, trial);
+}
+
+/// The bytes of a record in the pages of the first stage.
+const RECORD: usize = 16;
+
+/// For the first stage: how many records each of its two pages holds.
+pub const SLOTS: usize = KEPT_PAGE / RECORD;
+
+/// Where `slot` of `page` is, if there is such a slot.
+fn place(page: usize, slot: usize) -> Option<usize> {
+    let offset = page
+        .wrapping_mul(KEPT_PAGE)
+        .wrapping_add(slot.wrapping_mul(RECORD));
+    (page < 2 && slot < SLOTS).then(|| KEPT.wrapping_add(offset))
+}
+
+/// For the first stage: the record in `slot` of `page`, or zeros if there
+/// is no such slot.
+pub fn record(page: usize, slot: usize) -> [u32; 4] {
+    let Some(place) = place(page, slot) else {
+        return [0; 4];
+    };
+    // SAFETY: the four words are in one of the pages; see the crate.
+    [0, 1, 2, 3].map(|word| unsafe { core::ptr::read_volatile((place as *const u32).add(word)) })
+}
+
+/// For the first stage: writes `record` into `slot` of `page`, which
+/// reads as erased.
+pub fn write_record(page: usize, slot: usize, record: [u32; 4]) {
+    let Some(place) = place(page, slot) else {
+        return;
+    };
+    #[cfg(nucleo)]
+    flash::program(place, record);
+    #[cfg(not(nucleo))]
+    for (word, value) in record.into_iter().enumerate() {
+        // SAFETY: as in `record`.
+        unsafe { core::ptr::write_volatile((place as *mut u32).add(word), value) };
+    }
+}
+
+/// For the first stage: erases `page`.
+pub fn erase_page(page: usize) {
+    let Some(place) = place(page, 0) else {
+        return;
+    };
+    #[cfg(nucleo)]
+    flash::erase(place);
+    #[cfg(not(nucleo))]
+    for word in 0..KEPT_PAGE / 4 {
+        // SAFETY: as in `record`; `word` is inside the page.
+        unsafe { core::ptr::write_volatile((place as *mut u32).add(word), u32::MAX) };
+    }
 }
 
 /// For the kernel image of a board: whether the first stage has something

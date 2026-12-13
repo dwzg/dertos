@@ -22,6 +22,11 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     println!("cargo:rerun-if-changed=../layout.rs");
 
+    println!("cargo:rustc-check-cfg=cfg(nucleo)");
+    if board.name == "nucleo-u575" {
+        println!("cargo:rustc-cfg=nucleo");
+    }
+    let (kept, size) = board.kept();
     let constants = format!(
         "/// Where the words are.\n\
          const WORDS: usize = {:#x};\n\
@@ -30,10 +35,15 @@ fn main() {
          const STAGED: usize = {:#x};\n\
          /// Where the first stage looks for the list of the system in the\n\
          /// second place.\n\
-         const LIST: usize = {:#x};\n",
+         const LIST: usize = {:#x};\n\
+         /// Where the first stage keeps its own words: two pages of\n\
+         /// `KEPT_PAGE` bytes.\n\
+         const KEPT: usize = {kept:#x};\n\
+         const KEPT_PAGE: usize = {:#x};\n",
         board.words(),
         board.staged(),
         board.list(1).0,
+        size / 2,
     );
     fs::write(out.join("update.rs"), constants).expect("the constants can be written");
 }

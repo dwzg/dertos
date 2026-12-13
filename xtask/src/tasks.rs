@@ -34,6 +34,10 @@ const EXCEPTIONS: &[(&str, &str)] = &[
         "the words that a system leaves for the first stage, which a task that has them reads and writes",
     ),
     (
+        "boards/qemu/update/src/flash.rs",
+        "the registers of the device's flash and the flash itself, which the first stage writes",
+    ),
+    (
         "boards/qemu/i2c/src/lib.rs",
         "the registers of the I2C bus, which a task that has it writes to",
     ),
