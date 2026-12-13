@@ -1,17 +1,10 @@
-# The part of `core` that Ferrocene certifies, from https://public-docs.ferrocene.dev/main/certification/library/safety-report/subset.html
-# (MIT OR Apache-2.0), written by `cargo xtask certified <page>`.
+# The part of `core` that Ferrocene certifies, from https://github.com/ferrocene/ferrocene/blob/release/1.97/ferrocene/doc/symbol-report.csv
+# (MIT OR Apache-2.0), written by `cargo xtask certified-list <file>`.
 <! as core::fmt::Debug>::fmt
 <! as core::fmt::Display>::fmt
 <&'b str as core::str::pattern::Pattern>::into_searcher
 <&'b str as core::str::pattern::Pattern>::is_prefix_of
 <&'b str as core::str::pattern::Pattern>::is_suffix_of
-<&'b str as core::str::pattern::Pattern>::strip_suffix_of
-<&A as core::alloc::Allocator>::allocate
-<&A as core::alloc::Allocator>::allocate_zeroed
-<&A as core::alloc::Allocator>::deallocate
-<&A as core::alloc::Allocator>::grow
-<&A as core::alloc::Allocator>::grow_zeroed
-<&A as core::alloc::Allocator>::shrink
 <&T as core::borrow::Borrow<T>>::borrow
 <&T as core::convert::AsRef<U>>::as_ref
 <&T as core::fmt::Binary>::fmt
@@ -1375,6 +1368,7 @@
 <&usize as core::ops::bit::Shr<usize>>::shr
 <() as core::default::Default>::default
 <() as core::fmt::Debug>::fmt
+<() as core::unit::IsUnit>::is_unit
 <(A, Z, Y, X, W, V, U, T) as core::fmt::Debug>::fmt
 <(B, A, Z, Y, X, W, V, U, T) as core::fmt::Debug>::fmt
 <(C, B, A, Z, Y, X, W, V, U, T) as core::fmt::Debug>::fmt
@@ -1403,19 +1397,14 @@
 <*const T as core::fmt::Pointer>::fmt
 <*mut T as core::fmt::Debug>::fmt
 <*mut T as core::fmt::Pointer>::fmt
-<<T as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::DropGuard<'a, T, A> as core::ops::drop::Drop>::drop
-<<alloc::vec::into_iter::IntoIter<T, A> as core::ops::drop::Drop>::drop::DropGuard<'_, T, A> as core::ops::drop::Drop>::drop
 <A as core::iter::traits::iterator::SpecIterEq<B>>::spec_iter_eq
-<A as core::slice::cmp::SliceOrd>::compare
 <A as core::slice::cmp::SlicePartialEq<B>>::equal_same_length
 <I as core::iter::adapters::filter::SpecAssumeCount>::assume_count_le_upper_bound
 <I as core::iter::traits::collect::IntoIterator>::into_iter
-<I as core::iter::traits::double_ended::DoubleEndedIterator::advance_back_by::SpecAdvanceBackBy>::spec_advance_back_by
 <I as core::iter::traits::iterator::Iterator::advance_by::SpecAdvanceBy>::spec_advance_by
 <T as core::array::SpecArrayClone>::clone
 <T as core::array::equality::SpecArrayEq<Other, N>>::spec_eq
 <T as core::array::equality::SpecArrayEq<Other, N>>::spec_ne
-<T as core::array::iter::iter_inner::SpecPolymorphicIterClone<N>>::spec_clone::clone_into_new
 <T as core::borrow::Borrow<T>>::borrow
 <T as core::borrow::BorrowMut<T>>::borrow_mut
 <T as core::convert::From<T>>::from
@@ -1423,7 +1412,7 @@
 <T as core::convert::TryFrom<U>>::try_from
 <T as core::convert::TryInto<U>>::try_into
 <T as core::iter::adapters::step_by::SpecRangeSetup<T>>::setup
-<T as core::slice::cmp::SliceContains>::slice_contains
+<T as core::unit::IsUnit>::is_unit
 <[T] as core::convert::AsMut<[T]>>::as_mut
 <[T] as core::convert::AsRef<[T]>>::as_ref
 <[T] as core::fmt::Debug>::fmt
@@ -1437,45 +1426,7 @@
 <[core::mem::maybe_uninit::MaybeUninit<T>]>::assume_init_drop
 <[core::mem::maybe_uninit::MaybeUninit<T>]>::assume_init_mut
 <[core::mem::maybe_uninit::MaybeUninit<T>]>::assume_init_ref
-<[core::mem::maybe_uninit::MaybeUninit<T>]>::write_copy_of_slice
 <[u8] as core::slice::specialize::SpecFill<u8>>::spec_fill
-<alloc::alloc::Global as core::alloc::Allocator>::allocate
-<alloc::alloc::Global as core::alloc::Allocator>::allocate_zeroed
-<alloc::alloc::Global as core::alloc::Allocator>::deallocate
-<alloc::alloc::Global as core::alloc::Allocator>::grow
-<alloc::alloc::Global as core::alloc::Allocator>::shrink
-<alloc::alloc::Global as core::clone::Clone>::clone
-<alloc::alloc::Global as core::default::Default>::default
-<alloc::alloc::Global as core::fmt::Debug>::fmt
-<alloc::borrow::Cow<'_, B> as core::ops::deref::Deref>::deref
-<alloc::boxed::Box<F, A> as core::ops::function::Fn<Args>>::call
-<alloc::boxed::Box<F, A> as core::ops::function::FnOnce<Args>>::call_once
-<alloc::boxed::Box<T, A> as core::ops::drop::Drop>::drop
-<alloc::collections::TryReserveError as core::convert::From<alloc::collections::TryReserveErrorKind>>::from
-<alloc::collections::TryReserveErrorKind as core::clone::Clone>::clone
-<alloc::ffi::c_str::CString as core::ops::drop::Drop>::drop
-<alloc::ffi::c_str::NulError as core::clone::Clone>::clone
-<alloc::ffi::c_str::NulError as core::cmp::Eq>::assert_fields_are_eq
-<alloc::ffi::c_str::NulError as core::cmp::PartialEq>::eq
-<alloc::ffi::c_str::NulError as core::fmt::Debug>::fmt
-<alloc::raw_vec::RawVec<T, A> as core::ops::drop::Drop>::drop
-<alloc::rcs::arc::Arc<T, A> as core::clone::Clone>::clone
-<alloc::rcs::arc::Arc<T, A> as core::ops::deref::Deref>::deref
-<alloc::rcs::arc::Arc<T, A> as core::ops::drop::Drop>::drop
-<alloc::rcs::arc::Weak<T, A> as core::ops::drop::Drop>::drop
-<alloc::vec::Vec<T, A> as alloc::vec::spec_extend::SpecExtend<&'a T, core::slice::iter::Iter<'a, T>>>::spec_extend
-<alloc::vec::Vec<T, A> as core::clone::Clone>::clone
-<alloc::vec::Vec<T, A> as core::clone::Clone>::clone_from
-<alloc::vec::Vec<T, A> as core::iter::traits::collect::Extend<&'a T>>::extend
-<alloc::vec::Vec<T, A> as core::iter::traits::collect::IntoIterator>::into_iter
-<alloc::vec::Vec<T, A> as core::ops::deref::Deref>::deref
-<alloc::vec::Vec<T, A> as core::ops::drop::Drop>::drop
-<alloc::vec::Vec<T, A> as core::ops::index::Index<I>>::index
-<alloc::vec::Vec<T> as core::default::Default>::default
-<alloc::vec::Vec<T> as core::iter::traits::collect::FromIterator<T>>::from_iter
-<alloc::vec::into_iter::IntoIter<T, A> as core::iter::traits::iterator::Iterator>::next
-<alloc::vec::into_iter::IntoIter<T, A> as core::iter::traits::iterator::Iterator>::size_hint
-<alloc::vec::into_iter::IntoIter<T, A> as core::ops::drop::Drop>::drop
 <bool as core::default::Default>::default
 <bool as core::fmt::Debug>::fmt
 <bool as core::fmt::Display>::fmt
@@ -1499,7 +1450,6 @@
 <char as core::str::pattern::Pattern>::into_searcher
 <char as core::str::pattern::Pattern>::is_prefix_of
 <char as core::str::pattern::Pattern>::is_suffix_of
-<char as core::str::pattern::Pattern>::strip_suffix_of
 <core::alloc::layout::Layout as core::clone::Clone>::clone
 <core::alloc::layout::Layout as core::cmp::Eq>::assert_fields_are_eq
 <core::alloc::layout::Layout as core::cmp::PartialEq>::eq
@@ -1509,6 +1459,8 @@
 <core::any::TypeId as core::cmp::Eq>::assert_fields_are_eq
 <core::any::TypeId as core::cmp::Ord>::cmp
 <core::any::TypeId as core::cmp::PartialEq>::eq
+<core::any::TypeId as core::cmp::PartialEq>::eq::compiletime
+<core::any::TypeId as core::cmp::PartialEq>::eq::runtime
 <core::any::TypeId as core::cmp::PartialOrd>::partial_cmp
 <core::any::TypeId as core::fmt::Debug>::fmt
 <core::array::Guard<'_, T> as core::ops::drop::Drop>::drop
@@ -1534,6 +1486,7 @@
 <core::array::iter::IntoIter<T, N> as core::ops::drop::Drop>::drop
 <core::array::iter::iter_inner::PolymorphicIter<DATA> as core::ops::drop::Drop>::drop
 <core::array::iter::iter_inner::PolymorphicIter<[core::mem::maybe_uninit::MaybeUninit<T>; N]> as core::clone::Clone>::clone
+<core::array::iter::iter_inner::PolymorphicIter<[core::mem::maybe_uninit::MaybeUninit<T>; N]> as core::clone::Clone>::clone::clone_into_new
 <core::array::iter::iter_inner::PolymorphicIter<[core::mem::maybe_uninit::MaybeUninit<T>]> as core::fmt::Debug>::fmt
 <core::ascii::EscapeDefault as core::clone::Clone>::clone
 <core::ascii::EscapeDefault as core::fmt::Debug>::fmt
@@ -1544,6 +1497,7 @@
 <core::ascii::EscapeDefault as core::iter::traits::iterator::Iterator>::next
 <core::ascii::EscapeDefault as core::iter::traits::iterator::Iterator>::size_hint
 <core::ascii::ascii_char::AsciiChar as core::clone::Clone>::clone
+<core::ascii::ascii_char::AsciiChar as core::cmp::Eq>::assert_fields_are_eq
 <core::ascii::ascii_char::AsciiChar as core::cmp::Ord>::cmp
 <core::ascii::ascii_char::AsciiChar as core::cmp::PartialEq>::eq
 <core::ascii::ascii_char::AsciiChar as core::cmp::PartialOrd>::partial_cmp
@@ -1552,9 +1506,9 @@
 <core::ascii::ascii_char::AsciiChar as core::fmt::Debug>::fmt::backslash
 <core::ascii::ascii_char::AsciiChar as core::fmt::Display>::fmt
 <core::ascii::ascii_char::AsciiChar as core::hash::Hash>::hash
-<core::byte_str::ByteStr as core::fmt::Debug>::fmt
-<core::byte_str::ByteStr as core::ops::deref::Deref>::deref
-<core::byte_str::ByteStr as core::ops::deref::DerefMut>::deref_mut
+<core::bstr::ByteStr as core::fmt::Debug>::fmt
+<core::bstr::ByteStr as core::ops::deref::Deref>::deref
+<core::bstr::ByteStr as core::ops::deref::DerefMut>::deref_mut
 <core::cell::BorrowError as core::fmt::Debug>::fmt
 <core::cell::BorrowError as core::fmt::Display>::fmt
 <core::cell::BorrowMutError as core::fmt::Debug>::fmt
@@ -1590,11 +1544,16 @@
 <core::char::decode::DecodeUtf16Error as core::cmp::PartialEq>::eq
 <core::char::decode::DecodeUtf16Error as core::fmt::Debug>::fmt
 <core::cmp::Ordering as core::clone::Clone>::clone
+<core::cmp::Ordering as core::cmp::Eq>::assert_fields_are_eq
 <core::cmp::Ordering as core::cmp::Ord>::cmp
 <core::cmp::Ordering as core::cmp::PartialEq>::eq
 <core::cmp::Ordering as core::cmp::PartialOrd>::partial_cmp
 <core::cmp::Ordering as core::fmt::Debug>::fmt
 <core::cmp::Ordering as core::hash::Hash>::hash
+<core::convert::Infallible as core::clone::Clone>::clone
+<core::convert::Infallible as core::cmp::PartialEq>::eq
+<core::convert::Infallible as core::fmt::Debug>::fmt
+<core::convert::Infallible as core::fmt::Display>::fmt
 <core::escape::AlwaysEscaped as core::clone::Clone>::clone
 <core::escape::EscapeIterInner<N, ESCAPING> as core::clone::Clone>::clone
 <core::escape::EscapeIterInner<N, core::escape::AlwaysEscaped> as core::fmt::Debug>::fmt
@@ -1613,15 +1572,18 @@
 <core::ffi::c_str::FromBytesWithNulError as core::fmt::Debug>::fmt
 <core::ffi::c_void as core::fmt::Debug>::fmt
 <core::fmt::Alignment as core::clone::Clone>::clone
+<core::fmt::Alignment as core::cmp::Eq>::assert_fields_are_eq
 <core::fmt::Alignment as core::cmp::PartialEq>::eq
 <core::fmt::Alignment as core::fmt::Debug>::fmt
 <core::fmt::Arguments<'_> as core::fmt::Debug>::fmt
 <core::fmt::Arguments<'_> as core::fmt::Display>::fmt
 <core::fmt::Arguments<'a> as core::clone::Clone>::clone
 <core::fmt::DebugAsHex as core::clone::Clone>::clone
+<core::fmt::DebugAsHex as core::cmp::Eq>::assert_fields_are_eq
 <core::fmt::DebugAsHex as core::cmp::PartialEq>::eq
 <core::fmt::DebugAsHex as core::fmt::Debug>::fmt
 <core::fmt::Error as core::clone::Clone>::clone
+<core::fmt::Error as core::cmp::Eq>::assert_fields_are_eq
 <core::fmt::Error as core::cmp::Ord>::cmp
 <core::fmt::Error as core::cmp::PartialEq>::eq
 <core::fmt::Error as core::cmp::PartialOrd>::partial_cmp
@@ -1636,10 +1598,11 @@
 <core::fmt::FormattingOptions as core::cmp::Eq>::assert_fields_are_eq
 <core::fmt::FormattingOptions as core::cmp::PartialEq>::eq
 <core::fmt::FormattingOptions as core::default::Default>::default
+<core::fmt::FormattingOptions as core::fmt::Debug>::fmt
 <core::fmt::Sign as core::clone::Clone>::clone
+<core::fmt::Sign as core::cmp::Eq>::assert_fields_are_eq
 <core::fmt::Sign as core::cmp::PartialEq>::eq
 <core::fmt::Sign as core::fmt::Debug>::fmt
-<core::fmt::builders::DebugOnce<F> as core::fmt::Debug>::fmt
 <core::fmt::builders::FromFn<F> as core::fmt::Debug>::fmt
 <core::fmt::builders::FromFn<F> as core::fmt::Display>::fmt
 <core::fmt::builders::PadAdapter<'_, '_> as core::fmt::Write>::write_char
@@ -1648,10 +1611,9 @@
 <core::fmt::rt::Argument<'a> as core::clone::Clone>::clone
 <core::fmt::rt::ArgumentType<'a> as core::clone::Clone>::clone
 <core::hint::select_unpredictable::DropOnPanic<T> as core::ops::drop::Drop>::drop
+<core::intrinsics::AtomicOrdering as core::cmp::Eq>::assert_fields_are_eq
 <core::intrinsics::AtomicOrdering as core::cmp::PartialEq>::eq
 <core::intrinsics::AtomicOrdering as core::fmt::Debug>::fmt
-<core::io::error::CustomOwner as core::ops::drop::Drop>::drop
-<core::io::error::repr::Repr as core::ops::drop::Drop>::drop
 <core::iter::adapters::GenericShunt<'_, I, R> as core::iter::traits::iterator::Iterator>::fold
 <core::iter::adapters::GenericShunt<'_, I, R> as core::iter::traits::iterator::Iterator>::try_fold
 <core::iter::adapters::array_chunks::ArrayChunks<I, N> as core::iter::traits::double_ended::DoubleEndedIterator>::rfold
@@ -1778,6 +1740,31 @@
 <core::iter::adapters::step_by::StepBy<I> as core::iter::traits::iterator::Iterator>::nth
 <core::iter::adapters::step_by::StepBy<I> as core::iter::traits::iterator::Iterator>::size_hint
 <core::iter::adapters::step_by::StepBy<I> as core::iter::traits::iterator::Iterator>::try_fold
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u16>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u16>>>::spec_fold
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u16>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u16>>>::spec_next
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u16>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u16>>>::spec_nth
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u16>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u16>>>::spec_size_hint
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u16>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u16>>>::spec_try_fold
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u32>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u32>>>::spec_fold
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u32>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u32>>>::spec_next
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u32>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u32>>>::spec_nth
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u32>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u32>>>::spec_size_hint
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u32>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u32>>>::spec_try_fold
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u64>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u64>>>::spec_fold
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u64>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u64>>>::spec_next
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u64>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u64>>>::spec_nth
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u64>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u64>>>::spec_size_hint
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u64>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u64>>>::spec_try_fold
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u8>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u8>>>::spec_fold
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u8>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u8>>>::spec_next
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u8>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u8>>>::spec_nth
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u8>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u8>>>::spec_size_hint
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<u8>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u8>>>::spec_try_fold
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<usize>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<usize>>>::spec_fold
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<usize>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<usize>>>::spec_next
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<usize>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<usize>>>::spec_nth
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<usize>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<usize>>>::spec_size_hint
+<core::iter::adapters::step_by::StepBy<core::ops::range::Range<usize>> as core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<usize>>>::spec_try_fold
 <core::iter::adapters::take::Take<I> as core::clone::Clone>::clone
 <core::iter::adapters::take::Take<I> as core::fmt::Debug>::fmt
 <core::iter::adapters::take::Take<I> as core::iter::adapters::take::SpecTake>::spec_fold
@@ -1815,8 +1802,6 @@
 <core::iter::sources::from_fn::FromFn<F> as core::clone::Clone>::clone
 <core::iter::sources::from_fn::FromFn<F> as core::fmt::Debug>::fmt
 <core::iter::sources::from_fn::FromFn<F> as core::iter::traits::iterator::Iterator>::next
-<core::iter::sources::successors::Successors<T, F> as core::iter::traits::iterator::Iterator>::next
-<core::iter::sources::successors::Successors<T, F> as core::iter::traits::iterator::Iterator>::size_hint
 <core::marker::PhantomData<T> as core::clone::Clone>::clone
 <core::marker::PhantomData<T> as core::fmt::Debug>::fmt
 <core::marker::PhantomData<T> as core::hash::Hash>::hash
@@ -1828,15 +1813,12 @@
 <core::mem::alignment::Alignment as core::fmt::Debug>::fmt
 <core::mem::alignment::Alignment as core::hash::Hash>::hash
 <core::mem::alignment::AlignmentEnum as core::clone::Clone>::clone
+<core::mem::alignment::AlignmentEnum as core::cmp::Eq>::assert_fields_are_eq
 <core::mem::alignment::AlignmentEnum as core::cmp::PartialEq>::eq
 <core::mem::manually_drop::ManuallyDrop<T> as core::clone::Clone>::clone
-<core::mem::manually_drop::ManuallyDrop<T> as core::cmp::Eq>::assert_fields_are_eq
-<core::mem::manually_drop::ManuallyDrop<T> as core::cmp::Ord>::cmp
 <core::mem::manually_drop::ManuallyDrop<T> as core::cmp::PartialEq>::eq
-<core::mem::manually_drop::ManuallyDrop<T> as core::cmp::PartialOrd>::partial_cmp
 <core::mem::manually_drop::ManuallyDrop<T> as core::default::Default>::default
 <core::mem::manually_drop::ManuallyDrop<T> as core::fmt::Debug>::fmt
-<core::mem::manually_drop::ManuallyDrop<T> as core::hash::Hash>::hash
 <core::mem::manually_drop::ManuallyDrop<T> as core::ops::deref::Deref>::deref
 <core::mem::manually_drop::ManuallyDrop<T> as core::ops::deref::DerefMut>::deref_mut
 <core::mem::maybe_dangling::MaybeDangling<P> as core::clone::Clone>::clone
@@ -1845,9 +1827,11 @@
 <core::mem::maybe_uninit::MaybeUninit<T> as core::clone::Clone>::clone
 <core::mem::maybe_uninit::MaybeUninit<T> as core::fmt::Debug>::fmt
 <core::num::FpCategory as core::clone::Clone>::clone
+<core::num::FpCategory as core::cmp::Eq>::assert_fields_are_eq
 <core::num::FpCategory as core::cmp::PartialEq>::eq
 <core::num::FpCategory as core::fmt::Debug>::fmt
 <core::num::error::IntErrorKind as core::clone::Clone>::clone
+<core::num::error::IntErrorKind as core::cmp::Eq>::assert_fields_are_eq
 <core::num::error::IntErrorKind as core::cmp::PartialEq>::eq
 <core::num::error::IntErrorKind as core::fmt::Debug>::fmt
 <core::num::error::IntErrorKind as core::hash::Hash>::hash
@@ -1860,13 +1844,14 @@
 <core::num::error::TryFromIntError as core::cmp::Eq>::assert_fields_are_eq
 <core::num::error::TryFromIntError as core::cmp::PartialEq>::eq
 <core::num::error::TryFromIntError as core::convert::From<!>>::from
+<core::num::error::TryFromIntError as core::convert::From<core::convert::Infallible>>::from
 <core::num::error::TryFromIntError as core::fmt::Debug>::fmt
 <core::num::error::TryFromIntError as core::fmt::Display>::fmt
-<core::num::imp::bignum::Big64x20 as core::clone::Clone>::clone
-<core::num::imp::bignum::Big64x20 as core::cmp::Ord>::cmp
-<core::num::imp::bignum::Big64x20 as core::cmp::PartialEq>::eq
-<core::num::imp::bignum::Big64x20 as core::cmp::PartialOrd>::partial_cmp
-<core::num::imp::bignum::Big64x20 as core::fmt::Debug>::fmt
+<core::num::imp::bignum::Big32x40 as core::clone::Clone>::clone
+<core::num::imp::bignum::Big32x40 as core::cmp::Ord>::cmp
+<core::num::imp::bignum::Big32x40 as core::cmp::PartialEq>::eq
+<core::num::imp::bignum::Big32x40 as core::cmp::PartialOrd>::partial_cmp
+<core::num::imp::bignum::Big32x40 as core::fmt::Debug>::fmt
 <core::num::imp::bignum::tests::Big8x3 as core::clone::Clone>::clone
 <core::num::imp::bignum::tests::Big8x3 as core::cmp::Ord>::cmp
 <core::num::imp::bignum::tests::Big8x3 as core::cmp::PartialEq>::eq
@@ -1875,6 +1860,7 @@
 <core::num::imp::diy_float::Fp as core::clone::Clone>::clone
 <core::num::imp::diy_float::Fp as core::fmt::Debug>::fmt
 <core::num::imp::flt2dec::Sign as core::clone::Clone>::clone
+<core::num::imp::flt2dec::Sign as core::cmp::Eq>::assert_fields_are_eq
 <core::num::imp::flt2dec::Sign as core::cmp::PartialEq>::eq
 <core::num::imp::flt2dec::Sign as core::fmt::Debug>::fmt
 <core::num::imp::flt2dec::decoder::Decoded as core::clone::Clone>::clone
@@ -2011,12 +1997,6 @@
 <core::num::niche_types::UsizeNoHighBit as core::cmp::PartialOrd>::partial_cmp
 <core::num::niche_types::UsizeNoHighBit as core::fmt::Debug>::fmt
 <core::num::niche_types::UsizeNoHighBit as core::hash::Hash>::hash
-<core::num::niche_types::UsizeNoHighBitMinusOne as core::clone::Clone>::clone
-<core::num::niche_types::UsizeNoHighBitMinusOne as core::cmp::Ord>::cmp
-<core::num::niche_types::UsizeNoHighBitMinusOne as core::cmp::PartialEq>::eq
-<core::num::niche_types::UsizeNoHighBitMinusOne as core::cmp::PartialOrd>::partial_cmp
-<core::num::niche_types::UsizeNoHighBitMinusOne as core::fmt::Debug>::fmt
-<core::num::niche_types::UsizeNoHighBitMinusOne as core::hash::Hash>::hash
 <core::num::nonzero::NonZero<T> as core::clone::Clone>::clone
 <core::num::nonzero::NonZero<T> as core::cmp::PartialEq>::eq
 <core::num::nonzero::NonZero<T> as core::cmp::PartialEq>::ne
@@ -3354,7 +3334,7 @@
 <core::ops::control_flow::ControlFlow<B, C> as core::cmp::PartialEq>::eq
 <core::ops::control_flow::ControlFlow<B, C> as core::fmt::Debug>::fmt
 <core::ops::control_flow::ControlFlow<B, C> as core::hash::Hash>::hash
-<core::ops::control_flow::ControlFlow<B, C> as core::ops::try_trait::FromResidual<core::ops::control_flow::ControlFlow<B, !>>>::from_residual
+<core::ops::control_flow::ControlFlow<B, C> as core::ops::try_trait::FromResidual<core::ops::control_flow::ControlFlow<B, core::convert::Infallible>>>::from_residual
 <core::ops::control_flow::ControlFlow<B, C> as core::ops::try_trait::Try>::branch
 <core::ops::control_flow::ControlFlow<B, C> as core::ops::try_trait::Try>::from_output
 <core::ops::index_range::IndexRange as core::clone::Clone>::clone
@@ -3365,7 +3345,6 @@
 <core::ops::index_range::IndexRange as core::iter::traits::double_ended::DoubleEndedIterator>::next_back
 <core::ops::index_range::IndexRange as core::iter::traits::double_ended::DoubleEndedIterator>::rfold
 <core::ops::index_range::IndexRange as core::iter::traits::double_ended::DoubleEndedIterator>::try_rfold
-<core::ops::index_range::IndexRange as core::iter::traits::exact_size::ExactSizeIterator>::len
 <core::ops::index_range::IndexRange as core::iter::traits::iterator::Iterator>::advance_by
 <core::ops::index_range::IndexRange as core::iter::traits::iterator::Iterator>::fold
 <core::ops::index_range::IndexRange as core::iter::traits::iterator::Iterator>::next
@@ -3398,8 +3377,6 @@
 <core::ops::range::Range<Idx> as core::default::Default>::default
 <core::ops::range::Range<Idx> as core::fmt::Debug>::fmt
 <core::ops::range::Range<Idx> as core::hash::Hash>::hash
-<core::ops::range::Range<T> as core::iter::adapters::step_by::AsLegacyRange<T>>::as_legacy_range
-<core::ops::range::Range<T> as core::iter::adapters::step_by::AsLegacyRange<T>>::as_legacy_range_mut
 <core::ops::range::Range<T> as core::iter::range::RangeIteratorImpl>::spec_advance_back_by
 <core::ops::range::Range<T> as core::iter::range::RangeIteratorImpl>::spec_advance_by
 <core::ops::range::Range<T> as core::iter::range::RangeIteratorImpl>::spec_next
@@ -3409,6 +3386,11 @@
 <core::ops::range::Range<T> as core::ops::range::IntoBounds<T>>::into_bounds
 <core::ops::range::Range<T> as core::ops::range::RangeBounds<T>>::end_bound
 <core::ops::range::Range<T> as core::ops::range::RangeBounds<T>>::start_bound
+<core::ops::range::Range<u16> as core::iter::adapters::step_by::SpecRangeSetup<core::ops::range::Range<u16>>>::setup
+<core::ops::range::Range<u32> as core::iter::adapters::step_by::SpecRangeSetup<core::ops::range::Range<u32>>>::setup
+<core::ops::range::Range<u64> as core::iter::adapters::step_by::SpecRangeSetup<core::ops::range::Range<u64>>>::setup
+<core::ops::range::Range<u8> as core::iter::adapters::step_by::SpecRangeSetup<core::ops::range::Range<u8>>>::setup
+<core::ops::range::Range<usize> as core::iter::adapters::step_by::SpecRangeSetup<core::ops::range::Range<usize>>>::setup
 <core::ops::range::Range<usize> as core::slice::index::SliceIndex<[T]>>::get
 <core::ops::range::Range<usize> as core::slice::index::SliceIndex<[T]>>::get_mut
 <core::ops::range::Range<usize> as core::slice::index::SliceIndex<[T]>>::get_unchecked
@@ -3435,6 +3417,7 @@
 <core::ops::range::RangeFrom<usize> as core::slice::index::SliceIndex<[T]>>::index
 <core::ops::range::RangeFrom<usize> as core::slice::index::SliceIndex<[T]>>::index_mut
 <core::ops::range::RangeFull as core::clone::Clone>::clone
+<core::ops::range::RangeFull as core::cmp::Eq>::assert_fields_are_eq
 <core::ops::range::RangeFull as core::cmp::PartialEq>::eq
 <core::ops::range::RangeFull as core::default::Default>::default
 <core::ops::range::RangeFull as core::fmt::Debug>::fmt
@@ -3450,6 +3433,8 @@
 <core::ops::range::RangeFull as core::slice::index::SliceIndex<[T]>>::index_mut
 <core::ops::range::RangeInclusive<&T> as core::ops::range::RangeBounds<T>>::end_bound
 <core::ops::range::RangeInclusive<&T> as core::ops::range::RangeBounds<T>>::start_bound
+<core::ops::range::RangeInclusive<A> as core::iter::range::RangeInclusiveIteratorImpl>::spec_next
+<core::ops::range::RangeInclusive<A> as core::iter::range::RangeInclusiveIteratorImpl>::spec_next_back
 <core::ops::range::RangeInclusive<A> as core::iter::range::RangeInclusiveIteratorImpl>::spec_try_fold
 <core::ops::range::RangeInclusive<A> as core::iter::range::RangeInclusiveIteratorImpl>::spec_try_rfold
 <core::ops::range::RangeInclusive<Idx> as core::clone::Clone>::clone
@@ -3457,6 +3442,8 @@
 <core::ops::range::RangeInclusive<Idx> as core::cmp::PartialEq>::eq
 <core::ops::range::RangeInclusive<Idx> as core::fmt::Debug>::fmt
 <core::ops::range::RangeInclusive<Idx> as core::hash::Hash>::hash
+<core::ops::range::RangeInclusive<T> as core::iter::range::RangeInclusiveIteratorImpl>::spec_next
+<core::ops::range::RangeInclusive<T> as core::iter::range::RangeInclusiveIteratorImpl>::spec_next_back
 <core::ops::range::RangeInclusive<T> as core::iter::range::RangeInclusiveIteratorImpl>::spec_try_fold
 <core::ops::range::RangeInclusive<T> as core::iter::range::RangeInclusiveIteratorImpl>::spec_try_rfold
 <core::ops::range::RangeInclusive<T> as core::ops::range::IntoBounds<T>>::into_bounds
@@ -3527,7 +3514,7 @@
 <core::option::Option<T> as core::fmt::Debug>::fmt
 <core::option::Option<T> as core::hash::Hash>::hash
 <core::option::Option<T> as core::iter::traits::collect::IntoIterator>::into_iter
-<core::option::Option<T> as core::ops::try_trait::FromResidual<core::option::Option<!>>>::from_residual
+<core::option::Option<T> as core::ops::try_trait::FromResidual<core::option::Option<core::convert::Infallible>>>::from_residual
 <core::option::Option<T> as core::ops::try_trait::Try>::branch
 <core::option::Option<T> as core::ops::try_trait::Try>::from_output
 <core::panic::location::Location<'_> as core::fmt::Debug>::fmt
@@ -3539,8 +3526,6 @@
 <core::panic::panic_info::PanicMessage<'_> as core::fmt::Display>::fmt
 <core::panicking::AssertKind as core::fmt::Debug>::fmt
 <core::panicking::assert_matches_failed::Pattern<'_> as core::fmt::Debug>::fmt
-<core::pin::Pin<Ptr> as core::clone::Clone>::clone
-<core::pin::Pin<Ptr> as core::ops::deref::Deref>::deref
 <core::ptr::metadata::DynMetadata<Dyn> as core::clone::Clone>::clone
 <core::ptr::metadata::DynMetadata<Dyn> as core::fmt::Debug>::fmt
 <core::ptr::non_null::NonNull<T> as core::clone::Clone>::clone
@@ -3548,25 +3533,6 @@
 <core::ptr::non_null::NonNull<T> as core::convert::From<&mut T>>::from
 <core::ptr::non_null::NonNull<T> as core::fmt::Debug>::fmt
 <core::ptr::non_null::NonNull<T> as core::fmt::Pointer>::fmt
-<core::range::Range<T> as core::convert::From<core::ops::range::Range<T>>>::from
-<core::range::iter::RangeInclusiveIter<A> as core::iter::traits::double_ended::DoubleEndedIterator>::next_back
-<core::range::iter::RangeInclusiveIter<A> as core::iter::traits::double_ended::DoubleEndedIterator>::nth_back
-<core::range::iter::RangeInclusiveIter<A> as core::iter::traits::iterator::Iterator>::count
-<core::range::iter::RangeInclusiveIter<A> as core::iter::traits::iterator::Iterator>::last
-<core::range::iter::RangeInclusiveIter<A> as core::iter::traits::iterator::Iterator>::next
-<core::range::iter::RangeInclusiveIter<A> as core::iter::traits::iterator::Iterator>::nth
-<core::range::iter::RangeInclusiveIter<A> as core::iter::traits::iterator::Iterator>::size_hint
-<core::range::iter::RangeIter<A> as core::iter::traits::double_ended::DoubleEndedIterator>::advance_back_by
-<core::range::iter::RangeIter<A> as core::iter::traits::double_ended::DoubleEndedIterator>::next_back
-<core::range::iter::RangeIter<A> as core::iter::traits::double_ended::DoubleEndedIterator>::nth_back
-<core::range::iter::RangeIter<A> as core::iter::traits::iterator::Iterator>::advance_by
-<core::range::iter::RangeIter<A> as core::iter::traits::iterator::Iterator>::count
-<core::range::iter::RangeIter<A> as core::iter::traits::iterator::Iterator>::last
-<core::range::iter::RangeIter<A> as core::iter::traits::iterator::Iterator>::next
-<core::range::iter::RangeIter<A> as core::iter::traits::iterator::Iterator>::nth
-<core::range::iter::RangeIter<A> as core::iter::traits::iterator::Iterator>::size_hint
-<core::range::iter::RangeIter<T> as core::iter::adapters::step_by::AsLegacyRange<T>>::as_legacy_range
-<core::range::iter::RangeIter<T> as core::iter::adapters::step_by::AsLegacyRange<T>>::as_legacy_range_mut
 <core::result::Result<T, E> as core::clone::Clone>::clone
 <core::result::Result<T, E> as core::clone::Clone>::clone_from
 <core::result::Result<T, E> as core::cmp::Eq>::assert_fields_are_eq
@@ -3577,7 +3543,7 @@
 <core::result::Result<T, E> as core::hash::Hash>::hash
 <core::result::Result<T, E> as core::ops::try_trait::Try>::branch
 <core::result::Result<T, E> as core::ops::try_trait::Try>::from_output
-<core::result::Result<T, F> as core::ops::try_trait::FromResidual<core::result::Result<!, E>>>::from_residual
+<core::result::Result<T, F> as core::ops::try_trait::FromResidual<core::result::Result<core::convert::Infallible, E>>>::from_residual
 <core::slice::ascii::EscapeAscii<'a> as core::clone::Clone>::clone
 <core::slice::ascii::EscapeAscii<'a> as core::fmt::Debug>::fmt
 <core::slice::ascii::EscapeAscii<'a> as core::fmt::Display>::fmt
@@ -3657,8 +3623,6 @@
 <core::slice::iter::IterMut<'a, T> as core::iter::traits::iterator::Iterator>::position
 <core::slice::iter::IterMut<'a, T> as core::iter::traits::iterator::Iterator>::rposition
 <core::slice::iter::IterMut<'a, T> as core::iter::traits::iterator::Iterator>::size_hint
-<core::slice::iter::Split<'a, T, P> as core::iter::traits::iterator::Iterator>::next
-<core::slice::iter::Split<'a, T, P> as core::slice::iter::SplitIter>::finish
 <core::slice::iter::Windows<'a, T> as core::fmt::Debug>::fmt
 <core::slice::iter::Windows<'a, T> as core::iter::traits::iterator::Iterator>::count
 <core::slice::iter::Windows<'a, T> as core::iter::traits::iterator::Iterator>::last
@@ -3669,10 +3633,10 @@
 <core::str::BytesIsNotEmpty as core::ops::function::Fn<(&'a &'b [u8],)>>::call
 <core::str::BytesIsNotEmpty as core::ops::function::FnMut<(&'a &'b [u8],)>>::call_mut
 <core::str::BytesIsNotEmpty as core::ops::function::FnOnce<(&'a &'b [u8],)>>::call_once
-<core::str::CharEscapeDebug as core::clone::Clone>::clone
-<core::str::CharEscapeDebug as core::ops::function::Fn<(char,)>>::call
-<core::str::CharEscapeDebug as core::ops::function::FnMut<(char,)>>::call_mut
-<core::str::CharEscapeDebug as core::ops::function::FnOnce<(char,)>>::call_once
+<core::str::CharEscapeDebugContinue as core::clone::Clone>::clone
+<core::str::CharEscapeDebugContinue as core::ops::function::Fn<(char,)>>::call
+<core::str::CharEscapeDebugContinue as core::ops::function::FnMut<(char,)>>::call_mut
+<core::str::CharEscapeDebugContinue as core::ops::function::FnOnce<(char,)>>::call_once
 <core::str::CharEscapeDefault as core::clone::Clone>::clone
 <core::str::CharEscapeDefault as core::ops::function::Fn<(char,)>>::call
 <core::str::CharEscapeDefault as core::ops::function::FnMut<(char,)>>::call_mut
@@ -3733,14 +3697,9 @@
 <core::str::iter::Chars<'a> as core::iter::traits::iterator::Iterator>::last
 <core::str::iter::Chars<'a> as core::iter::traits::iterator::Iterator>::next
 <core::str::iter::Chars<'a> as core::iter::traits::iterator::Iterator>::size_hint
-<core::str::iter::MatchIndices<'a, P> as core::iter::traits::iterator::Iterator>::next
-<core::str::iter::Matches<'a, P> as core::iter::traits::iterator::Iterator>::next
-<core::str::iter::Split<'a, P> as core::iter::traits::iterator::Iterator>::next
 <core::str::iter::SplitInclusive<'a, P> as core::fmt::Debug>::fmt
 <core::str::iter::SplitInclusive<'a, P> as core::iter::traits::iterator::Iterator>::next
 <core::str::iter::SplitInternal<'a, P> as core::fmt::Debug>::fmt
-<core::str::iter::SplitN<'a, P> as core::iter::traits::iterator::Iterator>::next
-<core::str::iter::SplitTerminator<'a, P> as core::iter::traits::iterator::Iterator>::next
 <core::str::lossy::Debug<'_> as core::fmt::Debug>::fmt
 <core::str::lossy::Utf8Chunk<'a> as core::clone::Clone>::clone
 <core::str::lossy::Utf8Chunk<'a> as core::cmp::Eq>::assert_fields_are_eq
@@ -3750,8 +3709,6 @@
 <core::str::lossy::Utf8Chunks<'a> as core::clone::Clone>::clone
 <core::str::lossy::Utf8Chunks<'a> as core::iter::traits::iterator::Iterator>::next
 <core::str::lossy::Utf8Chunks<'a> as core::iter::traits::iterator::Iterator>::next::safe_get
-<core::str::pattern::ByteNeedle as core::clone::Clone>::clone
-<core::str::pattern::ByteNeedle as core::fmt::Debug>::fmt
 <core::str::pattern::CharSearcher<'a> as core::clone::Clone>::clone
 <core::str::pattern::CharSearcher<'a> as core::fmt::Debug>::fmt
 <core::str::pattern::CharSearcher<'a> as core::str::pattern::ReverseSearcher<'a>>::next_back
@@ -3812,6 +3769,7 @@
 <core::sync::atomic::Atomic<usize> as core::default::Default>::default
 <core::sync::atomic::Atomic<usize> as core::fmt::Debug>::fmt
 <core::sync::atomic::Ordering as core::clone::Clone>::clone
+<core::sync::atomic::Ordering as core::cmp::Eq>::assert_fields_are_eq
 <core::sync::atomic::Ordering as core::cmp::PartialEq>::eq
 <core::sync::atomic::Ordering as core::fmt::Debug>::fmt
 <core::sync::atomic::Ordering as core::hash::Hash>::hash
@@ -3822,6 +3780,7 @@
 <core::time::Duration as core::cmp::PartialOrd>::partial_cmp
 <core::time::Duration as core::default::Default>::default
 <core::time::Duration as core::fmt::Debug>::fmt
+<core::time::Duration as core::fmt::Debug>::fmt::fmt_decimal
 <core::time::Duration as core::hash::Hash>::hash
 <core::time::Duration as core::ops::arith::Add>::add
 <core::time::Duration as core::ops::arith::Div<u32>>::div
@@ -3832,12 +3791,10 @@
 <core::time::TryFromFloatSecsError as core::fmt::Debug>::fmt
 <core::time::TryFromFloatSecsError as core::fmt::Display>::fmt
 <core::time::TryFromFloatSecsErrorKind as core::clone::Clone>::clone
+<core::time::TryFromFloatSecsErrorKind as core::cmp::Eq>::assert_fields_are_eq
 <core::time::TryFromFloatSecsErrorKind as core::cmp::PartialEq>::eq
 <core::time::TryFromFloatSecsErrorKind as core::fmt::Debug>::fmt
 <f128 as core::default::Default>::default
-<f128 as core::intrinsics::bounds::FloatPrimitive>::from_bits
-<f128 as core::intrinsics::bounds::FloatPrimitive>::is_nan
-<f128 as core::intrinsics::bounds::FloatPrimitive>::to_bits
 <f128 as core::iter::traits::accum::Sum<&'a f128>>::sum
 <f128 as core::iter::traits::accum::Sum>::sum
 <f128 as core::ops::arith::Add<&f128>>::add
@@ -3863,9 +3820,6 @@
 <f128 as core::ops::arith::SubAssign>::sub_assign
 <f16 as core::default::Default>::default
 <f16 as core::fmt::float::GeneralFormat>::already_rounded_value_should_use_exponential
-<f16 as core::intrinsics::bounds::FloatPrimitive>::from_bits
-<f16 as core::intrinsics::bounds::FloatPrimitive>::is_nan
-<f16 as core::intrinsics::bounds::FloatPrimitive>::to_bits
 <f16 as core::iter::traits::accum::Sum<&'a f16>>::sum
 <f16 as core::iter::traits::accum::Sum>::sum
 <f16 as core::num::imp::flt2dec::decoder::DecodableFloat>::min_pos_norm_value
@@ -3894,9 +3848,6 @@
 <f16 as core::ops::arith::SubAssign>::sub_assign
 <f32 as core::default::Default>::default
 <f32 as core::fmt::float::GeneralFormat>::already_rounded_value_should_use_exponential
-<f32 as core::intrinsics::bounds::FloatPrimitive>::from_bits
-<f32 as core::intrinsics::bounds::FloatPrimitive>::is_nan
-<f32 as core::intrinsics::bounds::FloatPrimitive>::to_bits
 <f32 as core::iter::traits::accum::Sum<&'a f32>>::sum
 <f32 as core::iter::traits::accum::Sum>::sum
 <f32 as core::num::imp::flt2dec::decoder::DecodableFloat>::min_pos_norm_value
@@ -3925,9 +3876,6 @@
 <f32 as core::ops::arith::SubAssign>::sub_assign
 <f64 as core::default::Default>::default
 <f64 as core::fmt::float::GeneralFormat>::already_rounded_value_should_use_exponential
-<f64 as core::intrinsics::bounds::FloatPrimitive>::from_bits
-<f64 as core::intrinsics::bounds::FloatPrimitive>::is_nan
-<f64 as core::intrinsics::bounds::FloatPrimitive>::to_bits
 <f64 as core::iter::traits::accum::Sum<&'a f64>>::sum
 <f64 as core::iter::traits::accum::Sum>::sum
 <f64 as core::num::imp::flt2dec::decoder::DecodableFloat>::min_pos_norm_value
@@ -4812,17 +4760,6 @@
 <isize as core::ops::bit::ShrAssign<usize>>::shr_assign
 <isize as core::ops::bit::ShrAssign>::shr_assign
 <isize as core::pat::RangePattern>::sub_one
-<std::alloc::System as core::alloc::Allocator>::allocate
-<std::alloc::System as core::alloc::Allocator>::deallocate
-<std::ffi::os_str::OsString as core::ops::deref::Deref>::deref
-<std::ffi::os_str::OsString as core::ops::index::Index<core::ops::range::RangeFull>>::index
-<std::thread::local::AccessError as core::fmt::Debug>::fmt
-<std::thread::spawnhook::ChildSpawnHooks as core::default::Default>::default
-<std::thread::spawnhook::SpawnHooks as core::clone::Clone>::clone
-<std::thread::spawnhook::SpawnHooks as core::default::Default>::default
-<std::thread::spawnhook::SpawnHooks as core::ops::drop::Drop>::drop
-<std::thread::thread::Thread as core::clone::Clone>::clone
-<std::thread::thread::thread_name_string::ThreadNameString as core::convert::From<alloc::string::String>>::from
 <str as core::convert::AsMut<str>>::as_mut
 <str as core::fmt::Debug>::fmt
 <str as core::fmt::Debug>::fmt::needs_escape
@@ -5716,26 +5653,16 @@
 <usize as core::slice::index::SliceIndex<[T]>>::get_unchecked_mut::precondition_check
 <usize as core::slice::index::SliceIndex<[T]>>::index
 <usize as core::slice::index::SliceIndex<[T]>>::index_mut
-core::alloc::global::GlobalAlloc::alloc_zeroed
-core::alloc::global::GlobalAlloc::realloc
 core::alloc::layout::Layout::align
-core::alloc::layout::Layout::alignment
-core::alloc::layout::Layout::dangling_ptr
-core::alloc::layout::Layout::extend
-core::alloc::layout::Layout::for_value_raw
 core::alloc::layout::Layout::from_size_align_unchecked
 core::alloc::layout::Layout::from_size_align_unchecked::precondition_check
-core::alloc::layout::Layout::from_size_alignment
 core::alloc::layout::Layout::from_size_alignment_unchecked
 core::alloc::layout::Layout::from_size_alignment_unchecked::precondition_check
 core::alloc::layout::Layout::is_size_align_valid
 core::alloc::layout::Layout::is_size_alignment_valid
 core::alloc::layout::Layout::max_size_for_alignment
 core::alloc::layout::Layout::new
-core::alloc::layout::Layout::pad_to_align
-core::alloc::layout::Layout::repeat_packed
 core::alloc::layout::Layout::size
-core::alloc::layout::Layout::size_rounded_up_to_custom_alignment
 core::any::TypeId::as_u128
 core::any::TypeId::of
 core::any::type_name
@@ -5804,23 +5731,19 @@ core::ascii::EscapeDefault::new
 core::ascii::ascii_char::AsciiChar::as_str
 core::ascii::ascii_char::AsciiChar::digit_unchecked::precondition_check
 core::ascii::ascii_char::AsciiChar::from_u8_unchecked
-core::ascii::ascii_char::AsciiChar::from_u8_unchecked::precondition_check
 core::ascii::ascii_char::AsciiChar::to_u8
 core::ascii::escape_default
 core::bool::<impl bool>::ok_or
 core::bool::<impl bool>::ok_or_else
 core::bool::<impl bool>::then
 core::bool::<impl bool>::then_some
-core::bool::<impl bool>::unchecked_disjoint_bitor::precondition_check
-core::byte_str::ByteStr::from_bytes
+core::bstr::ByteStr::from_bytes
 core::cell::BorrowRef::<'b>::new
 core::cell::BorrowRefMut::<'b>::new
 core::cell::Cell::<T>::get
-core::cell::Cell::<T>::into_inner
 core::cell::Cell::<T>::new
 core::cell::Cell::<T>::replace
 core::cell::Cell::<T>::set
-core::cell::Cell::<T>::take
 core::cell::RefCell::<T>::borrow
 core::cell::RefCell::<T>::borrow_mut
 core::cell::RefCell::<T>::new
@@ -5829,8 +5752,6 @@ core::cell::RefCell::<T>::replace_with
 core::cell::RefCell::<T>::take
 core::cell::RefCell::<T>::try_borrow
 core::cell::RefCell::<T>::try_borrow_mut
-core::cell::SyncUnsafeCell::<T>::get
-core::cell::SyncUnsafeCell::<T>::new
 core::cell::UnsafeCell::<T>::get
 core::cell::UnsafeCell::<T>::get_mut
 core::cell::UnsafeCell::<T>::into_inner
@@ -5870,12 +5791,7 @@ core::char::methods::<impl char>::escape_unicode
 core::char::methods::<impl char>::from_u32_unchecked
 core::char::methods::<impl char>::is_ascii
 core::char::methods::<impl char>::is_ascii_whitespace
-core::char::methods::<impl char>::is_assigned
-core::char::methods::<impl char>::is_control
-core::char::methods::<impl char>::is_default_ignorable
-core::char::methods::<impl char>::is_format_control
-core::char::methods::<impl char>::is_grapheme_extender
-core::char::methods::<impl char>::is_private_use
+core::char::methods::<impl char>::is_grapheme_extended
 core::char::methods::<impl char>::is_whitespace
 core::char::methods::<impl char>::len_utf8
 core::char::methods::<impl char>::to_digit
@@ -5926,8 +5842,10 @@ core::cmp::Ordering::is_ne
 core::cmp::Ordering::reverse
 core::cmp::Ordering::then
 core::cmp::PartialEq::ne
-core::cmp::PartialOrd::__chaining_greater
-core::cmp::PartialOrd::__chaining_less
+core::cmp::PartialOrd::__chaining_ge
+core::cmp::PartialOrd::__chaining_gt
+core::cmp::PartialOrd::__chaining_le
+core::cmp::PartialOrd::__chaining_lt
 core::cmp::PartialOrd::ge
 core::cmp::PartialOrd::gt
 core::cmp::PartialOrd::le
@@ -5948,74 +5866,50 @@ core::cmp::impls::<impl core::cmp::Ord for i128>::clamp::do_panic
 core::cmp::impls::<impl core::cmp::Ord for i128>::clamp::do_panic::compiletime
 core::cmp::impls::<impl core::cmp::Ord for i128>::clamp::do_panic::runtime
 core::cmp::impls::<impl core::cmp::Ord for i128>::cmp
-core::cmp::impls::<impl core::cmp::Ord for i128>::max
-core::cmp::impls::<impl core::cmp::Ord for i128>::min
 core::cmp::impls::<impl core::cmp::Ord for i16>::clamp::do_panic
 core::cmp::impls::<impl core::cmp::Ord for i16>::clamp::do_panic::compiletime
 core::cmp::impls::<impl core::cmp::Ord for i16>::clamp::do_panic::runtime
 core::cmp::impls::<impl core::cmp::Ord for i16>::cmp
-core::cmp::impls::<impl core::cmp::Ord for i16>::max
-core::cmp::impls::<impl core::cmp::Ord for i16>::min
 core::cmp::impls::<impl core::cmp::Ord for i32>::clamp::do_panic
 core::cmp::impls::<impl core::cmp::Ord for i32>::clamp::do_panic::compiletime
 core::cmp::impls::<impl core::cmp::Ord for i32>::clamp::do_panic::runtime
 core::cmp::impls::<impl core::cmp::Ord for i32>::cmp
-core::cmp::impls::<impl core::cmp::Ord for i32>::max
-core::cmp::impls::<impl core::cmp::Ord for i32>::min
 core::cmp::impls::<impl core::cmp::Ord for i64>::clamp::do_panic
 core::cmp::impls::<impl core::cmp::Ord for i64>::clamp::do_panic::compiletime
 core::cmp::impls::<impl core::cmp::Ord for i64>::clamp::do_panic::runtime
 core::cmp::impls::<impl core::cmp::Ord for i64>::cmp
-core::cmp::impls::<impl core::cmp::Ord for i64>::max
-core::cmp::impls::<impl core::cmp::Ord for i64>::min
 core::cmp::impls::<impl core::cmp::Ord for i8>::clamp::do_panic
 core::cmp::impls::<impl core::cmp::Ord for i8>::clamp::do_panic::compiletime
 core::cmp::impls::<impl core::cmp::Ord for i8>::clamp::do_panic::runtime
 core::cmp::impls::<impl core::cmp::Ord for i8>::cmp
-core::cmp::impls::<impl core::cmp::Ord for i8>::max
-core::cmp::impls::<impl core::cmp::Ord for i8>::min
 core::cmp::impls::<impl core::cmp::Ord for isize>::clamp::do_panic
 core::cmp::impls::<impl core::cmp::Ord for isize>::clamp::do_panic::compiletime
 core::cmp::impls::<impl core::cmp::Ord for isize>::clamp::do_panic::runtime
 core::cmp::impls::<impl core::cmp::Ord for isize>::cmp
-core::cmp::impls::<impl core::cmp::Ord for isize>::max
-core::cmp::impls::<impl core::cmp::Ord for isize>::min
 core::cmp::impls::<impl core::cmp::Ord for u128>::clamp::do_panic
 core::cmp::impls::<impl core::cmp::Ord for u128>::clamp::do_panic::compiletime
 core::cmp::impls::<impl core::cmp::Ord for u128>::clamp::do_panic::runtime
 core::cmp::impls::<impl core::cmp::Ord for u128>::cmp
-core::cmp::impls::<impl core::cmp::Ord for u128>::max
-core::cmp::impls::<impl core::cmp::Ord for u128>::min
 core::cmp::impls::<impl core::cmp::Ord for u16>::clamp::do_panic
 core::cmp::impls::<impl core::cmp::Ord for u16>::clamp::do_panic::compiletime
 core::cmp::impls::<impl core::cmp::Ord for u16>::clamp::do_panic::runtime
 core::cmp::impls::<impl core::cmp::Ord for u16>::cmp
-core::cmp::impls::<impl core::cmp::Ord for u16>::max
-core::cmp::impls::<impl core::cmp::Ord for u16>::min
 core::cmp::impls::<impl core::cmp::Ord for u32>::clamp::do_panic
 core::cmp::impls::<impl core::cmp::Ord for u32>::clamp::do_panic::compiletime
 core::cmp::impls::<impl core::cmp::Ord for u32>::clamp::do_panic::runtime
 core::cmp::impls::<impl core::cmp::Ord for u32>::cmp
-core::cmp::impls::<impl core::cmp::Ord for u32>::max
-core::cmp::impls::<impl core::cmp::Ord for u32>::min
 core::cmp::impls::<impl core::cmp::Ord for u64>::clamp::do_panic
 core::cmp::impls::<impl core::cmp::Ord for u64>::clamp::do_panic::compiletime
 core::cmp::impls::<impl core::cmp::Ord for u64>::clamp::do_panic::runtime
 core::cmp::impls::<impl core::cmp::Ord for u64>::cmp
-core::cmp::impls::<impl core::cmp::Ord for u64>::max
-core::cmp::impls::<impl core::cmp::Ord for u64>::min
 core::cmp::impls::<impl core::cmp::Ord for u8>::clamp::do_panic
 core::cmp::impls::<impl core::cmp::Ord for u8>::clamp::do_panic::compiletime
 core::cmp::impls::<impl core::cmp::Ord for u8>::clamp::do_panic::runtime
 core::cmp::impls::<impl core::cmp::Ord for u8>::cmp
-core::cmp::impls::<impl core::cmp::Ord for u8>::max
-core::cmp::impls::<impl core::cmp::Ord for u8>::min
 core::cmp::impls::<impl core::cmp::Ord for usize>::clamp::do_panic
 core::cmp::impls::<impl core::cmp::Ord for usize>::clamp::do_panic::compiletime
 core::cmp::impls::<impl core::cmp::Ord for usize>::clamp::do_panic::runtime
 core::cmp::impls::<impl core::cmp::Ord for usize>::cmp
-core::cmp::impls::<impl core::cmp::Ord for usize>::max
-core::cmp::impls::<impl core::cmp::Ord for usize>::min
 core::cmp::impls::<impl core::cmp::PartialEq for !>::eq
 core::cmp::impls::<impl core::cmp::PartialEq for ()>::eq
 core::cmp::impls::<impl core::cmp::PartialEq for ()>::ne
@@ -6065,134 +5959,172 @@ core::cmp::impls::<impl core::cmp::PartialEq<&mut B> for &mut A>::eq
 core::cmp::impls::<impl core::cmp::PartialEq<&mut B> for &mut A>::ne
 core::cmp::impls::<impl core::cmp::PartialOrd for !>::partial_cmp
 core::cmp::impls::<impl core::cmp::PartialOrd for ()>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for bool>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for bool>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for bool>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for bool>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for bool>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for bool>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for bool>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for bool>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for bool>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for bool>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for bool>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for char>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for char>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for char>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for char>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for char>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for char>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for char>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for char>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for char>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for char>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for char>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for f128>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for f128>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for f128>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for f128>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for f128>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for f128>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for f128>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for f128>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for f128>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for f128>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for f128>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for f16>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for f16>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for f16>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for f16>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for f16>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for f16>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for f16>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for f16>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for f16>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for f16>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for f16>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for f32>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for f32>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for f32>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for f32>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for f32>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for f32>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for f32>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for f32>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for f32>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for f32>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for f32>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for f64>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for f64>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for f64>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for f64>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for f64>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for f64>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for f64>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for f64>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for f64>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for f64>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for f64>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for i128>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for i128>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for i128>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for i128>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for i128>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for i128>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for i128>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for i128>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for i128>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for i128>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for i128>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for i16>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for i16>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for i16>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for i16>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for i16>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for i16>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for i16>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for i16>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for i16>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for i16>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for i16>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for i32>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for i32>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for i32>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for i32>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for i32>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for i32>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for i32>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for i32>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for i32>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for i32>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for i32>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for i64>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for i64>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for i64>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for i64>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for i64>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for i64>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for i64>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for i64>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for i64>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for i64>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for i64>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for i8>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for i8>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for i8>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for i8>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for i8>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for i8>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for i8>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for i8>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for i8>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for i8>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for i8>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for isize>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for isize>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for isize>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for isize>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for isize>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for isize>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for isize>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for isize>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for isize>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for isize>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for isize>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for u128>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for u128>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for u128>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for u128>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for u128>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for u128>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for u128>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for u128>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for u128>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for u128>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for u128>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for u16>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for u16>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for u16>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for u16>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for u16>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for u16>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for u16>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for u16>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for u16>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for u16>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for u16>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for u32>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for u32>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for u32>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for u32>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for u32>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for u32>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for u32>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for u32>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for u32>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for u32>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for u32>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for u64>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for u64>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for u64>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for u64>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for u64>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for u64>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for u64>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for u64>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for u64>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for u64>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for u64>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for u8>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for u8>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for u8>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for u8>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for u8>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for u8>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for u8>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for u8>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for u8>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for u8>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for u8>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd for usize>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd for usize>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd for usize>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd for usize>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd for usize>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd for usize>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd for usize>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd for usize>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd for usize>::le
 core::cmp::impls::<impl core::cmp::PartialOrd for usize>::lt
 core::cmp::impls::<impl core::cmp::PartialOrd for usize>::partial_cmp
-core::cmp::impls::<impl core::cmp::PartialOrd<&B> for &A>::__chaining_greater
-core::cmp::impls::<impl core::cmp::PartialOrd<&B> for &A>::__chaining_less
+core::cmp::impls::<impl core::cmp::PartialOrd<&B> for &A>::__chaining_ge
+core::cmp::impls::<impl core::cmp::PartialOrd<&B> for &A>::__chaining_gt
+core::cmp::impls::<impl core::cmp::PartialOrd<&B> for &A>::__chaining_le
+core::cmp::impls::<impl core::cmp::PartialOrd<&B> for &A>::__chaining_lt
 core::cmp::impls::<impl core::cmp::PartialOrd<&B> for &A>::ge
 core::cmp::impls::<impl core::cmp::PartialOrd<&B> for &A>::gt
 core::cmp::impls::<impl core::cmp::PartialOrd<&B> for &A>::le
@@ -6403,16 +6335,12 @@ core::escape::verbatim
 core::f128::<impl f128>::clamp::do_panic
 core::f128::<impl f128>::clamp::do_panic::compiletime
 core::f128::<impl f128>::clamp::do_panic::runtime
-core::f128::<impl f128>::from_bits
-core::f128::<impl f128>::is_nan
-core::f128::<impl f128>::to_bits
 core::f16::<impl f16>::abs
 core::f16::<impl f16>::clamp::do_panic
 core::f16::<impl f16>::clamp::do_panic::compiletime
 core::f16::<impl f16>::clamp::do_panic::runtime
 core::f16::<impl f16>::classify
 core::f16::<impl f16>::from_bits
-core::f16::<impl f16>::is_nan
 core::f16::<impl f16>::to_bits
 core::f32::<impl f32>::abs
 core::f32::<impl f32>::clamp::do_panic
@@ -6454,7 +6382,6 @@ core::ffi::c_str::CStr::to_bytes_with_nul
 core::ffi::c_str::strlen
 core::ffi::c_str::strlen::compiletime
 core::ffi::c_str::strlen::runtime
-core::ffi::c_str::strlen::runtime::strlen
 core::fmt::Arguments::<'a>::as_statically_known_str
 core::fmt::Arguments::<'a>::as_str
 core::fmt::Arguments::<'a>::estimated_capacity
@@ -6463,7 +6390,6 @@ core::fmt::Arguments::<'a>::from_str_nonconst
 core::fmt::Arguments::<'a>::new
 core::fmt::Formatter::<'a>::align
 core::fmt::Formatter::<'a>::alternate
-core::fmt::Formatter::<'a>::debug_c_like_enum_write_str
 core::fmt::Formatter::<'a>::debug_list
 core::fmt::Formatter::<'a>::debug_lower_hex
 core::fmt::Formatter::<'a>::debug_map
@@ -6476,6 +6402,12 @@ core::fmt::Formatter::<'a>::debug_struct_field4_finish
 core::fmt::Formatter::<'a>::debug_struct_field5_finish
 core::fmt::Formatter::<'a>::debug_struct_fields_finish
 core::fmt::Formatter::<'a>::debug_tuple
+core::fmt::Formatter::<'a>::debug_tuple_field1_finish
+core::fmt::Formatter::<'a>::debug_tuple_field2_finish
+core::fmt::Formatter::<'a>::debug_tuple_field3_finish
+core::fmt::Formatter::<'a>::debug_tuple_field4_finish
+core::fmt::Formatter::<'a>::debug_tuple_field5_finish
+core::fmt::Formatter::<'a>::debug_tuple_fields_finish
 core::fmt::Formatter::<'a>::debug_upper_hex
 core::fmt::Formatter::<'a>::fill
 core::fmt::Formatter::<'a>::flags
@@ -6520,8 +6452,6 @@ core::fmt::PostPadding::new
 core::fmt::PostPadding::write
 core::fmt::Write::write_char
 core::fmt::Write::write_fmt
-core::fmt::Write::write_fmt::SpecWriteFmt::spec_write_fmt
-core::fmt::builders::DebugInner::<'a, 'b>::entry
 core::fmt::builders::DebugInner::<'a, 'b>::entry_with
 core::fmt::builders::DebugInner::<'a, 'b>::is_pretty
 core::fmt::builders::DebugList::<'a, 'b>::entries
@@ -6560,7 +6490,6 @@ core::fmt::builders::debug_set_new
 core::fmt::builders::debug_struct_new
 core::fmt::builders::debug_tuple_new
 core::fmt::builders::from_fn
-core::fmt::float::<impl core::fmt::Debug for f128>::fmt
 core::fmt::float::<impl core::fmt::Debug for f16>::fmt
 core::fmt::float::<impl core::fmt::Debug for f32>::fmt
 core::fmt::float::<impl core::fmt::Debug for f64>::fmt
@@ -6705,7 +6634,7 @@ core::fmt::num::imp::<impl usize>::_fmt_inner
 core::fmt::num::imp::<impl usize>::format_into
 core::fmt::num::imp::exp_u64
 core::fmt::num::slice_buffer_to_str
-core::fmt::num::write_quad
+core::fmt::num_buffer::NumBuffer::<T>::capacity
 core::fmt::num_buffer::NumBuffer::<T>::new
 core::fmt::pointer_fmt_inner
 core::fmt::rt::Argument::<'_>::as_u16
@@ -6721,8 +6650,6 @@ core::fmt::rt::Argument::<'_>::new_octal
 core::fmt::rt::Argument::<'_>::new_pointer
 core::fmt::rt::Argument::<'_>::new_upper_exp
 core::fmt::rt::Argument::<'_>::new_upper_hex
-core::fmt::split_str_by_space
-core::fmt::wide_pointer_fmt_inner
 core::fmt::write
 core::hash::Hash::hash_slice
 core::hash::Hasher::write_i128
@@ -6787,7 +6714,6 @@ core::hash::impls::<impl core::hash::Hash for usize>::hash
 core::hash::impls::<impl core::hash::Hash for usize>::hash_slice
 core::hint::assert_unchecked
 core::hint::assert_unchecked::precondition_check
-core::hint::black_box
 core::hint::select_unpredictable
 core::hint::unreachable_unchecked
 core::hint::unreachable_unchecked::precondition_check
@@ -6795,45 +6721,31 @@ core::intrinsics::assume
 core::intrinsics::carrying_mul_add
 core::intrinsics::carryless_mul
 core::intrinsics::cold_path
-core::intrinsics::const_allocate
-core::intrinsics::const_deallocate
 core::intrinsics::const_make_global
 core::intrinsics::contract_check_ensures::compiletime
 core::intrinsics::contract_check_ensures::runtime
 core::intrinsics::contract_check_requires::compiletime
 core::intrinsics::contract_check_requires::runtime
-core::intrinsics::copysign
 core::intrinsics::disjoint_bitor
-core::intrinsics::fabs
 core::intrinsics::fallback::wide_mul_u128
 core::intrinsics::fallback::wide_mul_u128::from_low_high
 core::intrinsics::fallback::wide_mul_u128::scalar_mul
 core::intrinsics::fallback::wide_mul_u128::to_low_high
-core::intrinsics::integer_max
-core::intrinsics::integer_min
 core::intrinsics::is_val_statically_known
 core::intrinsics::likely
-core::intrinsics::maximum_number_nsz
-core::intrinsics::minimum_number_nsz
+core::intrinsics::maximum_number_nsz_f32
+core::intrinsics::minimum_number_nsz_f32
 core::intrinsics::overflow_checks
 core::intrinsics::ptr_guaranteed_cmp
-core::intrinsics::reflection::type_id_eq
 core::intrinsics::rotate_left
 core::intrinsics::rotate_right
 core::intrinsics::select_unpredictable
+core::intrinsics::type_id_eq
 core::intrinsics::typed_swap_nonoverlapping
 core::intrinsics::ub_checks
 core::intrinsics::unchecked_funnel_shl
 core::intrinsics::unchecked_funnel_shr
 core::intrinsics::unlikely
-core::io::error::CustomOwner::from_raw
-core::io::error::Error::from_raw_os_error_with_functions
-core::io::error::ErrorKind::from_prim
-core::io::error::os_functions::set_functions
-core::io::error::os_functions::set_functions::set_functions_inner
-core::io::error::repr::Repr::data
-core::io::error::repr::Repr::new_os
-core::io::error::repr::decode_repr
 core::iter::adapters::array_chunks::ArrayChunks::<I, N>::next_back_remainder
 core::iter::adapters::chain::Chain::<A, B>::new
 core::iter::adapters::chain::and_then_or_clear
@@ -6859,66 +6771,6 @@ core::iter::adapters::rev::Rev::<T>::new
 core::iter::adapters::skip::Skip::<I>::new
 core::iter::adapters::step_by::StepBy::<I>::new
 core::iter::adapters::step_by::StepBy::<I>::original_step
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::SpecRangeSetup<core::ops::range::Range<u16>> for core::ops::range::Range<u16>>::setup
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::SpecRangeSetup<core::ops::range::Range<u32>> for core::ops::range::Range<u32>>::setup
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::SpecRangeSetup<core::ops::range::Range<u64>> for core::ops::range::Range<u64>>::setup
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::SpecRangeSetup<core::ops::range::Range<u8>> for core::ops::range::Range<u8>>::setup
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::SpecRangeSetup<core::ops::range::Range<usize>> for core::ops::range::Range<usize>>::setup
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::SpecRangeSetup<core::range::iter::RangeIter<u16>> for core::range::iter::RangeIter<u16>>::setup
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::SpecRangeSetup<core::range::iter::RangeIter<u32>> for core::range::iter::RangeIter<u32>>::setup
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::SpecRangeSetup<core::range::iter::RangeIter<u64>> for core::range::iter::RangeIter<u64>>::setup
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::SpecRangeSetup<core::range::iter::RangeIter<u8>> for core::range::iter::RangeIter<u8>>::setup
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::SpecRangeSetup<core::range::iter::RangeIter<usize>> for core::range::iter::RangeIter<usize>>::setup
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u16>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u16>>>::spec_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u16>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u16>>>::spec_next
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u16>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u16>>>::spec_nth
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u16>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u16>>>::spec_size_hint
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u16>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u16>>>::spec_try_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u32>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u32>>>::spec_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u32>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u32>>>::spec_next
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u32>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u32>>>::spec_nth
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u32>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u32>>>::spec_size_hint
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u32>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u32>>>::spec_try_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u64>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u64>>>::spec_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u64>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u64>>>::spec_next
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u64>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u64>>>::spec_nth
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u64>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u64>>>::spec_size_hint
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u64>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u64>>>::spec_try_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u8>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u8>>>::spec_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u8>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u8>>>::spec_next
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u8>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u8>>>::spec_nth
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u8>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u8>>>::spec_size_hint
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<u8>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<u8>>>::spec_try_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<usize>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<usize>>>::spec_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<usize>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<usize>>>::spec_next
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<usize>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<usize>>>::spec_nth
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<usize>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<usize>>>::spec_size_hint
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::ops::range::Range<usize>> for core::iter::adapters::step_by::StepBy<core::ops::range::Range<usize>>>::spec_try_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u16>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u16>>>::spec_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u16>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u16>>>::spec_next
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u16>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u16>>>::spec_nth
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u16>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u16>>>::spec_size_hint
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u16>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u16>>>::spec_try_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u32>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u32>>>::spec_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u32>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u32>>>::spec_next
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u32>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u32>>>::spec_nth
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u32>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u32>>>::spec_size_hint
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u32>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u32>>>::spec_try_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u64>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u64>>>::spec_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u64>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u64>>>::spec_next
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u64>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u64>>>::spec_nth
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u64>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u64>>>::spec_size_hint
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u64>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u64>>>::spec_try_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u8>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u8>>>::spec_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u8>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u8>>>::spec_next
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u8>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u8>>>::spec_nth
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u8>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u8>>>::spec_size_hint
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<u8>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<u8>>>::spec_try_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<usize>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<usize>>>::spec_fold
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<usize>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<usize>>>::spec_next
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<usize>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<usize>>>::spec_nth
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<usize>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<usize>>>::spec_size_hint
-core::iter::adapters::step_by::step_by_spec::<impl core::iter::adapters::step_by::StepByImpl<core::range::iter::RangeIter<usize>> for core::iter::adapters::step_by::StepBy<core::range::iter::RangeIter<usize>>>::spec_try_fold
 core::iter::adapters::take::Take::<I>::new
 core::iter::adapters::take_while::TakeWhile::<I, P>::new
 core::iter::adapters::zip::TrustedRandomAccessNoCoerce::size
@@ -6950,12 +6802,10 @@ core::iter::range::Step::backward_unchecked
 core::iter::range::Step::forward
 core::iter::range::Step::forward_unchecked
 core::iter::sources::from_fn::from_fn
-core::iter::sources::successors::successors
 core::iter::traits::collect::Extend::extend_one
 core::iter::traits::collect::Extend::extend_one_unchecked
 core::iter::traits::collect::Extend::extend_reserve
 core::iter::traits::double_ended::DoubleEndedIterator::advance_back_by
-core::iter::traits::double_ended::DoubleEndedIterator::advance_back_by::SpecAdvanceBackBy::spec_advance_back_by
 core::iter::traits::double_ended::DoubleEndedIterator::nth_back
 core::iter::traits::double_ended::DoubleEndedIterator::rfind
 core::iter::traits::double_ended::DoubleEndedIterator::rfind::check
@@ -6964,7 +6814,6 @@ core::iter::traits::double_ended::DoubleEndedIterator::try_rfold
 core::iter::traits::exact_size::ExactSizeIterator::is_empty
 core::iter::traits::exact_size::ExactSizeIterator::len
 core::iter::traits::iterator::Iterator::advance_by
-core::iter::traits::iterator::Iterator::advance_by::SpecAdvanceBy::spec_advance_by
 core::iter::traits::iterator::Iterator::all
 core::iter::traits::iterator::Iterator::all::check
 core::iter::traits::iterator::Iterator::any
@@ -7018,16 +6867,12 @@ core::iter::traits::iterator::iter_compare::compare
 core::iter::traits::iterator::iter_eq
 core::mem::align_of
 core::mem::align_of_val
-core::mem::align_of_val_raw
 core::mem::alignment::Alignment::as_nonzero_usize
 core::mem::alignment::Alignment::as_usize
 core::mem::alignment::Alignment::log2
-core::mem::alignment::Alignment::max
 core::mem::alignment::Alignment::new
 core::mem::alignment::Alignment::new_unchecked
 core::mem::alignment::Alignment::new_unchecked::precondition_check
-core::mem::alignment::Alignment::of
-core::mem::alignment::Alignment::of_val_raw
 core::mem::conjure_zst
 core::mem::conjure_zst::do_panic
 core::mem::conjure_zst::do_panic::compiletime
@@ -7066,8 +6911,6 @@ core::mem::size_of_val_raw
 core::mem::swap
 core::mem::take
 core::mem::transmute_copy
-core::mem::transmute_copy::precondition_check
-core::mem::transmute_neo
 core::mem::zeroed
 core::num::<impl i128>::abs
 core::num::<impl i128>::abs_diff
@@ -7081,8 +6924,7 @@ core::num::<impl i128>::checked_sub
 core::num::<impl i128>::checked_sub_unsigned
 core::num::<impl i128>::count_ones
 core::num::<impl i128>::count_zeros
-core::num::<impl i128>::from_ascii_bytes_radix
-core::num::<impl i128>::from_ascii_bytes_radix_impl
+core::num::<impl i128>::from_ascii_radix
 core::num::<impl i128>::from_le
 core::num::<impl i128>::from_le_bytes
 core::num::<impl i128>::from_ne_bytes
@@ -7109,10 +6951,7 @@ core::num::<impl i128>::swap_bytes
 core::num::<impl i128>::to_le
 core::num::<impl i128>::to_le_bytes
 core::num::<impl i128>::to_ne_bytes
-core::num::<impl i128>::unbounded_shr
 core::num::<impl i128>::unchecked_add::precondition_check
-core::num::<impl i128>::unchecked_cast::precondition_check
-core::num::<impl i128>::unchecked_disjoint_bitor::precondition_check
 core::num::<impl i128>::unchecked_div_exact::precondition_check
 core::num::<impl i128>::unchecked_mul::precondition_check
 core::num::<impl i128>::unchecked_neg
@@ -7146,8 +6985,7 @@ core::num::<impl i16>::checked_sub
 core::num::<impl i16>::checked_sub_unsigned
 core::num::<impl i16>::count_ones
 core::num::<impl i16>::count_zeros
-core::num::<impl i16>::from_ascii_bytes_radix
-core::num::<impl i16>::from_ascii_bytes_radix_impl
+core::num::<impl i16>::from_ascii_radix
 core::num::<impl i16>::from_le
 core::num::<impl i16>::from_le_bytes
 core::num::<impl i16>::from_ne_bytes
@@ -7174,10 +7012,7 @@ core::num::<impl i16>::swap_bytes
 core::num::<impl i16>::to_le
 core::num::<impl i16>::to_le_bytes
 core::num::<impl i16>::to_ne_bytes
-core::num::<impl i16>::unbounded_shr
 core::num::<impl i16>::unchecked_add::precondition_check
-core::num::<impl i16>::unchecked_cast::precondition_check
-core::num::<impl i16>::unchecked_disjoint_bitor::precondition_check
 core::num::<impl i16>::unchecked_div_exact::precondition_check
 core::num::<impl i16>::unchecked_mul::precondition_check
 core::num::<impl i16>::unchecked_neg
@@ -7211,8 +7046,7 @@ core::num::<impl i32>::checked_sub
 core::num::<impl i32>::checked_sub_unsigned
 core::num::<impl i32>::count_ones
 core::num::<impl i32>::count_zeros
-core::num::<impl i32>::from_ascii_bytes_radix
-core::num::<impl i32>::from_ascii_bytes_radix_impl
+core::num::<impl i32>::from_ascii_radix
 core::num::<impl i32>::from_le
 core::num::<impl i32>::from_le_bytes
 core::num::<impl i32>::from_ne_bytes
@@ -7239,10 +7073,7 @@ core::num::<impl i32>::swap_bytes
 core::num::<impl i32>::to_le
 core::num::<impl i32>::to_le_bytes
 core::num::<impl i32>::to_ne_bytes
-core::num::<impl i32>::unbounded_shr
 core::num::<impl i32>::unchecked_add::precondition_check
-core::num::<impl i32>::unchecked_cast::precondition_check
-core::num::<impl i32>::unchecked_disjoint_bitor::precondition_check
 core::num::<impl i32>::unchecked_div_exact::precondition_check
 core::num::<impl i32>::unchecked_mul::precondition_check
 core::num::<impl i32>::unchecked_neg
@@ -7276,8 +7107,7 @@ core::num::<impl i64>::checked_sub
 core::num::<impl i64>::checked_sub_unsigned
 core::num::<impl i64>::count_ones
 core::num::<impl i64>::count_zeros
-core::num::<impl i64>::from_ascii_bytes_radix
-core::num::<impl i64>::from_ascii_bytes_radix_impl
+core::num::<impl i64>::from_ascii_radix
 core::num::<impl i64>::from_le
 core::num::<impl i64>::from_le_bytes
 core::num::<impl i64>::from_ne_bytes
@@ -7304,10 +7134,7 @@ core::num::<impl i64>::swap_bytes
 core::num::<impl i64>::to_le
 core::num::<impl i64>::to_le_bytes
 core::num::<impl i64>::to_ne_bytes
-core::num::<impl i64>::unbounded_shr
 core::num::<impl i64>::unchecked_add::precondition_check
-core::num::<impl i64>::unchecked_cast::precondition_check
-core::num::<impl i64>::unchecked_disjoint_bitor::precondition_check
 core::num::<impl i64>::unchecked_div_exact::precondition_check
 core::num::<impl i64>::unchecked_mul::precondition_check
 core::num::<impl i64>::unchecked_neg
@@ -7341,8 +7168,7 @@ core::num::<impl i8>::checked_sub
 core::num::<impl i8>::checked_sub_unsigned
 core::num::<impl i8>::count_ones
 core::num::<impl i8>::count_zeros
-core::num::<impl i8>::from_ascii_bytes_radix
-core::num::<impl i8>::from_ascii_bytes_radix_impl
+core::num::<impl i8>::from_ascii_radix
 core::num::<impl i8>::from_le
 core::num::<impl i8>::from_le_bytes
 core::num::<impl i8>::from_ne_bytes
@@ -7369,10 +7195,7 @@ core::num::<impl i8>::swap_bytes
 core::num::<impl i8>::to_le
 core::num::<impl i8>::to_le_bytes
 core::num::<impl i8>::to_ne_bytes
-core::num::<impl i8>::unbounded_shr
 core::num::<impl i8>::unchecked_add::precondition_check
-core::num::<impl i8>::unchecked_cast::precondition_check
-core::num::<impl i8>::unchecked_disjoint_bitor::precondition_check
 core::num::<impl i8>::unchecked_div_exact::precondition_check
 core::num::<impl i8>::unchecked_mul::precondition_check
 core::num::<impl i8>::unchecked_neg
@@ -7406,8 +7229,7 @@ core::num::<impl isize>::checked_sub
 core::num::<impl isize>::checked_sub_unsigned
 core::num::<impl isize>::count_ones
 core::num::<impl isize>::count_zeros
-core::num::<impl isize>::from_ascii_bytes_radix
-core::num::<impl isize>::from_ascii_bytes_radix_impl
+core::num::<impl isize>::from_ascii_radix
 core::num::<impl isize>::from_le
 core::num::<impl isize>::from_le_bytes
 core::num::<impl isize>::from_ne_bytes
@@ -7434,10 +7256,7 @@ core::num::<impl isize>::swap_bytes
 core::num::<impl isize>::to_le
 core::num::<impl isize>::to_le_bytes
 core::num::<impl isize>::to_ne_bytes
-core::num::<impl isize>::unbounded_shr
 core::num::<impl isize>::unchecked_add::precondition_check
-core::num::<impl isize>::unchecked_cast::precondition_check
-core::num::<impl isize>::unchecked_disjoint_bitor::precondition_check
 core::num::<impl isize>::unchecked_div_exact::precondition_check
 core::num::<impl isize>::unchecked_mul::precondition_check
 core::num::<impl isize>::unchecked_neg
@@ -7469,13 +7288,11 @@ core::num::<impl u128>::checked_ilog10
 core::num::<impl u128>::checked_ilog2
 core::num::<impl u128>::checked_mul
 core::num::<impl u128>::checked_pow
-core::num::<impl u128>::checked_shl
 core::num::<impl u128>::checked_sub
 core::num::<impl u128>::count_ones
 core::num::<impl u128>::count_zeros
 core::num::<impl u128>::div_ceil
-core::num::<impl u128>::from_ascii_bytes_radix
-core::num::<impl u128>::from_ascii_bytes_radix_impl
+core::num::<impl u128>::from_ascii_radix
 core::num::<impl u128>::from_be
 core::num::<impl u128>::from_be_bytes
 core::num::<impl u128>::from_le
@@ -7492,7 +7309,6 @@ core::num::<impl u128>::leading_zeros
 core::num::<impl u128>::overflowing_add
 core::num::<impl u128>::overflowing_add_signed
 core::num::<impl u128>::overflowing_mul
-core::num::<impl u128>::overflowing_pow
 core::num::<impl u128>::overflowing_sub
 core::num::<impl u128>::pow
 core::num::<impl u128>::reverse_bits
@@ -7502,7 +7318,6 @@ core::num::<impl u128>::saturating_add
 core::num::<impl u128>::saturating_div
 core::num::<impl u128>::saturating_mul
 core::num::<impl u128>::saturating_sub
-core::num::<impl u128>::strict_pow
 core::num::<impl u128>::swap_bytes
 core::num::<impl u128>::to_be
 core::num::<impl u128>::to_be_bytes
@@ -7510,16 +7325,12 @@ core::num::<impl u128>::to_le
 core::num::<impl u128>::to_le_bytes
 core::num::<impl u128>::to_ne_bytes
 core::num::<impl u128>::trailing_zeros
-core::num::<impl u128>::unbounded_shl
-core::num::<impl u128>::unbounded_shr
 core::num::<impl u128>::unchecked_add
 core::num::<impl u128>::unchecked_add::precondition_check
-core::num::<impl u128>::unchecked_cast::precondition_check
 core::num::<impl u128>::unchecked_disjoint_bitor::precondition_check
 core::num::<impl u128>::unchecked_div_exact::precondition_check
 core::num::<impl u128>::unchecked_funnel_shl::precondition_check
 core::num::<impl u128>::unchecked_funnel_shr::precondition_check
-core::num::<impl u128>::unchecked_mul
 core::num::<impl u128>::unchecked_mul::precondition_check
 core::num::<impl u128>::unchecked_shl
 core::num::<impl u128>::unchecked_shl::precondition_check
@@ -7534,7 +7345,6 @@ core::num::<impl u128>::wrapping_add_signed
 core::num::<impl u128>::wrapping_div
 core::num::<impl u128>::wrapping_mul
 core::num::<impl u128>::wrapping_neg
-core::num::<impl u128>::wrapping_pow
 core::num::<impl u128>::wrapping_rem
 core::num::<impl u128>::wrapping_shl
 core::num::<impl u128>::wrapping_shr
@@ -7549,13 +7359,11 @@ core::num::<impl u16>::checked_ilog10
 core::num::<impl u16>::checked_ilog2
 core::num::<impl u16>::checked_mul
 core::num::<impl u16>::checked_pow
-core::num::<impl u16>::checked_shl
 core::num::<impl u16>::checked_sub
 core::num::<impl u16>::count_ones
 core::num::<impl u16>::count_zeros
 core::num::<impl u16>::div_ceil
-core::num::<impl u16>::from_ascii_bytes_radix
-core::num::<impl u16>::from_ascii_bytes_radix_impl
+core::num::<impl u16>::from_ascii_radix
 core::num::<impl u16>::from_be
 core::num::<impl u16>::from_be_bytes
 core::num::<impl u16>::from_le
@@ -7573,7 +7381,6 @@ core::num::<impl u16>::leading_zeros
 core::num::<impl u16>::overflowing_add
 core::num::<impl u16>::overflowing_add_signed
 core::num::<impl u16>::overflowing_mul
-core::num::<impl u16>::overflowing_pow
 core::num::<impl u16>::overflowing_sub
 core::num::<impl u16>::pow
 core::num::<impl u16>::reverse_bits
@@ -7583,7 +7390,6 @@ core::num::<impl u16>::saturating_add
 core::num::<impl u16>::saturating_div
 core::num::<impl u16>::saturating_mul
 core::num::<impl u16>::saturating_sub
-core::num::<impl u16>::strict_pow
 core::num::<impl u16>::swap_bytes
 core::num::<impl u16>::to_be
 core::num::<impl u16>::to_be_bytes
@@ -7591,16 +7397,12 @@ core::num::<impl u16>::to_le
 core::num::<impl u16>::to_le_bytes
 core::num::<impl u16>::to_ne_bytes
 core::num::<impl u16>::trailing_zeros
-core::num::<impl u16>::unbounded_shl
-core::num::<impl u16>::unbounded_shr
 core::num::<impl u16>::unchecked_add
 core::num::<impl u16>::unchecked_add::precondition_check
-core::num::<impl u16>::unchecked_cast::precondition_check
 core::num::<impl u16>::unchecked_disjoint_bitor::precondition_check
 core::num::<impl u16>::unchecked_div_exact::precondition_check
 core::num::<impl u16>::unchecked_funnel_shl::precondition_check
 core::num::<impl u16>::unchecked_funnel_shr::precondition_check
-core::num::<impl u16>::unchecked_mul
 core::num::<impl u16>::unchecked_mul::precondition_check
 core::num::<impl u16>::unchecked_shl
 core::num::<impl u16>::unchecked_shl::precondition_check
@@ -7615,7 +7417,6 @@ core::num::<impl u16>::wrapping_add_signed
 core::num::<impl u16>::wrapping_div
 core::num::<impl u16>::wrapping_mul
 core::num::<impl u16>::wrapping_neg
-core::num::<impl u16>::wrapping_pow
 core::num::<impl u16>::wrapping_rem
 core::num::<impl u16>::wrapping_shl
 core::num::<impl u16>::wrapping_shr
@@ -7630,13 +7431,11 @@ core::num::<impl u32>::checked_ilog10
 core::num::<impl u32>::checked_ilog2
 core::num::<impl u32>::checked_mul
 core::num::<impl u32>::checked_pow
-core::num::<impl u32>::checked_shl
 core::num::<impl u32>::checked_sub
 core::num::<impl u32>::count_ones
 core::num::<impl u32>::count_zeros
 core::num::<impl u32>::div_ceil
-core::num::<impl u32>::from_ascii_bytes_radix
-core::num::<impl u32>::from_ascii_bytes_radix_impl
+core::num::<impl u32>::from_ascii_radix
 core::num::<impl u32>::from_be
 core::num::<impl u32>::from_be_bytes
 core::num::<impl u32>::from_le
@@ -7653,7 +7452,6 @@ core::num::<impl u32>::leading_zeros
 core::num::<impl u32>::overflowing_add
 core::num::<impl u32>::overflowing_add_signed
 core::num::<impl u32>::overflowing_mul
-core::num::<impl u32>::overflowing_pow
 core::num::<impl u32>::overflowing_sub
 core::num::<impl u32>::pow
 core::num::<impl u32>::reverse_bits
@@ -7663,7 +7461,6 @@ core::num::<impl u32>::saturating_add
 core::num::<impl u32>::saturating_div
 core::num::<impl u32>::saturating_mul
 core::num::<impl u32>::saturating_sub
-core::num::<impl u32>::strict_pow
 core::num::<impl u32>::swap_bytes
 core::num::<impl u32>::to_be
 core::num::<impl u32>::to_be_bytes
@@ -7671,16 +7468,12 @@ core::num::<impl u32>::to_le
 core::num::<impl u32>::to_le_bytes
 core::num::<impl u32>::to_ne_bytes
 core::num::<impl u32>::trailing_zeros
-core::num::<impl u32>::unbounded_shl
-core::num::<impl u32>::unbounded_shr
 core::num::<impl u32>::unchecked_add
 core::num::<impl u32>::unchecked_add::precondition_check
-core::num::<impl u32>::unchecked_cast::precondition_check
 core::num::<impl u32>::unchecked_disjoint_bitor::precondition_check
 core::num::<impl u32>::unchecked_div_exact::precondition_check
 core::num::<impl u32>::unchecked_funnel_shl::precondition_check
 core::num::<impl u32>::unchecked_funnel_shr::precondition_check
-core::num::<impl u32>::unchecked_mul
 core::num::<impl u32>::unchecked_mul::precondition_check
 core::num::<impl u32>::unchecked_shl
 core::num::<impl u32>::unchecked_shl::precondition_check
@@ -7695,7 +7488,6 @@ core::num::<impl u32>::wrapping_add_signed
 core::num::<impl u32>::wrapping_div
 core::num::<impl u32>::wrapping_mul
 core::num::<impl u32>::wrapping_neg
-core::num::<impl u32>::wrapping_pow
 core::num::<impl u32>::wrapping_rem
 core::num::<impl u32>::wrapping_shl
 core::num::<impl u32>::wrapping_shr
@@ -7710,13 +7502,11 @@ core::num::<impl u64>::checked_ilog10
 core::num::<impl u64>::checked_ilog2
 core::num::<impl u64>::checked_mul
 core::num::<impl u64>::checked_pow
-core::num::<impl u64>::checked_shl
 core::num::<impl u64>::checked_sub
 core::num::<impl u64>::count_ones
 core::num::<impl u64>::count_zeros
 core::num::<impl u64>::div_ceil
-core::num::<impl u64>::from_ascii_bytes_radix
-core::num::<impl u64>::from_ascii_bytes_radix_impl
+core::num::<impl u64>::from_ascii_radix
 core::num::<impl u64>::from_be
 core::num::<impl u64>::from_be_bytes
 core::num::<impl u64>::from_le
@@ -7733,7 +7523,6 @@ core::num::<impl u64>::leading_zeros
 core::num::<impl u64>::overflowing_add
 core::num::<impl u64>::overflowing_add_signed
 core::num::<impl u64>::overflowing_mul
-core::num::<impl u64>::overflowing_pow
 core::num::<impl u64>::overflowing_sub
 core::num::<impl u64>::pow
 core::num::<impl u64>::reverse_bits
@@ -7743,7 +7532,6 @@ core::num::<impl u64>::saturating_add
 core::num::<impl u64>::saturating_div
 core::num::<impl u64>::saturating_mul
 core::num::<impl u64>::saturating_sub
-core::num::<impl u64>::strict_pow
 core::num::<impl u64>::swap_bytes
 core::num::<impl u64>::to_be
 core::num::<impl u64>::to_be_bytes
@@ -7751,16 +7539,12 @@ core::num::<impl u64>::to_le
 core::num::<impl u64>::to_le_bytes
 core::num::<impl u64>::to_ne_bytes
 core::num::<impl u64>::trailing_zeros
-core::num::<impl u64>::unbounded_shl
-core::num::<impl u64>::unbounded_shr
 core::num::<impl u64>::unchecked_add
 core::num::<impl u64>::unchecked_add::precondition_check
-core::num::<impl u64>::unchecked_cast::precondition_check
 core::num::<impl u64>::unchecked_disjoint_bitor::precondition_check
 core::num::<impl u64>::unchecked_div_exact::precondition_check
 core::num::<impl u64>::unchecked_funnel_shl::precondition_check
 core::num::<impl u64>::unchecked_funnel_shr::precondition_check
-core::num::<impl u64>::unchecked_mul
 core::num::<impl u64>::unchecked_mul::precondition_check
 core::num::<impl u64>::unchecked_shl
 core::num::<impl u64>::unchecked_shl::precondition_check
@@ -7775,7 +7559,6 @@ core::num::<impl u64>::wrapping_add_signed
 core::num::<impl u64>::wrapping_div
 core::num::<impl u64>::wrapping_mul
 core::num::<impl u64>::wrapping_neg
-core::num::<impl u64>::wrapping_pow
 core::num::<impl u64>::wrapping_rem
 core::num::<impl u64>::wrapping_shl
 core::num::<impl u64>::wrapping_shr
@@ -7791,15 +7574,13 @@ core::num::<impl u8>::checked_ilog10
 core::num::<impl u8>::checked_ilog2
 core::num::<impl u8>::checked_mul
 core::num::<impl u8>::checked_pow
-core::num::<impl u8>::checked_shl
 core::num::<impl u8>::checked_sub
 core::num::<impl u8>::count_ones
 core::num::<impl u8>::count_zeros
 core::num::<impl u8>::div_ceil
 core::num::<impl u8>::eq_ignore_ascii_case
 core::num::<impl u8>::escape_ascii
-core::num::<impl u8>::from_ascii_bytes_radix
-core::num::<impl u8>::from_ascii_bytes_radix_impl
+core::num::<impl u8>::from_ascii_radix
 core::num::<impl u8>::from_be
 core::num::<impl u8>::from_be_bytes
 core::num::<impl u8>::from_le
@@ -7822,7 +7603,6 @@ core::num::<impl u8>::leading_zeros
 core::num::<impl u8>::overflowing_add
 core::num::<impl u8>::overflowing_add_signed
 core::num::<impl u8>::overflowing_mul
-core::num::<impl u8>::overflowing_pow
 core::num::<impl u8>::overflowing_sub
 core::num::<impl u8>::pow
 core::num::<impl u8>::reverse_bits
@@ -7832,7 +7612,6 @@ core::num::<impl u8>::saturating_add
 core::num::<impl u8>::saturating_div
 core::num::<impl u8>::saturating_mul
 core::num::<impl u8>::saturating_sub
-core::num::<impl u8>::strict_pow
 core::num::<impl u8>::swap_bytes
 core::num::<impl u8>::to_ascii_lowercase
 core::num::<impl u8>::to_be
@@ -7841,16 +7620,12 @@ core::num::<impl u8>::to_le
 core::num::<impl u8>::to_le_bytes
 core::num::<impl u8>::to_ne_bytes
 core::num::<impl u8>::trailing_zeros
-core::num::<impl u8>::unbounded_shl
-core::num::<impl u8>::unbounded_shr
 core::num::<impl u8>::unchecked_add
 core::num::<impl u8>::unchecked_add::precondition_check
-core::num::<impl u8>::unchecked_cast::precondition_check
 core::num::<impl u8>::unchecked_disjoint_bitor::precondition_check
 core::num::<impl u8>::unchecked_div_exact::precondition_check
 core::num::<impl u8>::unchecked_funnel_shl::precondition_check
 core::num::<impl u8>::unchecked_funnel_shr::precondition_check
-core::num::<impl u8>::unchecked_mul
 core::num::<impl u8>::unchecked_mul::precondition_check
 core::num::<impl u8>::unchecked_shl
 core::num::<impl u8>::unchecked_shl::precondition_check
@@ -7865,7 +7640,6 @@ core::num::<impl u8>::wrapping_add_signed
 core::num::<impl u8>::wrapping_div
 core::num::<impl u8>::wrapping_mul
 core::num::<impl u8>::wrapping_neg
-core::num::<impl u8>::wrapping_pow
 core::num::<impl u8>::wrapping_rem
 core::num::<impl u8>::wrapping_shl
 core::num::<impl u8>::wrapping_shr
@@ -7880,13 +7654,11 @@ core::num::<impl usize>::checked_ilog10
 core::num::<impl usize>::checked_ilog2
 core::num::<impl usize>::checked_mul
 core::num::<impl usize>::checked_pow
-core::num::<impl usize>::checked_shl
 core::num::<impl usize>::checked_sub
 core::num::<impl usize>::count_ones
 core::num::<impl usize>::count_zeros
 core::num::<impl usize>::div_ceil
-core::num::<impl usize>::from_ascii_bytes_radix
-core::num::<impl usize>::from_ascii_bytes_radix_impl
+core::num::<impl usize>::from_ascii_radix
 core::num::<impl usize>::from_be
 core::num::<impl usize>::from_be_bytes
 core::num::<impl usize>::from_le
@@ -7903,7 +7675,6 @@ core::num::<impl usize>::leading_zeros
 core::num::<impl usize>::overflowing_add
 core::num::<impl usize>::overflowing_add_signed
 core::num::<impl usize>::overflowing_mul
-core::num::<impl usize>::overflowing_pow
 core::num::<impl usize>::overflowing_sub
 core::num::<impl usize>::pow
 core::num::<impl usize>::repeat_u16
@@ -7915,7 +7686,6 @@ core::num::<impl usize>::saturating_add
 core::num::<impl usize>::saturating_div
 core::num::<impl usize>::saturating_mul
 core::num::<impl usize>::saturating_sub
-core::num::<impl usize>::strict_pow
 core::num::<impl usize>::swap_bytes
 core::num::<impl usize>::to_be
 core::num::<impl usize>::to_be_bytes
@@ -7923,16 +7693,12 @@ core::num::<impl usize>::to_le
 core::num::<impl usize>::to_le_bytes
 core::num::<impl usize>::to_ne_bytes
 core::num::<impl usize>::trailing_zeros
-core::num::<impl usize>::unbounded_shl
-core::num::<impl usize>::unbounded_shr
 core::num::<impl usize>::unchecked_add
 core::num::<impl usize>::unchecked_add::precondition_check
-core::num::<impl usize>::unchecked_cast::precondition_check
 core::num::<impl usize>::unchecked_disjoint_bitor::precondition_check
 core::num::<impl usize>::unchecked_div_exact::precondition_check
 core::num::<impl usize>::unchecked_funnel_shl::precondition_check
 core::num::<impl usize>::unchecked_funnel_shr::precondition_check
-core::num::<impl usize>::unchecked_mul
 core::num::<impl usize>::unchecked_mul::precondition_check
 core::num::<impl usize>::unchecked_shl
 core::num::<impl usize>::unchecked_shl::precondition_check
@@ -7947,28 +7713,27 @@ core::num::<impl usize>::wrapping_add_signed
 core::num::<impl usize>::wrapping_div
 core::num::<impl usize>::wrapping_mul
 core::num::<impl usize>::wrapping_neg
-core::num::<impl usize>::wrapping_pow
 core::num::<impl usize>::wrapping_rem
 core::num::<impl usize>::wrapping_shl
 core::num::<impl usize>::wrapping_shr
 core::num::<impl usize>::wrapping_sub
 core::num::can_not_overflow
 core::num::error::ParseIntError::kind
-core::num::from_ascii_bytes_radix_panic
-core::num::from_ascii_bytes_radix_panic::do_panic
-core::num::from_ascii_bytes_radix_panic::do_panic::compiletime
-core::num::from_ascii_bytes_radix_panic::do_panic::runtime
-core::num::imp::bignum::Big64x20::add
-core::num::imp::bignum::Big64x20::digits
-core::num::imp::bignum::Big64x20::div_rem_small
-core::num::imp::bignum::Big64x20::from_small
-core::num::imp::bignum::Big64x20::from_u64
-core::num::imp::bignum::Big64x20::is_zero
-core::num::imp::bignum::Big64x20::mul_digits
-core::num::imp::bignum::Big64x20::mul_digits::mul_inner
-core::num::imp::bignum::Big64x20::mul_pow2
-core::num::imp::bignum::Big64x20::mul_small
-core::num::imp::bignum::Big64x20::sub
+core::num::from_ascii_radix_panic
+core::num::from_ascii_radix_panic::do_panic
+core::num::from_ascii_radix_panic::do_panic::compiletime
+core::num::from_ascii_radix_panic::do_panic::runtime
+core::num::imp::bignum::Big32x40::add
+core::num::imp::bignum::Big32x40::digits
+core::num::imp::bignum::Big32x40::div_rem_small
+core::num::imp::bignum::Big32x40::from_small
+core::num::imp::bignum::Big32x40::from_u64
+core::num::imp::bignum::Big32x40::is_zero
+core::num::imp::bignum::Big32x40::mul_digits
+core::num::imp::bignum::Big32x40::mul_digits::mul_inner
+core::num::imp::bignum::Big32x40::mul_pow2
+core::num::imp::bignum::Big32x40::mul_small
+core::num::imp::bignum::Big32x40::sub
 core::num::imp::bignum::tests::Big8x3::add
 core::num::imp::bignum::tests::Big8x3::digits
 core::num::imp::bignum::tests::Big8x3::div_rem_small
@@ -8022,7 +7787,6 @@ core::num::imp::int_log10::u64_impl
 core::num::imp::int_log10::u8
 core::num::imp::int_log10::u8_impl
 core::num::imp::int_log10::usize
-core::num::imp::overflow_panic::pow
 core::num::imp::traits::FloatExt::integer_decode
 core::num::imp::traits::pow2_to_pow10
 core::num::niche_types::CodePointInner::as_inner
@@ -8085,9 +7849,6 @@ core::num::niche_types::U64NotAllOnes::new_unchecked
 core::num::niche_types::UsizeNoHighBit::as_inner
 core::num::niche_types::UsizeNoHighBit::new
 core::num::niche_types::UsizeNoHighBit::new_unchecked
-core::num::niche_types::UsizeNoHighBitMinusOne::as_inner
-core::num::niche_types::UsizeNoHighBitMinusOne::new
-core::num::niche_types::UsizeNoHighBitMinusOne::new_unchecked
 core::num::nonzero::<impl core::ops::arith::Div<core::num::nonzero::NonZero<u128>> for u128>::div
 core::num::nonzero::<impl core::ops::arith::Div<core::num::nonzero::NonZero<u16>> for u16>::div
 core::num::nonzero::<impl core::ops::arith::Div<core::num::nonzero::NonZero<u32>> for u32>::div
@@ -8168,7 +7929,6 @@ core::ops::range::Bound::<T>::as_mut
 core::ops::range::Bound::<T>::as_ref
 core::ops::range::Bound::<T>::map
 core::ops::range::Range::<Idx>::contains
-core::ops::range::Range::<Idx>::is_empty
 core::ops::range::RangeBounds::contains
 core::ops::range::RangeInclusive::<Idx>::contains
 core::ops::range::RangeInclusive::<Idx>::end
@@ -8263,28 +8023,16 @@ core::panicking::panic_const::panic_const_shr_overflow
 core::panicking::panic_const::panic_const_sub_overflow
 core::panicking::panic_display
 core::panicking::panic_fmt
-core::panicking::panic_fmt::panic_impl
 core::panicking::panic_in_cleanup
 core::panicking::panic_misaligned_pointer_dereference
 core::panicking::panic_nounwind
 core::panicking::panic_nounwind_fmt
 core::panicking::panic_nounwind_fmt::compiletime
 core::panicking::panic_nounwind_fmt::runtime
-core::panicking::panic_nounwind_fmt::runtime::panic_impl
 core::panicking::panic_nounwind_nobacktrace
 core::panicking::panic_null_pointer_dereference
-core::panicking::unreachable_default_msg
-core::pin::Pin::<&'a T>::get_ref
-core::pin::Pin::<&'a T>::map_unchecked
-core::pin::Pin::<&'a mut T>::into_ref
-core::pin::Pin::<Ptr>::as_ref
-core::pin::Pin::<Ptr>::new_unchecked
-core::pin::pin_new_unchecked_in_helper
-core::pin::unsafe_pinned::UnsafePinned::<T>::get
-core::pin::unsafe_pinned::UnsafePinned::<T>::new
 core::profiling::compiler_copy
 core::profiling::compiler_move
-core::ptr::addr_eq
 core::ptr::align_offset
 core::ptr::align_offset::mod_inv
 core::ptr::const_ptr::<impl *const T>::add
@@ -8294,12 +8042,9 @@ core::ptr::const_ptr::<impl *const T>::add::runtime_add_nowrap::compiletime
 core::ptr::const_ptr::<impl *const T>::add::runtime_add_nowrap::runtime
 core::ptr::const_ptr::<impl *const T>::addr
 core::ptr::const_ptr::<impl *const T>::align_offset
-core::ptr::const_ptr::<impl *const T>::as_ref
 core::ptr::const_ptr::<impl *const T>::byte_add
 core::ptr::const_ptr::<impl *const T>::cast
 core::ptr::const_ptr::<impl *const T>::cast_array
-core::ptr::const_ptr::<impl *const T>::cast_slice
-core::ptr::const_ptr::<impl *const T>::copy_to_nonoverlapping
 core::ptr::const_ptr::<impl *const T>::expose_provenance
 core::ptr::const_ptr::<impl *const T>::guaranteed_eq
 core::ptr::const_ptr::<impl *const T>::is_aligned_to
@@ -8326,9 +8071,7 @@ core::ptr::const_ptr::<impl *const T>::to_raw_parts
 core::ptr::const_ptr::<impl *const T>::try_cast_aligned
 core::ptr::const_ptr::<impl *const T>::with_metadata_of
 core::ptr::const_ptr::<impl *const T>::wrapping_add
-core::ptr::const_ptr::<impl *const T>::wrapping_byte_sub
 core::ptr::const_ptr::<impl *const T>::wrapping_offset
-core::ptr::const_ptr::<impl *const T>::wrapping_sub
 core::ptr::const_ptr::<impl *const [T]>::as_array
 core::ptr::const_ptr::<impl *const [T]>::as_ptr
 core::ptr::const_ptr::<impl *const [T]>::is_empty
@@ -8361,7 +8104,6 @@ core::ptr::mut_ptr::<impl *mut T>::as_mut
 core::ptr::mut_ptr::<impl *mut T>::cast
 core::ptr::mut_ptr::<impl *mut T>::cast_array
 core::ptr::mut_ptr::<impl *mut T>::cast_const
-core::ptr::mut_ptr::<impl *mut T>::cast_slice
 core::ptr::mut_ptr::<impl *mut T>::drop_in_place
 core::ptr::mut_ptr::<impl *mut T>::is_null
 core::ptr::mut_ptr::<impl *mut T>::offset
@@ -8378,12 +8120,8 @@ core::ptr::mut_ptr::<impl *mut T>::sub::runtime_sub_nowrap
 core::ptr::mut_ptr::<impl *mut T>::sub::runtime_sub_nowrap::compiletime
 core::ptr::mut_ptr::<impl *mut T>::sub::runtime_sub_nowrap::runtime
 core::ptr::mut_ptr::<impl *mut T>::to_raw_parts
-core::ptr::mut_ptr::<impl *mut T>::with_metadata_of
 core::ptr::mut_ptr::<impl *mut T>::wrapping_add
-core::ptr::mut_ptr::<impl *mut T>::wrapping_byte_add
-core::ptr::mut_ptr::<impl *mut T>::wrapping_byte_sub
 core::ptr::mut_ptr::<impl *mut T>::wrapping_offset
-core::ptr::mut_ptr::<impl *mut T>::wrapping_sub
 core::ptr::mut_ptr::<impl *mut T>::write
 core::ptr::mut_ptr::<impl *mut T>::write_bytes
 core::ptr::mut_ptr::<impl *mut [T]>::as_mut_array
@@ -8393,7 +8131,6 @@ core::ptr::mut_ptr::<impl *mut [T]>::is_empty
 core::ptr::mut_ptr::<impl *mut [T]>::len
 core::ptr::mut_ptr::<impl *mut [T]>::split_at_mut
 core::ptr::mut_ptr::<impl *mut [T]>::split_at_mut_unchecked
-core::ptr::mut_ptr::<impl *mut core::mem::maybe_uninit::MaybeUninit<T>>::cast_init
 core::ptr::mut_ptr::<impl core::cmp::PartialEq for *mut T>::eq
 core::ptr::non_null::NonNull::<T>::add
 core::ptr::non_null::NonNull::<T>::as_mut
@@ -8401,21 +8138,14 @@ core::ptr::non_null::NonNull::<T>::as_ptr
 core::ptr::non_null::NonNull::<T>::as_ref
 core::ptr::non_null::NonNull::<T>::cast
 core::ptr::non_null::NonNull::<T>::cast_array
-core::ptr::non_null::NonNull::<T>::cast_slice
 core::ptr::non_null::NonNull::<T>::from_mut
 core::ptr::non_null::NonNull::<T>::from_ref
-core::ptr::non_null::NonNull::<T>::new
 core::ptr::non_null::NonNull::<T>::new_unchecked
 core::ptr::non_null::NonNull::<T>::new_unchecked::precondition_check
 core::ptr::non_null::NonNull::<T>::offset
 core::ptr::non_null::NonNull::<T>::offset_from_unsigned
 core::ptr::non_null::NonNull::<T>::read
 core::ptr::non_null::NonNull::<T>::sub
-core::ptr::non_null::NonNull::<T>::without_provenance
-core::ptr::non_null::NonNull::<T>::write_bytes
-core::ptr::non_null::NonNull::<[T]>::as_mut_ptr
-core::ptr::non_null::NonNull::<[T]>::as_non_null_ptr
-core::ptr::non_null::NonNull::<[T]>::slice_from_raw_parts
 core::ptr::null
 core::ptr::null_mut
 core::ptr::read
@@ -8480,17 +8210,14 @@ core::result::Result::<T, E>::unwrap_or_else
 core::result::Result::<T, E>::unwrap_unchecked
 core::result::Result::<core::option::Option<T>, E>::transpose
 core::result::unwrap_failed
-core::result::unwrap_failed::unwrap_failed_inner
 core::slice::<impl [T]>::align_to
 core::slice::<impl [T]>::align_to_mut
 core::slice::<impl [T]>::align_to_offsets
 core::slice::<impl [T]>::align_to_offsets::gcd
 core::slice::<impl [T]>::as_array
 core::slice::<impl [T]>::as_chunks
-core::slice::<impl [T]>::as_chunks_mut
 core::slice::<impl [T]>::as_chunks_unchecked
 core::slice::<impl [T]>::as_chunks_unchecked::precondition_check
-core::slice::<impl [T]>::as_chunks_unchecked_mut
 core::slice::<impl [T]>::as_chunks_unchecked_mut::precondition_check
 core::slice::<impl [T]>::as_mut_array
 core::slice::<impl [T]>::as_mut_ptr
@@ -8503,7 +8230,6 @@ core::slice::<impl [T]>::chunks_exact
 core::slice::<impl [T]>::chunks_exact_mut
 core::slice::<impl [T]>::chunks_mut
 core::slice::<impl [T]>::clone_from_slice
-core::slice::<impl [T]>::contains
 core::slice::<impl [T]>::copy_from_slice
 core::slice::<impl [T]>::ends_with
 core::slice::<impl [T]>::fill
@@ -8526,7 +8252,6 @@ core::slice::<impl [T]>::reverse
 core::slice::<impl [T]>::reverse::revswap
 core::slice::<impl [T]>::rotate_left
 core::slice::<impl [T]>::rotate_right
-core::slice::<impl [T]>::split
 core::slice::<impl [T]>::split_at
 core::slice::<impl [T]>::split_at_checked
 core::slice::<impl [T]>::split_at_mut
@@ -8543,7 +8268,6 @@ core::slice::<impl [T]>::split_last
 core::slice::<impl [T]>::split_last_mut
 core::slice::<impl [T]>::starts_with
 core::slice::<impl [T]>::swap
-core::slice::<impl [T]>::swap_unchecked
 core::slice::<impl [T]>::swap_unchecked::precondition_check
 core::slice::<impl [T]>::windows
 core::slice::<impl core::default::Default for &mut [T]>::default
@@ -8557,11 +8281,7 @@ core::slice::ascii::is_ascii
 core::slice::ascii::is_ascii::compiletime
 core::slice::ascii::is_ascii::runtime
 core::slice::ascii::is_ascii_simple
-core::slice::ascii::is_ascii_sse2
-core::slice::cmp::<impl core::cmp::Ord for [T]>::cmp
 core::slice::cmp::<impl core::cmp::PartialEq<[U]> for [T]>::eq
-core::slice::cmp::<impl core::cmp::PartialOrd for [T]>::partial_cmp
-core::slice::cmp::chaining_impl
 core::slice::copy_from_slice_impl
 core::slice::copy_from_slice_impl::len_mismatch_fail
 core::slice::copy_from_slice_impl::len_mismatch_fail::do_panic
@@ -8569,7 +8289,6 @@ core::slice::copy_from_slice_impl::len_mismatch_fail::do_panic::compiletime
 core::slice::copy_from_slice_impl::len_mismatch_fail::do_panic::runtime
 core::slice::index::<impl core::ops::index::Index<I> for [T]>::index
 core::slice::index::<impl core::ops::index::IndexMut<I> for [T]>::index_mut
-core::slice::index::RangeError::report
 core::slice::index::get_offset_len_mut_noubcheck
 core::slice::index::get_offset_len_noubcheck
 core::slice::index::into_range_unchecked
@@ -8599,7 +8318,6 @@ core::slice::iter::IterMut::<'a, T>::new
 core::slice::iter::IterMut::<'a, T>::next_back_unchecked
 core::slice::iter::IterMut::<'a, T>::post_inc_start
 core::slice::iter::IterMut::<'a, T>::pre_dec_end
-core::slice::iter::Split::<'a, T, P>::new
 core::slice::iter::Windows::<'a, T>::new
 core::slice::memchr::contains_zero_byte
 core::slice::memchr::memchr
@@ -8615,7 +8333,6 @@ core::slice::raw::from_raw_parts_mut::precondition_check
 core::slice::raw::from_ref
 core::slice::rotate::const_min
 core::slice::rotate::ptr_rotate
-core::slice::rotate::ptr_rotate_dispatch
 core::slice::rotate::ptr_rotate_gcd
 core::slice::rotate::ptr_rotate_memmove
 core::slice::rotate::ptr_rotate_swap
@@ -8639,16 +8356,12 @@ core::str::<impl str>::from_utf8
 core::str::<impl str>::from_utf8_mut
 core::str::<impl str>::from_utf8_unchecked
 core::str::<impl str>::from_utf8_unchecked_mut
-core::str::<impl str>::get
 core::str::<impl str>::get_unchecked
 core::str::<impl str>::is_ascii
 core::str::<impl str>::is_char_boundary
 core::str::<impl str>::is_empty
 core::str::<impl str>::len
 core::str::<impl str>::parse
-core::str::<impl str>::split
-core::str::<impl str>::split_at_mut_unchecked::precondition_check
-core::str::<impl str>::split_at_unchecked::precondition_check
 core::str::<impl str>::split_inclusive
 core::str::<impl str>::starts_with
 core::str::<impl str>::strip_suffix
@@ -8668,12 +8381,8 @@ core::str::error::Utf8Error::valid_up_to
 core::str::iter::CharIndices::<'a>::as_str
 core::str::iter::CharIndices::<'a>::offset
 core::str::iter::Chars::<'a>::as_str
-core::str::iter::MatchIndicesInternal::<'a, P>::next
-core::str::iter::MatchesInternal::<'a, P>::next
 core::str::iter::SplitInternal::<'a, P>::get_end
-core::str::iter::SplitInternal::<'a, P>::next
 core::str::iter::SplitInternal::<'a, P>::next_inclusive
-core::str::iter::SplitNInternal::<'a, P>::next
 core::str::lossy::<impl [u8]>::utf8_chunks
 core::str::lossy::Utf8Chunk::<'a>::invalid
 core::str::lossy::Utf8Chunk::<'a>::valid
@@ -8715,15 +8424,8 @@ core::str::traits::<impl core::slice::index::SliceIndex<str> for core::ops::rang
 core::str::traits::<impl core::slice::index::SliceIndex<str> for core::ops::range::RangeTo<usize>>::get_unchecked_mut
 core::str::traits::<impl core::slice::index::SliceIndex<str> for core::ops::range::RangeTo<usize>>::index
 core::str::traits::<impl core::slice::index::SliceIndex<str> for core::ops::range::RangeTo<usize>>::index_mut
-core::str::traits::<impl core::slice::index::SliceIndex<str> for core::range::Range<usize>>::get
-core::str::traits::<impl core::slice::index::SliceIndex<str> for core::range::Range<usize>>::get_mut
-core::str::traits::<impl core::slice::index::SliceIndex<str> for core::range::Range<usize>>::get_unchecked
 core::str::traits::<impl core::slice::index::SliceIndex<str> for core::range::Range<usize>>::get_unchecked::precondition_check
-core::str::traits::<impl core::slice::index::SliceIndex<str> for core::range::Range<usize>>::get_unchecked_mut
 core::str::traits::<impl core::slice::index::SliceIndex<str> for core::range::Range<usize>>::get_unchecked_mut::precondition_check
-core::str::traits::<impl core::slice::index::SliceIndex<str> for core::range::Range<usize>>::index
-core::str::traits::<impl core::slice::index::SliceIndex<str> for core::range::Range<usize>>::index_mut
-core::str::traits::check_range
 core::str::validations::contains_nonascii
 core::str::validations::next_code_point
 core::str::validations::next_code_point_reverse
@@ -8734,9 +8436,6 @@ core::str::validations::utf8_acc_cont_byte
 core::str::validations::utf8_char_width
 core::str::validations::utf8_first_byte
 core::str::validations::utf8_is_cont_byte
-core::sync::atomic::Atomic::<*mut T>::as_ptr
-core::sync::atomic::Atomic::<*mut T>::load
-core::sync::atomic::Atomic::<*mut T>::store
 core::sync::atomic::Atomic::<bool>::compare_exchange
 core::sync::atomic::Atomic::<bool>::fetch_and
 core::sync::atomic::Atomic::<bool>::fetch_or
@@ -8755,6 +8454,7 @@ core::sync::atomic::Atomic::<i16>::fetch_min
 core::sync::atomic::Atomic::<i16>::fetch_nand
 core::sync::atomic::Atomic::<i16>::fetch_or
 core::sync::atomic::Atomic::<i16>::fetch_sub
+core::sync::atomic::Atomic::<i16>::fetch_update
 core::sync::atomic::Atomic::<i16>::fetch_xor
 core::sync::atomic::Atomic::<i16>::from_mut
 core::sync::atomic::Atomic::<i16>::from_mut_slice
@@ -8779,6 +8479,7 @@ core::sync::atomic::Atomic::<i32>::fetch_min
 core::sync::atomic::Atomic::<i32>::fetch_nand
 core::sync::atomic::Atomic::<i32>::fetch_or
 core::sync::atomic::Atomic::<i32>::fetch_sub
+core::sync::atomic::Atomic::<i32>::fetch_update
 core::sync::atomic::Atomic::<i32>::fetch_xor
 core::sync::atomic::Atomic::<i32>::from_mut
 core::sync::atomic::Atomic::<i32>::from_mut_slice
@@ -8803,6 +8504,7 @@ core::sync::atomic::Atomic::<i64>::fetch_min
 core::sync::atomic::Atomic::<i64>::fetch_nand
 core::sync::atomic::Atomic::<i64>::fetch_or
 core::sync::atomic::Atomic::<i64>::fetch_sub
+core::sync::atomic::Atomic::<i64>::fetch_update
 core::sync::atomic::Atomic::<i64>::fetch_xor
 core::sync::atomic::Atomic::<i64>::from_mut
 core::sync::atomic::Atomic::<i64>::from_mut_slice
@@ -8827,6 +8529,7 @@ core::sync::atomic::Atomic::<i8>::fetch_min
 core::sync::atomic::Atomic::<i8>::fetch_nand
 core::sync::atomic::Atomic::<i8>::fetch_or
 core::sync::atomic::Atomic::<i8>::fetch_sub
+core::sync::atomic::Atomic::<i8>::fetch_update
 core::sync::atomic::Atomic::<i8>::fetch_xor
 core::sync::atomic::Atomic::<i8>::from_mut
 core::sync::atomic::Atomic::<i8>::from_mut_slice
@@ -8851,6 +8554,7 @@ core::sync::atomic::Atomic::<isize>::fetch_min
 core::sync::atomic::Atomic::<isize>::fetch_nand
 core::sync::atomic::Atomic::<isize>::fetch_or
 core::sync::atomic::Atomic::<isize>::fetch_sub
+core::sync::atomic::Atomic::<isize>::fetch_update
 core::sync::atomic::Atomic::<isize>::fetch_xor
 core::sync::atomic::Atomic::<isize>::from_mut
 core::sync::atomic::Atomic::<isize>::from_mut_slice
@@ -8875,6 +8579,7 @@ core::sync::atomic::Atomic::<u16>::fetch_min
 core::sync::atomic::Atomic::<u16>::fetch_nand
 core::sync::atomic::Atomic::<u16>::fetch_or
 core::sync::atomic::Atomic::<u16>::fetch_sub
+core::sync::atomic::Atomic::<u16>::fetch_update
 core::sync::atomic::Atomic::<u16>::fetch_xor
 core::sync::atomic::Atomic::<u16>::from_mut
 core::sync::atomic::Atomic::<u16>::from_mut_slice
@@ -8899,6 +8604,7 @@ core::sync::atomic::Atomic::<u32>::fetch_min
 core::sync::atomic::Atomic::<u32>::fetch_nand
 core::sync::atomic::Atomic::<u32>::fetch_or
 core::sync::atomic::Atomic::<u32>::fetch_sub
+core::sync::atomic::Atomic::<u32>::fetch_update
 core::sync::atomic::Atomic::<u32>::fetch_xor
 core::sync::atomic::Atomic::<u32>::from_mut
 core::sync::atomic::Atomic::<u32>::from_mut_slice
@@ -8923,6 +8629,7 @@ core::sync::atomic::Atomic::<u64>::fetch_min
 core::sync::atomic::Atomic::<u64>::fetch_nand
 core::sync::atomic::Atomic::<u64>::fetch_or
 core::sync::atomic::Atomic::<u64>::fetch_sub
+core::sync::atomic::Atomic::<u64>::fetch_update
 core::sync::atomic::Atomic::<u64>::fetch_xor
 core::sync::atomic::Atomic::<u64>::from_mut
 core::sync::atomic::Atomic::<u64>::from_mut_slice
@@ -8947,6 +8654,7 @@ core::sync::atomic::Atomic::<u8>::fetch_min
 core::sync::atomic::Atomic::<u8>::fetch_nand
 core::sync::atomic::Atomic::<u8>::fetch_or
 core::sync::atomic::Atomic::<u8>::fetch_sub
+core::sync::atomic::Atomic::<u8>::fetch_update
 core::sync::atomic::Atomic::<u8>::fetch_xor
 core::sync::atomic::Atomic::<u8>::from_mut
 core::sync::atomic::Atomic::<u8>::from_mut_slice
@@ -8971,6 +8679,7 @@ core::sync::atomic::Atomic::<usize>::fetch_min
 core::sync::atomic::Atomic::<usize>::fetch_nand
 core::sync::atomic::Atomic::<usize>::fetch_or
 core::sync::atomic::Atomic::<usize>::fetch_sub
+core::sync::atomic::Atomic::<usize>::fetch_update
 core::sync::atomic::Atomic::<usize>::fetch_xor
 core::sync::atomic::Atomic::<usize>::from_mut
 core::sync::atomic::Atomic::<usize>::from_mut_slice
@@ -9030,7 +8739,6 @@ core::time::Duration::subsec_micros
 core::time::Duration::subsec_millis
 core::time::Duration::subsec_nanos
 core::time::Duration::try_from_secs_f32
-core::time::fmt_decimal
 core::tuple::<impl core::cmp::PartialEq for (A, Z, Y, X, W, V, U, T)>::eq
 core::tuple::<impl core::cmp::PartialEq for (A, Z, Y, X, W, V, U, T)>::ne
 core::tuple::<impl core::cmp::PartialEq for (B, A, Z, Y, X, W, V, U, T)>::eq
@@ -9066,15 +8774,11 @@ core::ub_checks::maybe_is_aligned_and_not_null
 core::ub_checks::maybe_is_nonoverlapping
 core::ub_checks::maybe_is_nonoverlapping::compiletime
 core::ub_checks::maybe_is_nonoverlapping::runtime
+core::unicode::printable::check
+core::unicode::printable::is_printable
 core::unicode::unicode_data::ShortOffsetRunHeader::new
 core::unicode::unicode_data::ShortOffsetRunHeader::prefix_sum
 core::unicode::unicode_data::ShortOffsetRunHeader::start_index
-core::unicode::unicode_data::cf::lookup
-core::unicode::unicode_data::cf::lookup_slow
-core::unicode::unicode_data::cn_planes_0_3::lookup
-core::unicode::unicode_data::cn_planes_0_3::lookup_slow
-core::unicode::unicode_data::default_ignorable_code_point::lookup
-core::unicode::unicode_data::default_ignorable_code_point::lookup_slow
 core::unicode::unicode_data::grapheme_extend::lookup
 core::unicode::unicode_data::grapheme_extend::lookup_slow
 core::unicode::unicode_data::skip_search

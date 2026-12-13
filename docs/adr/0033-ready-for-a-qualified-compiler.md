@@ -6,7 +6,7 @@ Nothing is bought.
 
 ## TL;DR
 
-DeRTOS needs no compiler certificate today, but a product built on it must be able to get one without a rewrite. For Rust that means Ferrocene: the upstream compiler with a qualification for safety standards, open source, whose qualified binaries and signed reports are sold. So the development tools stay free and open (ADR 0006), and a product may buy the qualification of an open-source tool when it is certified. To stay ready, `cargo xtask qualifiable` builds every program of the two Arm boards and the device with the Rust that the newest Ferrocene is made from (1.97.0), in every run of `ci`. `cargo xtask certified`, also in `ci`, compares every function of Rust's `core` library in those programs with the list of the part that Ferrocene certifies, and fails on one outside it: the 23 that were outside are rewritten, and the compiler's division of 64-bit numbers is gone too. Ferrocene qualifies no 32-bit RISC-V target; the focus is on Cortex-M.
+DeRTOS needs no compiler certificate today, but a product built on it must be able to get one without a rewrite. For Rust that means Ferrocene: the upstream compiler with a qualification for safety standards, open source, whose qualified binaries and signed reports are sold. So the development tools stay free and open (ADR 0006), and a product may buy the qualification of an open-source tool when it is certified. To stay ready, `cargo xtask qualifiable` builds every program of the two Arm boards and the device with the Rust that the newest Ferrocene is made from (1.97.0), in every run of `ci`. `cargo xtask certified`, also in `ci`, compares every function of Rust's `core` library in those programs with the list of the part that the same Ferrocene release certifies, and fails on one outside it: the 23 that were outside are rewritten, and the compiler's division of 64-bit numbers is gone too. Ferrocene qualifies no 32-bit RISC-V target; the focus is on Cortex-M.
 
 ## ELI5
 
@@ -61,9 +61,14 @@ A product that keeps people safe must show that the tools that made it can be tr
 4. **The shipped code uses only what Ferrocene certifies of `core`.**
    `cargo xtask certified`, in `ci`, reads every function in LLVM's code
    of each Arm program but `selftest` and compares it with
-   `xtask/ferrocene-core.txt`, the list that Ferrocene publishes for its
-   development branch, which `cargo xtask certified-list` writes anew
-   from a copy of the page. Exceptions are named in the check with their
+   `xtask/ferrocene-core.txt`. That is the list of the release that
+   `qualifiable` builds with, from the release branch of Ferrocene's open
+   repository (`release/1.97`, file `ferrocene/doc/symbol-report.csv`),
+   which `cargo xtask certified-list` writes anew from a copy of the
+   file. The check fails if the list is that of another release, so the
+   compiler and the list move together (the user, 2026-12-13: the
+   released version and its list, not the development branch).
+   Exceptions are named in the check with their
    reason: so far `spin_loop`. Of `compiler_builtins`, which the compiler
    calls by itself and no list of Ferrocene names, only the functions
    that copy, fill and compare memory may be in a program. Two planted
@@ -81,9 +86,13 @@ A product that keeps people safe must show that the tools that made it can be tr
 - `ci/Containerfile` installs the Rust of Ferrocene too. The container
   is x86-64 Linux, the one kind of machine on which Ferrocene's builds
   are qualified.
-- The list in the repository is that of a version not yet released. A
-  product compares with the list of the release it buys, or runs the
-  compiler's lint `ferrocene::unvalidated`.
+- The list is taken from the release branch, not from a tag: the branch
+  may have moved a little since the release was made. A product compares
+  with the list of the release it buys, or runs the compiler's lint
+  `ferrocene::unvalidated`.
+- With the list of 1.97 instead of that of the development branch, one
+  more function was outside: `core::hint::black_box`, in three test
+  tasks of the scenario `isolation`, which do without it now.
 - Open, for the day a product buys it: whether our settings (size
   optimisation, the program as one unit, overflow checks, no jump
   tables) are inside the qualification, which the public documents do

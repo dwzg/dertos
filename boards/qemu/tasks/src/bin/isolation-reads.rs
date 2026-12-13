@@ -4,7 +4,6 @@
 #![no_main]
 #![allow(unsafe_code, reason = "The forbidden access itself")]
 
-use core::hint::black_box;
 use core::ptr;
 
 use dertos_qemu_tasks::survived;
@@ -25,6 +24,6 @@ fn main() -> ! {
     let above = (ptr::from_ref(&here).addr() | (STACK - 1)).wrapping_add(1) as *const u32;
     // SAFETY: none is needed, because the processor refuses the access; if
     // it did not, the scenario would fail.
-    black_box(unsafe { ptr::read_volatile(above) });
+    unsafe { ptr::read_volatile(above) };
     survived()
 }

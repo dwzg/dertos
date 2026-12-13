@@ -2,9 +2,11 @@
 //! Ferrocene certifies (ADR 0033).
 //!
 //! Ferrocene certifies a part of `core` for use on a device, and lists
-//! that part by name. `LIST` is that list, as Ferrocene publishes it for
-//! its development branch, with the generic arguments of every name taken
-//! away. The check reads the names of every function in LLVM's code of
+//! that part by name. `LIST` is that list for the release of Ferrocene
+//! that `qualifiable` builds with (`FERROCENE_RUST`), from the branch of
+//! that release in Ferrocene's open repository; the check fails if it is
+//! the list of another. Names are compared with the generic arguments of
+//! every name taken away. The check reads the names of every function in LLVM's code of
 //! each program for the Arm boards, inlined or not, and fails on a
 //! function of `core` that is not in the list and not among `EXCEPTIONS`.
 //! It also fails on a function that the compiler adds by itself from
@@ -14,7 +16,9 @@
 //! The program `selftest` is left out: it carries the reference model and
 //! the tests of the language's constructs, which do not ship.
 
-use crate::{BOARDS, Result, build_board, capture, each, llvm_tool, path_str, root};
+use crate::{
+    BOARDS, FERROCENE_RUST, Result, build_board, capture, each, llvm_tool, path_str, root,
+};
 use crate::{device::DEVICE, hoisted::newest};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -23,9 +27,20 @@ use std::path::Path;
 /// Ferrocene's list of the certified part of `core`, one name a line.
 const LIST: &str = "xtask/ferrocene-core.txt";
 
-/// Where Ferrocene publishes the list, as a web page.
-const SOURCE: &str =
-    "https://public-docs.ferrocene.dev/main/certification/library/safety-report/subset.html";
+/// The branch of Ferrocene's repository for the release made from
+/// `FERROCENE_RUST`: `release/` and the first two of its numbers.
+fn branch() -> String {
+    let mut numbers = FERROCENE_RUST.split('.');
+    let major = numbers.next().unwrap_or_default();
+    let minor = numbers.next().unwrap_or_default();
+    format!("release/{major}.{minor}")
+}
+
+/// Where that branch keeps the list.
+fn source() -> String {
+    let branch = branch();
+    format!("https://github.com/ferrocene/ferrocene/blob/{branch}/ferrocene/doc/symbol-report.csv")
+}
 
 /// Functions of `core` that are not in the list and are used all the same,
 /// with the reason.
@@ -47,6 +62,11 @@ const LEFT_OUT: &[&str] = &["selftest"];
 /// board, or of the one named.
 pub fn check(name: Option<&str>) -> Result {
     let text = fs::read_to_string(root().join(LIST))?;
+    let first = text.lines().next().unwrap_or_default();
+    if !first.contains(&source()) {
+        let rust = FERROCENE_RUST;
+        return Err(format!("{LIST} is not the list of Ferrocene's release of Rust {rust}").into());
+    }
     let list = List::new(text.lines().filter(|line| !line.starts_with('#')));
     if list.names.is_empty() {
         return Err(format!("{LIST} lists nothing").into());
@@ -356,41 +376,22 @@ fn array(ty: &str) -> bool {
     })
 }
 
-/// `cargo xtask certified-list <page>`: writes `LIST` from a copy of the
-/// web page at `SOURCE`.
-pub fn write_list(page: &Path) -> Result {
-    let html = fs::read_to_string(page)?;
-    let mut text = String::new();
-    let mut tag = false;
-    for c in html.chars() {
-        match c {
-            '<' => {
-                tag = true;
-                text.push('\n');
-            }
-            '>' if tag => tag = false,
-            _ if !tag => text.push(c),
-            _ => {}
-        }
-    }
-    let text = text
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&amp;", "&");
+/// `cargo xtask certified-list <file>`: writes `LIST` from a copy of the
+/// file at `source()`, one name a line.
+pub fn write_list(file: &Path) -> Result {
+    let text = fs::read_to_string(file)?;
     let names: BTreeSet<_> = text
         .lines()
         .map(str::trim)
-        .filter(|line| line.contains("core::") && !line.contains(". "))
-        .filter(|line| line.starts_with('<') || line.starts_with("core::"))
+        .filter(|line| line.contains("core::"))
         .collect();
     if names.len() < 1000 {
-        return Err(format!("{} lists only {} names", page.display(), names.len()).into());
+        return Err(format!("{} lists only {} names", file.display(), names.len()).into());
     }
     let mut list = format!(
-        "# The part of `core` that Ferrocene certifies, from {SOURCE}\n\
-         # (MIT OR Apache-2.0), written by `cargo xtask certified-list <page>`.\n"
+        "# The part of `core` that Ferrocene certifies, from {}\n\
+         # (MIT OR Apache-2.0), written by `cargo xtask certified-list <file>`.\n",
+        source()
     );
     for name in &names {
         list.push_str(name);

@@ -305,7 +305,7 @@ fn main() {
         ("stack", Some(board)) => stack::check(Some(&board)),
         ("qualifiable", Some(board)) => qualifiable(Some(&board)),
         ("certified", Some(board)) => certified::check(Some(&board)),
-        ("certified-list", Some(page)) => certified::write_list(Path::new(&page)),
+        ("certified-list", Some(file)) => certified::write_list(Path::new(&file)),
         ("compiler", _) => compiler::check(),
         ("branches", board) => branches::check(board.as_deref(), args.next().as_deref()),
         ("trace", Some(accept)) if accept == "accept" => trace::accept(),
@@ -358,8 +358,8 @@ fn usage() {
         "compiler"
     );
     println!(
-        "  {:<14} write Ferrocene's list of the certified library from a copy of its page",
-        "certified-list <page>"
+        "  {:<14} write the list of what Ferrocene certifies of `core`, from a copy of the file of its release",
+        "certified-list <file>"
     );
     println!(
         "  {:<14} record the traceability state as reviewed",
@@ -446,7 +446,7 @@ fn build_board(board: &Board) -> Result {
 /// qualified for safety-related use, is made (ADR 0033). A product that
 /// needs a certificate for its compiler builds with Ferrocene, so the
 /// programs of the Arm boards must build with this version too.
-const FERROCENE_RUST: &str = "1.97.0";
+pub(crate) const FERROCENE_RUST: &str = "1.97.0";
 
 /// Where `qualifiable` builds, apart from the build that is tested.
 const QUALIFIABLE_DIR: &str = "target/qualifiable";

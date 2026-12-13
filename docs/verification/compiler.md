@@ -457,10 +457,13 @@ every function in LLVM's code of every program for the Arm boards but
 `selftest` (which carries the reference model and does not ship),
 inlined or not, and fails on a function of `core` that is not in
 `xtask/ferrocene-core.txt`, Ferrocene's list of the certified part of
-`core` (development branch, for Rust 1.102), with generic arguments
-taken away on both sides. `cargo xtask certified-list <page>` writes that
-file anew from a copy of the published page. Two planted faults in `deep`
-must make the check fail.
+`core` for the release that `cargo xtask qualifiable` builds with (Rust
+1.97), with generic arguments taken away on both sides. The list is the
+file `ferrocene/doc/symbol-report.csv` of the branch `release/1.97` of
+Ferrocene's open repository; `cargo xtask certified-list <file>` writes
+it anew from a copy of that file, and the check fails if it is the list
+of another release than that of `FERROCENE_RUST`. Two planted faults in
+`deep` must make the check fail.
 
 The first comparison, on 2026-12-13, found 23 of about 460 kinds of
 function outside the list. All are gone, by plain loops and calls in
@@ -479,6 +482,11 @@ their place:
   `compiler_builtins`: printing a number subtracts powers of ten, and
   turning ticks into milliseconds is a long division one bit at a time.
 
+That comparison was with the list of Ferrocene's development branch (for
+Rust 1.102). Against the list of the release, `core::hint::black_box` was
+outside as well, in three test tasks of the scenario `isolation`; they do
+without it now.
+
 Two exceptions are named in the check: `core::hint::spin_loop` and the
 instruction behind it, `yield`, which the user of Ferrocene verifies in
 any case. Of `compiler_builtins` the programs keep what copies, fills and
@@ -486,9 +494,10 @@ compares memory (`memcpy`, `memset`, `memcmp` and the forms that Arm's
 calling convention names): the compiler calls them for every copy of a
 larger value, and no list of Ferrocene names them. Whether Ferrocene's
 qualification covers them is a question for Ferrous Systems; until it is
-answered they are verified by the product. The list is that of a version
-not yet released: the compiler's own lint `ferrocene::unvalidated` is
-the final word when a product builds with Ferrocene.
+answered they are verified by the product. The list comes from the
+release branch, which may have moved a little since the release was
+made: the compiler's own lint `ferrocene::unvalidated` is the final word
+when a product builds with Ferrocene.
 
 ## What comes next
 
