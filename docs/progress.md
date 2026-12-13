@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-DeRTOS is built in phases. Phases 0 to 3 are complete: the tools, boot and scheduling, isolation, and communication between tasks. Of phases 4, 5 and 6 (energy, safety mechanisms, security) everything is built that an emulator allows; what is left needs a real board, and the phase on one (a NUCLEO-U575ZI-Q) has begun. Phase 8 (assurance) has its first versions, phase 9 (qualifying the tools ourselves) is in work, and phase 7 (the sensor stack) is not begun. This document says for each phase what was built, where the decision is recorded, and what was left open. The short form is the roadmap in `README.md`.
+DeRTOS is built in phases. Phases 0 to 3 are complete: the tools, boot and scheduling, isolation, and communication between tasks. Of phases 4, 5 and 6 (energy, safety mechanisms, security) everything is built that an emulator allows; what is left needs a real board, and the phase on one (a NUCLEO-U575ZI-Q) has begun. Phase 8 (assurance) has its first versions, phase 9 (qualifying the tools ourselves) is in work with its research step paused, and phase 7 (the sensor stack) is not begun. This document says for each phase what was built, where the decision is recorded, and what was left open. The short form is the roadmap in `README.md`.
 
 ## ELI5
 
@@ -286,6 +286,10 @@ application. It comes after the phase with real hardware.
   specification, and the theorem names what the code may have written;
   a further tool joins it with the theorems before, so that it holds
   from the first read of the check's arguments on.
+  Paused on 2026-12-13: each further step needed a tool of its own for
+  one more stretch of the one entry, and the largest part is still open.
+  The experiment is kept, with its checks, as a record and for a paper
+  (ADR 0031 says why and what would be needed to go on).
 
 ## The phase with real hardware (begun)
 

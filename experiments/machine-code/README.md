@@ -1,7 +1,8 @@
 # Machine code against a specification: the first experiments
 
-Stages 2 and 3 of step 3 of ADR 0031. Not part of `cargo xtask ci`;
-nothing in a shipped image depends on it.
+Stages 2 to 4 of step 3 of ADR 0031. Not part of `cargo xtask ci`;
+nothing in a shipped image depends on it. Paused on 2026-12-13 and kept
+as it is, as a record and as material for a paper; ADR 0031 says why.
 
 ## TL;DR
 

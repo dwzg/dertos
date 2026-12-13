@@ -5,12 +5,12 @@ Date: 2026-12-08. Status: accepted as the plan. Step 1 is written
 (`docs/verification/compiler.md`, 2026-12-09). Of
 step 3 the survey is done, the first function is proven as bytes, and so
 is a function of a real kernel image, with loops and memory
-(`experiments/machine-code/`). It adds to ADR 0008 and takes nothing
-back.
+(`experiments/machine-code/`). Step 3 is paused since 2026-12-13
+(see the end of stage 4). It adds to ADR 0008 and takes nothing back.
 
 ## TL;DR
 
-DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written. For one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification, and so is a function as it stands in a kernel image, with its loops and its stack frame. Two functions of the proven core are proven in that image against the models that Aeneas made of their sources, with the table of tasks in memory; one of them ends in a jump to the other, and its proof uses the theorem about the other's bytes. `memset`, which the compiler brings into every image, is proven too, with its three loops that store, and so is a function of the kernel outside the core that calls it, with the call taken by the theorem about `memset`; `memcmp` and, for areas that lie alike in a word, `memcpy` are proven as well, and with them a function that has a frame of its own and calls both, `Twice::get`, and its caller `saved`. The processor model under those proofs is still a small hand-written one. Code without a loop is walked through by a tactic; what holds each time round a loop, and how the data lies in memory, is written by hand. For the kernel's entry a tool now finds the loops in the image and writes a theorem and its proof for 30 of the 31: that the loop ends and changes only the registers and, where it stores, the bytes that the theorem names, not what it computes. Three of them call functions, which the proof passes by a theorem of each function. A walk by hand uses these theorems and those of the functions, through 325 instructions of the entry with seven loops and four calls.
+DeRTOS will not rely on somebody else's certificate for its compiler, and will not leave the question to each product either. It qualifies its tools for its own use, in three steps. First the paperwork: every tool classified, a plan, a tool manual. Then validation: the compiler's own tests and tests of our own, run on our three targets with our settings. Last, as research and as the step that matters most: take the compiler out of the argument altogether, by checking the bytes of the image against the specification. That check does not know what language the bytes came from, so it is meant as a method for embedded software in C and C++ as well. No certificate comes of this; an assessor still has to accept the evidence. As of 2026-12-08 the first step is written. For one small function the three different machine codes that three compilers made from Rust, C and C++ are proven against one specification, and so is a function as it stands in a kernel image, with its loops and its stack frame. Two functions of the proven core are proven in that image against the models that Aeneas made of their sources, with the table of tasks in memory; one of them ends in a jump to the other, and its proof uses the theorem about the other's bytes. `memset`, which the compiler brings into every image, is proven too, with its three loops that store, and so is a function of the kernel outside the core that calls it, with the call taken by the theorem about `memset`; `memcmp` and, for areas that lie alike in a word, `memcpy` are proven as well, and with them a function that has a frame of its own and calls both, `Twice::get`, and its caller `saved`. The processor model under those proofs is still a small hand-written one. Code without a loop is walked through by a tactic; what holds each time round a loop, and how the data lies in memory, is written by hand. For the kernel's entry a tool now finds the loops in the image and writes a theorem and its proof for 30 of the 31: that the loop ends and changes only the registers and, where it stores, the bytes that the theorem names, not what it computes. Three of them call functions, which the proof passes by a theorem of each function. A walk by hand uses these theorems and those of the functions, through 325 instructions of the entry with seven loops and four calls. A later search, which finds each loop's proof again at every build, reached every loop of the proven core in two kernels; step 3 is paused since 2026-12-13, its experiment kept as a record.
 
 ## ELI5
 
@@ -621,6 +621,35 @@ as the proof about the compiler's bytes, and no generator was built. The
 spike ended there. What would have to exist first is lemmas, made for
 every type, about how it lies in memory. Whether step 3 goes on, and in
 which direction, is open.
+
+#### Stage 4 again, by search; paused (2026-12-09 to 2026-12-13)
+
+Taken up again on 2026-12-09 with another question: can the proof be
+found again at every build, by a search that nobody has to guide, with
+the model that Aeneas made of the source and the compiler's debugging
+information as hints, and Lean as the judge of each candidate? For
+loops it can: every loop of the proven core in the entries of two
+kernels (19 and 15) is proven against the model's loop, the straight
+code before each is joined to it, and each is joined with what the
+core's proofs say of its function; every wrong candidate is refused.
+Tools then joined stretches of the entry, functions that call others,
+and the inlined run-time check, up to where the entry has decided
+whether the stack pointer of the task that ran is inside its stack.
+The experiment's README has the account and the numbers.
+
+Paused on 2026-12-13, by the user's decision on my recommendation. The
+last steps each covered one more stretch of the one entry, and nearly
+each needed a tool of its own (twenty in all): the rule against text
+written by hand for each loop held in its letter, but a tool for each
+stretch does not carry over to other code. The part of the entry still
+open, where the event is decoded and the core's `step` runs, is the
+largest. And even a whole entry would rest on the hand-written
+processor model, whose tie to the official RISC-V model is partial and
+outside the repository. The experiment stays as it is, with its checks,
+as a record and as material for a paper; nothing in the product
+depends on it. If it is taken up again, the open questions are a
+general way through code that the compiler has mixed from several
+functions, and the processor model tied to the official one.
 
 ## What this does not give
 
