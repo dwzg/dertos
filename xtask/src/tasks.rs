@@ -34,6 +34,10 @@ const EXCEPTIONS: &[(&str, &str)] = &[
         "the words that a system leaves for the first stage, which a task that has them reads and writes",
     ),
     (
+        "boards/qemu/watchdog/src/lib.rs",
+        "the registers of the watchdog, which a task that has it writes to",
+    ),
+    (
         "boards/qemu/tasks/src/bin/schedule-background.rs",
         "test: puts a known value into every register",
     ),
@@ -80,9 +84,9 @@ pub fn check() -> Result {
     let mut files = BTreeSet::new();
     let mut problems = Vec::new();
     for package in TASK_PACKAGES {
-        // One line for each package that ends up in a task: its name, its
-        // version and, in brackets, where it is.
-        let linked = ["--edges", "normal", "--target", "all"];
+        // One line for each package that ends up in a task, on any board:
+        // its name, its version and, in brackets, where it is.
+        let linked = ["--edges", "normal", "--target", "all", "--all-features"];
         let plain = ["--prefix", "none", "--format", "{p}"];
         let tree = [&["tree", "-p", package], &linked[..], &plain[..]].concat();
         for line in capture(&root(), "cargo", &tree)?.lines() {

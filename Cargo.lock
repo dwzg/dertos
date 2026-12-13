@@ -125,6 +125,7 @@ dependencies = [
  "dertos-config",
  "dertos-qemu-uart",
  "dertos-qemu-update",
+ "dertos-qemu-watchdog",
  "dertos-user",
 ]
 
@@ -137,6 +138,13 @@ dependencies = [
 
 [[package]]
 name = "dertos-qemu-update"
+version = "0.0.0"
+dependencies = [
+ "dertos-config",
+]
+
+[[package]]
+name = "dertos-qemu-watchdog"
 version = "0.0.0"
 dependencies = [
  "dertos-config",

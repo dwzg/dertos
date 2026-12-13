@@ -74,6 +74,50 @@ pub mod notify {
     include!(concat!(env!("OUT_DIR"), "/notify.rs"));
 }
 
+/// The tasks of the scenario `watchdog`, as its system numbers them, and
+/// what its `feeder` and that of the scenario `window` do.
+#[cfg(feature = "device")]
+pub mod watchdog {
+    include!(concat!(env!("OUT_DIR"), "/watchdog.rs"));
+
+    use dertos_user::{Received, stop};
+
+    /// The sign of life of `worker`.
+    pub const ALIVE: u32 = 0b1;
+
+    /// How often `worker` shows a sign of life, in milliseconds.
+    pub const PERIOD: u64 = 20;
+
+    /// How long a sign of life may be late.
+    const GRACE: u64 = 10;
+
+    /// The time that the watchdog may go without being fed, and the
+    /// earliest time at which it may be fed again, in milliseconds.
+    const TIMEOUT: u16 = 100;
+    const EARLIEST: u16 = 10;
+
+    /// Starts the watchdog and feeds it at each sign of life of `worker`
+    /// that comes in time. At the first that does not, it stops, and the
+    /// watchdog is fed no more.
+    pub fn feeder() -> ! {
+        dertos_qemu_watchdog::start(TIMEOUT, EARLIEST);
+        let mut due = 0_u64;
+        loop {
+            due = due.saturating_add(PERIOD);
+            match crate::receive_until_ms(due.saturating_add(GRACE)) {
+                Some(Received::Notifications(ALIVE)) => dertos_qemu_watchdog::feed(),
+                _ => stop(),
+            }
+        }
+    }
+}
+
+/// The tasks of the scenario `window`, as its system numbers them.
+#[cfg(feature = "device")]
+pub mod window {
+    include!(concat!(env!("OUT_DIR"), "/window.rs"));
+}
+
 /// Clock ticks per millisecond; the clock rate differs between machines.
 const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
     Ok(hz) => hz / 1000,

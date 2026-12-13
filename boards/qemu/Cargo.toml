@@ -24,5 +24,18 @@ dertos-arch-cortex-m = { path = "../../crates/dertos-arch-cortex-m" }
 [target.'cfg(target_arch = "riscv32")'.dependencies]
 dertos-arch-riscv32 = { path = "../../crates/dertos-arch-riscv32" }
 
+[features]
+# The scenarios of the device alone (`layout.rs`): `cargo xtask` turns this
+# on when it builds for the device, and only then.
+device = []
+
+[[bin]]
+name = "watchdog"
+required-features = ["device"]
+
+[[bin]]
+name = "window"
+required-features = ["device"]
+
 [lints]
 workspace = true

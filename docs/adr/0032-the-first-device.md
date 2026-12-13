@@ -1,6 +1,6 @@
 # ADR 0032: The first device is a fourth board for the same scenarios
 
-Date: 2026-12-08. Status: accepted; the first two steps are built. Every scenario but the one that writes flash runs on the device, one of them with a driver task for the chip's UART. A flash driver, sleep states, the watchdog and measurements are the steps that follow.
+Date: 2026-12-08. Status: accepted; the first two steps are built. Every scenario but the one that writes flash runs on the device, one of them with a driver task for the chip's UART. The watchdog followed (ADR 0034); a flash driver, sleep states and measurements are the steps that follow.
 
 ## TL;DR
 
@@ -75,7 +75,7 @@ Five things were found on the way, none of them a fault of the kernel:
 - **The first stage is slow and unprotected.** It runs at 4 MHz, and nothing write-protects its pages.
 - **No sleep.** When nothing runs the processor waits for an interrupt and no more; the sleep depths of the layout are the made-up ones of the emulated machines. The counter of the processor does not run in the chip's stop modes, so a clock that does is the next step for the kernel's time (plan step 4.2).
 - **The kernel's clock is as good as the slow oscillator**, a few percent by the chip's data sheet, and not measured here. Time that passes inside a kernel entry is not counted, as on the emulated Cortex-M machines (see `systick.rs`); with ticks of 31 µs up to one tick is lost at each entry.
-- **A clock that does not start hangs the start.** The set-up waits for the voltage, the loop and the oscillator without a limit. The board has no watchdog yet that would end the wait (HAZ-12, HAZ-13).
+- **A clock that does not start hangs the start.** The set-up waits for the voltage, the loop and the oscillator without a limit. The watchdog that a task starts later does not end the wait; one that the chip starts at reset would (ADR 0034, HAZ-12, HAZ-13).
 - **No measurement of current**, no instrument yet.
 - **The run on the device is done by hand.** Nothing but this record and the commit message says that it passed for a given commit.
 - **The names lag.** The crate and the directory are still called `qemu`, and hold a device now.

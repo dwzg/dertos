@@ -909,6 +909,15 @@ TESTS = "boards/qemu/tasks/src/bin/irq-driver.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/isolation-reads.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/schedule-fast.rs: fn main"
 
+[REQ-WDG-001]
+requirement = "71662aaecc62adad"
+IMPLEMENTS = "boards/qemu/watchdog/src/lib.rs: fn feed"
+IMPLEMENTS = "boards/qemu/watchdog/src/lib.rs: fn start"
+TESTS = "boards/qemu/tasks/src/bin/watchdog-feeder.rs: fn main"
+TESTS = "boards/qemu/tasks/src/bin/watchdog-worker.rs: fn main"
+TESTS = "boards/qemu/tasks/src/bin/window-feeder.rs: fn main"
+TESTS = "boards/qemu/tasks/src/bin/window-worker.rs: fn main"
+
 [REQ-FLT-001]
 requirement = "373215ebcf28f6af"
 IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn decide"

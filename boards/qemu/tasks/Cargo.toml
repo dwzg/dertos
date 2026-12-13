@@ -10,10 +10,32 @@ publish.workspace = true
 [dependencies]
 dertos-qemu-uart = { path = "../uart" }
 dertos-qemu-update = { path = "../update" }
+dertos-qemu-watchdog = { path = "../watchdog", optional = true }
 dertos-user = { path = "../../../crates/dertos-user" }
 
 [build-dependencies]
 dertos-config = { path = "../../../crates/dertos-config" }
+
+[features]
+# The tasks of the scenarios of the device alone (`../layout.rs`): `cargo
+# xtask` turns this on when it builds for the device, and only then.
+device = ["dep:dertos-qemu-watchdog"]
+
+[[bin]]
+name = "watchdog-feeder"
+required-features = ["device"]
+
+[[bin]]
+name = "watchdog-worker"
+required-features = ["device"]
+
+[[bin]]
+name = "window-feeder"
+required-features = ["device"]
+
+[[bin]]
+name = "window-worker"
+required-features = ["device"]
 
 [lints]
 workspace = true

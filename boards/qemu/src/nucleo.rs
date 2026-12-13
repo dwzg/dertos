@@ -24,6 +24,11 @@
 //! byte is out in 43 microseconds, which the scenario that sends some
 //! leaves room for (`irq-client`): the emulated UARTs take no time at all.
 //!
+//! A task may start the chip's watchdog (ADR 0034). The debug probe stops
+//! the processor for every character that is printed, and the watchdog
+//! would count on meanwhile: it is told to wait while the processor is
+//! stopped for the probe. A chip that no probe stops is not affected.
+//!
 //! The registers and their bits are those of the chip's reference manual
 //! (RM0456) and of the vendor's device header.
 
@@ -47,6 +52,7 @@ const USART1_CR1: usize = 0x4001_3800;
 const USART1_BRR: usize = 0x4001_380C;
 const USART1_ISR: usize = 0x4001_381C;
 const USART1_TDR: usize = 0x4001_3828;
+const DBGMCU_APB1FZR1: usize = 0xE004_4008;
 
 /// The loop is on, and it has locked.
 const PLL1ON: u32 = 1 << 24;
@@ -97,6 +103,8 @@ const RATE: u32 = 694;
 const UART_SENDS: u32 = 1 | 1 << 3;
 /// The UART has sent what it was given.
 const UART_SENT: u32 = 1 << 6;
+/// The watchdog waits while the processor is stopped for the debug probe.
+const DBG_IWDG_STOP: u32 = 1 << 12;
 
 /// What the UART sends first. Until the pin is the UART's, nothing holds
 /// the wire, and the debug probe hears noise on it as bytes; whoever
@@ -115,8 +123,9 @@ fn set(address: usize, set: u32, reached: u32) {
 
 /// Waits until all of `reached` read as set in the register at `address`.
 ///
-/// A chip on which one of them never does stays here. Nothing ends that
-/// yet: the board has no watchdog so far.
+/// A chip on which one of them never does stays here. Nothing ends that:
+/// a task starts the watchdog, later. A product that needs it from the
+/// reset on has the chip start it then (ADR 0034).
 fn wait(address: usize, reached: u32) {
     // SAFETY: as in `set`.
     while unsafe { core::ptr::read_volatile(address as *const u32) } & reached != reached {}
@@ -164,5 +173,8 @@ pub fn start() {
     set(PWR_DBPR, DBP, DBP);
     set(RCC_BDCR, LSION, LSIRDY);
     set(RCC_CCIPR1, SYSTICK_FROM_LSI, SYSTICK_FROM_LSI);
+    // Not waited for: what a chip without a probe does with it is of no
+    // matter.
+    set(DBGMCU_APB1FZR1, DBG_IWDG_STOP, 0);
     serial();
 }

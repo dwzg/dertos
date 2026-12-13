@@ -318,8 +318,14 @@ its debug probe with probe-rs (ADR 0032).
   port of the debug probe and compared apart from what is printed. The
   scenario `irq` got shorter lines, ten milliseconds apart, so that its
   times are the same on a machine whose bytes take time.
+- Done (ADR 0034, 2026-12-13): the chip's independent watchdog, a device
+  that a task is given and feeds while another task shows signs of life.
+  Fed too late or too early, it resets the chip. Two scenarios of the
+  device alone show each; `cargo xtask board` reads from the chip that the
+  watchdog caused the reset there, and in no other scenario. Fifteen
+  scenarios run on the device.
 - Open: a driver for the flash (the scenario `update`, and anything kept
   across a reset), an interrupt that finds its task waiting, sleep states
-  and a clock that counts in them, measured currents, the watchdog and the
-  other monitors, write protection for the first stage and for secrets.
-  The run on the device is done by hand.
+  and a clock that counts in them, measured currents, starting the
+  watchdog at reset and the other monitors, write protection for the
+  first stage and for secrets. The run on the device is done by hand.

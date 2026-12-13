@@ -1,0 +1,19 @@
+# The tasks of the `window` scenario (tasks/src/bin/window-*.rs), which only the
+# device runs. `feeder` has the chip's watchdog and feeds it at each sign
+# of life of `worker`.
+
+[[task]]
+name = "feeder"
+priority = 0
+criticality = 1
+stack = 1024
+code = 4096
+devices = [{ device = "watchdog" }]
+
+[[task]]
+name = "worker"
+priority = 1
+criticality = 0
+stack = 1024
+code = 4096
+notifies = [{ task = "feeder", bits = 0b1 }]

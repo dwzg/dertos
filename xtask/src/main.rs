@@ -217,6 +217,7 @@ impl Board {
         let mut args = [command, DEVICE_CRATES, &["--target", self.target]].concat();
         if self.name == DEVICE.name {
             args.extend(["--target-dir", path_str(&dir)?]);
+            args.extend(DEVICE_FEATURES);
             choice.push((layout::CHOICE, self.name));
         }
         args.extend(rest);
@@ -237,6 +238,11 @@ const BOARD_CRATE: &str = "dertos-board-qemu";
 const BOARD_DIR: &str = "boards/qemu";
 const TASKS_CRATE: &str = "dertos-qemu-tasks";
 const DEVICE_CRATES: &[&str] = &["-p", BOARD_CRATE, "-p", TASKS_CRATE];
+/// What builds the scenarios of the device alone (`layout::Board::own`).
+const DEVICE_FEATURES: &[&str] = &[
+    "--features",
+    "dertos-board-qemu/device,dertos-qemu-tasks/device",
+];
 const SYSTEMS_DIR: &str = "boards/qemu/systems";
 use layout::SCENARIOS;
 const EXPECTED_DIR: &str = "boards/qemu/expected";
@@ -462,15 +468,15 @@ fn qualifiable(name: Option<&str>) -> Result {
             "--ignore-rust-version",
         ];
         let place = ["--target", board.target, "--target-dir", path_str(&dir)?];
-        let choice = if board.name == DEVICE.name {
-            vec![(layout::CHOICE, board.name)]
+        let (choice, features) = if board.name == DEVICE.name {
+            (vec![(layout::CHOICE, board.name)], DEVICE_FEATURES)
         } else {
-            Vec::new()
+            (Vec::new(), &[][..])
         };
         run_with(
             &root(),
             "rustup",
-            &[&rust[..], DEVICE_CRATES, &place].concat(),
+            &[&rust[..], DEVICE_CRATES, &place, features].concat(),
             &choice,
         )?;
         built.push(board.name);
@@ -857,7 +863,10 @@ fn runner(board: &Board, scenario: &str, system: &Loaded) -> Result<Command> {
 /// system that was tampered with must report failure.
 fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering) -> Result {
     let expected_path = root().join(EXPECTED_DIR).join(name).with_extension("txt");
-    let must_fail = scenario == SPOILED.0 || tampering != Tampering::None;
+    let on_device = board.name == DEVICE.name;
+    // The scenarios of the device alone end when its watchdog resets it.
+    let bites = on_device && DEVICE.laid_out().own.contains(&scenario);
+    let must_fail = scenario == SPOILED.0 || tampering != Tampering::None || bites;
     let name = format!("{} {name}", board.name);
     let system = load(board, scenario, tampering)?;
     let output = root().join(format!("target/qemu/{}.txt", name.replace(' ', "-")));
@@ -865,7 +874,6 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
     let file = File::create(&output)?;
     // An emulator says what goes wrong where the scenario prints; the
     // debug probe also says there how it gets on, which is kept apart.
-    let on_device = board.name == DEVICE.name;
     let errors = if on_device {
         File::create(output.with_extension("log"))?
     } else {
@@ -911,6 +919,10 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
     }
     if status.success() == must_fail {
         return Err(format!("{name}: the scenario reported the wrong outcome ({status})").into());
+    }
+    if on_device && device::bitten()? != bites {
+        let said = if bites { "did not reset" } else { "reset" };
+        return Err(format!("{name}: the watchdog {said} the device").into());
     }
     println!("{name}: as expected");
     Ok(())

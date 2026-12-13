@@ -22,6 +22,9 @@ pub struct Board {
     /// A register of the machine and the bits to set in it, without which
     /// no task reaches the devices.
     pub gate: Option<(u32, u32)>,
+    /// The scenarios of this board alone, after those of every board: they
+    /// need a device that only it has.
+    pub own: &'static [&'static str],
 }
 
 /// The pages that the first stage is linked into, at the start of the
@@ -98,6 +101,11 @@ impl Board {
     pub fn staged(&self) -> u32 {
         self.words().saturating_add(self.pages(1))
     }
+
+    /// The scenarios that are built for this board.
+    pub fn scenarios(&self) -> impl Iterator<Item = &'static str> {
+        SCENARIOS.iter().chain(self.own).copied()
+    }
 }
 
 /// The emulated machines have no sleep states: the emulator waits in the
@@ -141,6 +149,7 @@ const BOARDS: &[Board] = &[
             sleeps: SLEEPS,
         },
         gate: Some((0x5008_00C4, 1 << 5)),
+        own: &[],
     },
     // mps2-an386 (Cortex-M4).
     Board {
@@ -159,6 +168,7 @@ const BOARDS: &[Board] = &[
             sleeps: SLEEPS,
         },
         gate: None,
+        own: &[],
     },
     // virt (RV32).
     Board {
@@ -177,15 +187,17 @@ const BOARDS: &[Board] = &[
             sleeps: SLEEPS,
         },
         gate: None,
+        own: &[],
     },
     // NUCLEO-U575ZI-Q (STM32U575, Cortex-M33): the first of its static RAM
     // blocks. The kernel image gives the processor 160 MHz, and the
     // kernel's clock the slow oscillator of the chip, 32 kHz. Its flash
-    // erases 8 KiB at once.
-    // The UART is the one that the
-    // debug probe of the board passes on to its USB port. No driver is
-    // written yet for it or for the flash, so the scenarios that use a
-    // device do not run on this board (`cargo xtask board`).
+    // erases 8 KiB at once; no driver is written for it yet, so the
+    // scenario that writes flash does not run on this board (`cargo xtask
+    // board`). The UART is the one that the debug probe of the board
+    // passes on to its USB port. The independent watchdog has a clock of
+    // its own and runs in every sleep state, as the chip leaves the
+    // factory (ADR 0034).
     Board {
         name: "nucleo-u575",
         target: "thumbv8m.main-none-eabi",
@@ -198,10 +210,17 @@ const BOARDS: &[Board] = &[
                 uart(0x4001_3800, 0x400, 61),
                 words(NUCLEO_FLASH, 8 * KIB),
                 update(NUCLEO_FLASH, 8 * KIB),
+                Device {
+                    name: "watchdog",
+                    registers: memory(0x4000_3000, 0x400),
+                    line: None,
+                    depth: SLEEPS.len(),
+                },
             ],
             sleeps: SLEEPS,
         },
         gate: None,
+        own: WATCHDOG,
     },
 ];
 
@@ -275,6 +294,11 @@ pub const SCENARIOS: &[&str] = &[
     UPDATE.0,
     UPDATE.1,
 ];
+
+/// The scenarios of the board that has a watchdog: in one the watchdog is
+/// fed too late, in the other too early. Each ends when the watchdog
+/// resets the chip (ADR 0034).
+pub const WATCHDOG: &[&str] = &["watchdog", "window"];
 
 /// What names the board to build for, where the target leaves a choice.
 pub const CHOICE: &str = "DERTOS_BOARD";

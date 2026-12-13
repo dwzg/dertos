@@ -5,6 +5,7 @@ members = [
     "boards/qemu/tasks",
     "boards/qemu/uart",
     "boards/qemu/update",
+    "boards/qemu/watchdog",
     "crates/dertos-arch-cortex-m",
     "crates/dertos-arch-riscv32",
     "crates/dertos-boot",

@@ -59,6 +59,7 @@ kernel decides; the board carries out (`Board` in `dertos-kernel`).
 | SM-B17 | The words that the first stage keeps can be written by the first stage only, survive a reset, and are replaced as a whole or not at all when the power fails. On real flash that takes two copies and a way to tell which is whole [ADR 0030, HAZ-26] |
 | SM-B18 | Something causes the reset that starts a trial, and the reset that ends a trial which hangs [ADR 0030] |
 | SM-B19 | The Cortex-M vector table has 96 interrupt lines; a machine with more changes that number [ADR 0017] |
+| SM-B20 | A product that needs the watchdog from the reset on has the chip start it then (on the STM32U575 an option byte), and its feeder then sets the times it needs; it decides what the system does after a reset by the watchdog, and keeps the watchdog on an oscillator that the kernel's clock does not use, or checks one against the other [ADR 0034, HAZ-12, HAZ-13] |
 
 ### The description of a system
 
@@ -107,7 +108,7 @@ DeRTOS does not have these. Most wait for the hardware phase.
 
 | No. | Condition |
 |---|---|
-| SM-P1 | A watchdog on a clock of its own, with a window, fed only while every critical task meets its deadline. It is the only answer to a kernel that hangs, a trap inside the kernel, a first stage that hangs, a system on trial that hangs, and a task without a budget that hangs [HAZ-12] |
+| SM-P1 | A watchdog on a clock of its own, with a window, fed only while every critical task meets its deadline. It is the only answer to a kernel that hangs, a trap inside the kernel, a first stage that hangs, a system on trial that hangs, and a task without a budget that hangs. On the STM32U575 DeRTOS gives the chip's watchdog to one task as a device, with a library that starts and feeds it (ADR 0034); which task, what it checks before it feeds, and the two times are the product's [HAZ-12] |
 | SM-P2 | A comparison of two independent clocks [HAZ-13] |
 | SM-P3 | A supply monitor that leads to the safe state [HAZ-15] |
 | SM-P4 | Tests of the memory that is not kept twice: the memory of tasks and the kernel's stack [HAZ-08] |
@@ -160,8 +161,6 @@ A product has to answer these; DeRTOS does not yet.
   no shared region.
 - **No method for the numbers.** Nothing says how `check`, budgets and
   periods follow from the time within which the product must react.
-- **Who feeds the watchdog** is not designed: which task, with which
-  device, at which criticality.
 - **A `halt` that resets** can fault again and reset again. Whether the
   safe state must hold across a reset is the product's question.
 - **Wear of the flash** that holds the first stage's words, which are
@@ -183,7 +182,7 @@ In short; the documents say more.
 - Tested, not proven: the shell, the first stage around the core's
   decisions, the generator.
 - Emulated only: nearly everything. Thirteen scenarios also run on one real
-  chip (ADR 0032). No number of time, current or coverage is measured on
+  chip (ADR 0032), and two more there alone, on its watchdog (ADR 0034). No number of time, current or coverage is measured on
   hardware.
 - Injected faults are counts of small samples: one bit at a time, while
   the processor waits (ADR 0023, ADR 0024).

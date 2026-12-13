@@ -21,10 +21,19 @@ mod layout;
 fn main() {
     let board = layout::board();
     let machine = &board.machine;
+    // The scenarios of one board alone are binaries that only the feature
+    // `device` builds (`Cargo.toml`), which `cargo xtask` turns on for that
+    // board.
+    let device = env::var_os("CARGO_FEATURE_DEVICE").is_some();
+    assert!(
+        device != board.own.is_empty(),
+        "the feature `device` is for the board with scenarios of its own, and for no other"
+    );
+
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
     println!("cargo:rerun-if-changed=layout.rs");
 
-    for scenario in layout::SCENARIOS {
+    for scenario in board.scenarios() {
         let system = layout::system(board, Path::new("systems"), scenario);
         // The kernel image includes the tables. The linker script of the
         // architecture includes `memory.x`: the kernel gets the flash and

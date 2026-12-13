@@ -106,7 +106,7 @@ about a real device.
 | Evidence | REQ-KRN-003, REQ-KRN-004, REQ-IMG-001 to REQ-IMG-004, REQ-CHK-001, REQ-CHK-002; bits changed in running systems: none in the kernel's memory went unnoticed and changed what the system did (ADR 0024, ADR 0026) |
 | Check | `cargo xtask inject`, `cargo xtask qemu` (scenarios `image`, `check`), `cargo xtask deep` |
 | Rests on | A board that keeps its own values the same way (SM-B10) and whose `halt` reaches the safe state (SM-B3) |
-| Open | Small samples of single bits, changed while the processor waits. Not found: the same change in both copies, the kernel's stack, the memory of tasks. No watchdog, no second clock, no supply monitor, no memory test, no read-back of registers (SM-P1 to SM-P5): HAZ-12 to HAZ-15 are open |
+| Open | Small samples of single bits, changed while the processor waits. Not found: the same change in both copies, the kernel's stack, the memory of tasks. A watchdog on the device that a task feeds, tested there (ADR 0034); no second clock, no supply monitor, no memory test, no read-back of registers (SM-P2 to SM-P5): HAZ-13 to HAZ-15 are open, and HAZ-12 in part |
 
 ### C8. Only a released system starts, and an update does no harm
 
@@ -161,13 +161,14 @@ about a real device.
 
 In the order in which it weakens the claim:
 
-1. **Little real hardware.** Thirteen scenarios run on one chip, by hand
-   (ADR 0032, REQ-PORT-002). Nothing is measured, of the chip's devices
-   only the UART has a driver, and the board code of a product does not
-   exist.
-2. **The mechanisms that need hardware**: watchdog, second clock, supply
-   monitor, memory tests, register read-back, protection of the first
-   stage and of what it keeps.
+1. **Little real hardware.** Fifteen scenarios run on one chip, by hand
+   (ADR 0032, REQ-PORT-002), two of them on the chip's watchdog alone
+   (ADR 0034, REQ-WDG-001). Nothing is measured, of the chip's devices
+   only the UART and the watchdog have drivers, and the board code of a
+   product does not exist.
+2. **The mechanisms that need hardware**: second clock, supply monitor,
+   memory tests, register read-back, protection of the first stage and of
+   what it keeps; the watchdog is there, but not from the reset on.
 3. **No independent review**, of the requirements, of the statements, or
    of this case (safety plan, open items).
 4. **The compiler** is trusted on tests (C3). ADR 0031 is the plan to change that.

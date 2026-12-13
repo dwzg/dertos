@@ -13,6 +13,12 @@
 //! ways was first cannot be told. So each is compared in its own order:
 //! what an emulator must print has to be what the device printed and what
 //! its UART sent, laid into each other in some way.
+//!
+//! The scenarios of the device alone end when its watchdog resets the chip
+//! (ADR 0034). The probe stops the processor at its first instruction
+//! after a reset and gives up, so what the chip did is read from it
+//! afterwards: the chip keeps what caused each reset since it was last told
+//! to forget, and is told so before every run.
 
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -46,8 +52,9 @@ pub const TIMEOUT: Duration = Duration::from_secs(600);
 /// program has printed.
 pub const PROBE_ENDS: &str = "Firmware exited";
 
-/// The scenarios that run on the device: all but the one that writes
-/// flash, for which no driver is written yet.
+/// The scenarios of every board that run on the device: all but the one
+/// that writes flash, for which no driver is written yet. Those of the
+/// device alone run after them.
 const ON_DEVICE: &[&str] = &[
     "schedule",
     "faults",
@@ -66,12 +73,17 @@ const ON_DEVICE: &[&str] = &[
 
 /// Runs on the device every scenario that it can run, or `scenario`.
 pub fn check(scenario: Option<&str>) -> Result {
-    let chosen = ON_DEVICE
+    let runs: Vec<&str> = ON_DEVICE
+        .iter()
+        .chain(DEVICE.laid_out().own)
+        .copied()
+        .collect();
+    let chosen = runs
         .iter()
         .filter(|name| scenario.is_none_or(|one| one == **name));
     let chosen: Vec<_> = chosen.collect();
     if chosen.is_empty() {
-        return Err(format!("the {} runs: {}", DEVICE.name, ON_DEVICE.join(", ")).into());
+        return Err(format!("the {} runs: {}", DEVICE.name, runs.join(", ")).into());
     }
     let (version, tool) = (pinned(TOOL)?, DEVICE.runner);
     let installed = capture(&root(), tool, &["--version"])?;
@@ -84,6 +96,36 @@ pub fn check(scenario: Option<&str>) -> Result {
         run_scenario(&DEVICE, scenario, scenario, Tampering::None)?;
     }
     Ok(())
+}
+
+/// The register of the chip that says what caused its resets (RM0456), the
+/// bit that is set when the watchdog did, and the bit that makes the chip
+/// forget them all.
+const RESETS: &str = "0x46020CF4";
+const BY_WATCHDOG: u32 = 1 << 29;
+const FORGET: u32 = 1 << 23;
+
+/// The register `RESETS` of the device.
+fn resets() -> Result<u32> {
+    let read = [&["read"], DEVICE.machine, &["b32", RESETS, "1"]].concat();
+    let printed = capture(&root(), DEVICE.runner, &read)?;
+    // The probe prints the address and the word, in hexadecimal.
+    let word = printed.split_whitespace().last().unwrap_or_default();
+    u32::from_str_radix(word, 16).map_err(|_| format!("cannot read {RESETS}: {printed}").into())
+}
+
+/// Whether the watchdog has reset the device since it was last told to
+/// forget.
+pub fn bitten() -> Result<bool> {
+    Ok(resets()? & BY_WATCHDOG != 0)
+}
+
+/// Tells the device to forget what caused its resets; the other bits of
+/// the register stay.
+fn forget() -> Result {
+    let word = format!("{:#x}", resets()? | FORGET);
+    let write = [&["write"], DEVICE.machine, &["b32", RESETS, word.as_str()]].concat();
+    run(&root(), DEVICE.runner, &write)
 }
 
 /// What names the serial port of the debug probe, where there are several.
@@ -252,6 +294,7 @@ fn flash(scenario: &str, system: &Loaded) -> Result {
 /// of `scenario`, once all of it is in the flash of the device.
 pub fn probe(scenario: &str, system: &Loaded) -> Result<Command> {
     flash(scenario, system)?;
+    forget()?;
     let mut probe = Command::new(DEVICE.runner);
     // A fault is the kernel's to deal with, not the probe's.
     probe
