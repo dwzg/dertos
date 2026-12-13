@@ -918,6 +918,20 @@ TESTS = "boards/qemu/tasks/src/bin/watchdog-worker.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/window-feeder.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/window-worker.rs: fn main"
 
+[REQ-SNS-001]
+requirement = "5a96114dc76fbf02"
+IMPLEMENTS = "boards/qemu/i2c/src/lib.rs: fn read"
+IMPLEMENTS = "boards/qemu/i2c/src/lib.rs: fn write"
+IMPLEMENTS = "boards/qemu/sht45/src/lib.rs: fn reading"
+IMPLEMENTS = "boards/qemu/sht45/src/lib.rs: fn serial"
+TESTS = "boards/qemu/sht45/src/lib.rs: fn a_temperature_at_which_the_sensor_does_not_work_is_no_reading"
+TESTS = "boards/qemu/sht45/src/lib.rs: fn a_wrong_checksum_in_either_word_is_no_answer"
+TESTS = "boards/qemu/sht45/src/lib.rs: fn readings_follow_the_formulas_of_the_data_sheet"
+TESTS = "boards/qemu/sht45/src/lib.rs: fn the_checksum_is_that_of_the_data_sheet"
+TESTS = "boards/qemu/sht45/src/lib.rs: fn the_humidity_is_cut_to_what_can_be"
+TESTS = "boards/qemu/sht45/src/lib.rs: fn the_serial_number_of_the_sensor_on_the_desk_is_read"
+TESTS = "boards/qemu/tasks/src/bin/sensor-measurer.rs: fn main"
+
 [REQ-FLT-001]
 requirement = "373215ebcf28f6af"
 IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn decide"

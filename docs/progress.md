@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-DeRTOS is built in phases. Phases 0 to 3 are complete: the tools, boot and scheduling, isolation, and communication between tasks. Of phases 4, 5 and 6 (energy, safety mechanisms, security) everything is built that an emulator allows; what is left needs a real board, and the phase on one (a NUCLEO-U575ZI-Q) has begun. Phase 8 (assurance) has its first versions, phase 9 (qualifying the tools ourselves) is in work with its research step paused, and phase 7 (the sensor stack) is not begun. This document says for each phase what was built, where the decision is recorded, and what was left open. The short form is the roadmap in `README.md`.
+DeRTOS is built in phases. Phases 0 to 3 are complete: the tools, boot and scheduling, isolation, and communication between tasks. Of phases 4, 5 and 6 (energy, safety mechanisms, security) everything is built that an emulator allows; what is left needs a real board, and the phase on one (a NUCLEO-U575ZI-Q) has begun. Phase 8 (assurance) has its first versions, phase 9 (qualifying the tools ourselves) is in work with its research step paused, and phase 7 (the sensor stack) has its first example driver, on the board. This document says for each phase what was built, where the decision is recorded, and what was left open. The short form is the roadmap in `README.md`.
 
 ## ELI5
 
@@ -103,10 +103,15 @@ is said, it waits for the phase with real hardware.
   test key, and a real one belongs in a hardware module. A service that
   keeps keys for one task comes with the first protocol, in phase 7.
 
-## Phase 7: sensor stack (not begun)
+## Phase 7: sensor stack (begun, 2026-12-13)
 
 Driver interfaces, example drivers, one industrial protocol, a reference
-application. It comes after the phase with real hardware.
+application.
+
+- Begun early, on the real board: a first example driver, for an SHT45
+  on the chip's I2C bus (ADR 0035, under the hardware phase below).
+- Open: driver interfaces, a bus shared by several sensors, the protocol,
+  the key service (6.5), a reference application.
 
 ## Phase 8: assurance (first versions, 2026-12-08)
 
@@ -327,6 +332,14 @@ its debug probe with probe-rs (ADR 0032).
   device alone show each; `cargo xtask board` reads from the chip that the
   watchdog caused the reset there, and in no other scenario. Fifteen
   scenarios run on the device.
+- Done (ADR 0035, 2026-12-13): a real sensor, an SHT45 for temperature
+  and humidity, on the chip's I2C bus. The board sets the bus up; a task
+  that is given it reads and writes bytes through a library that never
+  waits without end, and keeps a measurement only if its checksums are
+  right and its temperature is one at which the sensor works. A scenario
+  of the device alone reads the serial number and measures five times;
+  with the checksum's start value wrong it fails. Sixteen scenarios run
+  on the device.
 - Open: a driver for the flash (the scenario `update`, and anything kept
   across a reset), an interrupt that finds its task waiting, sleep states
   and a clock that counts in them, measured currents, starting the

@@ -4,6 +4,8 @@ members = [
     "boards/qemu",
     "boards/qemu/tasks",
     "boards/qemu/uart",
+    "boards/qemu/i2c",
+    "boards/qemu/sht45",
     "boards/qemu/update",
     "boards/qemu/watchdog",
     "crates/dertos-arch-cortex-m",
@@ -22,6 +24,7 @@ members = [
 # code for the development machine. The others only build for the embedded
 # targets.
 default-members = [
+    "boards/qemu/sht45",
     "crates/dertos-arch-cortex-m",
     "crates/dertos-arch-riscv32",
     "crates/dertos-boot",

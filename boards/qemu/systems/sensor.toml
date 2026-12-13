@@ -1,0 +1,11 @@
+# The task of the `sensor` scenario (tasks/src/bin/sensor-measurer.rs),
+# which only the device runs: it has the I2C bus, to which the sensor is
+# wired.
+
+[[task]]
+name = "measurer"
+priority = 0
+criticality = 0
+stack = 1024
+code = 4096
+devices = [{ device = "i2c" }]

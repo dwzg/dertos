@@ -24,6 +24,14 @@
 //! byte is out in 43 microseconds, which the scenario that sends some
 //! leaves room for (`irq-client`): the emulated UARTs take no time at all.
 //!
+//! A temperature and humidity sensor is wired to the chip's first I2C bus,
+//! on pins 8 (clock) and 9 (data) of port B; the sensor's board pulls both
+//! up. The bus counts the chip's internal oscillator of 16 MHz, on which
+//! its timing does not depend on the rate given to the processor, and
+//! runs at 100 kHz. A task that is given the bus only reads and writes
+//! through it (`boards/qemu/i2c`, ADR 0035): its clock, its pins and its
+//! timing are set here.
+//!
 //! A task may start the chip's watchdog (ADR 0034). The debug probe stops
 //! the processor for every character that is printed, and the watchdog
 //! would count on meanwhile: it is told to wait while the processor is
@@ -39,6 +47,7 @@ const RCC_PLL1CFGR: usize = RCC + 0x28;
 const RCC_PLL1DIVR: usize = RCC + 0x34;
 const RCC_AHB2ENR1: usize = RCC + 0x8C;
 const RCC_AHB3ENR: usize = RCC + 0x94;
+const RCC_APB1ENR1: usize = RCC + 0x9C;
 const RCC_APB2ENR: usize = RCC + 0xA4;
 const RCC_CCIPR1: usize = RCC + 0xE0;
 const RCC_BDCR: usize = RCC + 0xF0;
@@ -48,6 +57,12 @@ const FLASH_ACR: usize = 0x4002_2000;
 const ICACHE_CR: usize = 0x4003_0400;
 const GPIOA_MODER: usize = 0x4202_0000;
 const GPIOA_AFRH: usize = 0x4202_0024;
+const GPIOB_MODER: usize = 0x4202_0400;
+const GPIOB_OTYPER: usize = 0x4202_0404;
+const GPIOB_PUPDR: usize = 0x4202_040C;
+const GPIOB_AFRH: usize = 0x4202_0424;
+const I2C1_CR1: usize = 0x4000_5400;
+const I2C1_TIMINGR: usize = 0x4000_5410;
 const USART1_CR1: usize = 0x4001_3800;
 const USART1_BRR: usize = 0x4001_380C;
 const USART1_ISR: usize = 0x4001_381C;
@@ -103,6 +118,32 @@ const RATE: u32 = 694;
 const UART_SENDS: u32 = 1 | 1 << 3;
 /// The UART has sent what it was given.
 const UART_SENT: u32 = 1 << 6;
+/// The internal oscillator of 16 MHz is on, and it runs.
+const HSION: u32 = 1 << 8;
+const HSIRDY: u32 = 1 << 10;
+/// The clock of the first I2C bus: two bits, of which `0b10` is the
+/// oscillator of 16 MHz.
+const I2C1_CLOCK: u32 = 0b11 << 10;
+const I2C1_FROM_HSI16: u32 = 0b10 << 10;
+/// Port B and the first I2C bus have a clock.
+const GPIOBEN: u32 = 1 << 1;
+const I2C1EN: u32 = 1 << 21;
+/// Pins 8 and 9: two bits each for what the pin is, of which `0b10` lets a
+/// device have it; one bit each for being only pulled low, never driven
+/// high, as a bus needs; two bits each for the chip's own pull, none; four
+/// bits each for the device, of which the bus is the fifth.
+const PINS_8_9_MODE: u32 = 0b1111 << 16;
+const PINS_8_9_OF_A_DEVICE: u32 = 0b1010 << 16;
+const PINS_8_9_OPEN_DRAIN: u32 = 0b11 << 8;
+const PINS_8_9_PULL: u32 = 0b1111 << 16;
+const PINS_8_9_DEVICE: u32 = 0xFF;
+const PINS_8_9_OF_I2C1: u32 = 0x44;
+/// 100 kHz from 16 MHz: the prescaler, the time from the clock falling to
+/// data, from data to the clock rising, and the clock high and low, as
+/// the reference manual gives them for that rate.
+const I2C_100_KHZ: u32 = 0x3042_0F13;
+/// The bus is on.
+const I2C_ON: u32 = 1;
 /// The watchdog waits while the processor is stopped for the debug probe.
 const DBG_IWDG_STOP: u32 = 1 << 12;
 
@@ -137,15 +178,37 @@ fn write(address: usize, value: u32) {
     unsafe { core::ptr::write_volatile(address as *mut u32, value) };
 }
 
+/// Writes `value` to the bits `mask` of the register at `address`, and
+/// leaves its other bits.
+fn change(address: usize, mask: u32, value: u32) {
+    // SAFETY: as in `set`.
+    let old = unsafe { core::ptr::read_volatile(address as *const u32) };
+    write(address, old & !mask | value);
+}
+
+/// Gives the first I2C bus its clock, its pins and its rate, and turns it
+/// on.
+fn bus() {
+    set(RCC_CR, HSION, HSIRDY);
+    change(RCC_CCIPR1, I2C1_CLOCK, I2C1_FROM_HSI16);
+    set(RCC_APB1ENR1, I2C1EN, I2C1EN);
+    set(RCC_AHB2ENR1, GPIOBEN, GPIOBEN);
+    change(GPIOB_AFRH, PINS_8_9_DEVICE, PINS_8_9_OF_I2C1);
+    set(GPIOB_OTYPER, PINS_8_9_OPEN_DRAIN, PINS_8_9_OPEN_DRAIN);
+    change(GPIOB_PUPDR, PINS_8_9_PULL, 0);
+    change(GPIOB_MODER, PINS_8_9_MODE, PINS_8_9_OF_A_DEVICE);
+    // The timing is written while the bus is off.
+    write(I2C1_TIMINGR, I2C_100_KHZ);
+    write(I2C1_CR1, I2C_ON);
+}
+
 /// Lets the UART send to the debug probe, and marks where what it sends
 /// begins.
 fn serial() {
     set(RCC_AHB2ENR1, GPIOAEN, GPIOAEN);
     set(RCC_APB2ENR, USART1EN, USART1EN);
     set(GPIOA_AFRH, PIN_9_OF_UART, PIN_9_OF_UART);
-    // SAFETY: as in `set`.
-    let mode = unsafe { core::ptr::read_volatile(GPIOA_MODER as *const u32) };
-    write(GPIOA_MODER, mode & !PIN_9_ANALOG);
+    change(GPIOA_MODER, PIN_9_ANALOG, 0);
     write(USART1_BRR, RATE);
     write(USART1_CR1, UART_SENDS);
     for byte in MARK {
@@ -154,8 +217,8 @@ fn serial() {
     }
 }
 
-/// Gives the processor 160 MHz, its counter 32 kHz to count, and the UART
-/// its pin and its rate. The order is the one that the reference manual
+/// Gives the processor 160 MHz, its counter 32 kHz to count, the UART its
+/// pin and its rate, and the I2C bus its pins and its rate. The order is the one that the reference manual
 /// asks for: the voltage and the waiting for flash go up before the rate
 /// does.
 // IMPLEMENTS: REQ-PORT-002
@@ -177,4 +240,5 @@ pub fn start() {
     // matter.
     set(DBGMCU_APB1FZR1, DBG_IWDG_STOP, 0);
     serial();
+    bus();
 }

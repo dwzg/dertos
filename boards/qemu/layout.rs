@@ -216,11 +216,20 @@ const BOARDS: &[Board] = &[
                     line: None,
                     depth: SLEEPS.len(),
                 },
+                // The first I2C bus, to which a temperature and humidity
+                // sensor is wired (ADR 0035); the board sets it up. It
+                // works in the first sleep state, as the UART does.
+                Device {
+                    name: "i2c",
+                    registers: memory(0x4000_5400, 0x400),
+                    line: None,
+                    depth: 1,
+                },
             ],
             sleeps: SLEEPS,
         },
         gate: None,
-        own: WATCHDOG,
+        own: NUCLEO,
     },
 ];
 
@@ -295,10 +304,13 @@ pub const SCENARIOS: &[&str] = &[
     UPDATE.1,
 ];
 
-/// The scenarios of the board that has a watchdog: in one the watchdog is
-/// fed too late, in the other too early. Each ends when the watchdog
-/// resets the chip (ADR 0034).
-pub const WATCHDOG: &[&str] = &["watchdog", "window"];
+/// The scenarios of the device alone: in two its watchdog is fed too late
+/// and too early, and resets the chip (ADR 0034); in one a task reads the
+/// sensor on its I2C bus (ADR 0035).
+const NUCLEO: &[&str] = &[BITTEN[0], BITTEN[1], "sensor"];
+
+/// The scenarios that end when the watchdog resets the chip.
+pub const BITTEN: &[&str] = &["watchdog", "window"];
 
 /// What names the board to build for, where the target leaves a choice.
 pub const CHOICE: &str = "DERTOS_BOARD";

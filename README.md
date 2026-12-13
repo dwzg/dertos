@@ -66,10 +66,10 @@ evidence and with what is open.
 | 4 | Energy | the sleep decision is done; the rest waits for a board |
 | 5 | Safety mechanisms | done as far as an emulator allows |
 | 6 | Security: signed start, updates | done as far as an emulator allows |
-| 7 | Sensor stack: drivers, one industrial protocol, keys for one task | not begun |
+| 7 | Sensor stack: drivers, one industrial protocol, keys for one task | begun: a temperature and humidity sensor on the board (ADR 0035) |
 | 8 | Assurance: proof audit, safety manual, assurance case | first versions; a second pass after hardware |
 | 9 | Tool qualification (ADR 0031) | the plan is written; the compiler is validated where we use it; research on proving the machine code itself is paused |
-| | Real hardware: a board, measurements, watchdog | begun: fifteen scenarios run on an STM32U575 (ADR 0032), with a watchdog that a task feeds (ADR 0034) |
+| | Real hardware: a board, measurements, watchdog | begun: sixteen scenarios run on an STM32U575 (ADR 0032), with a watchdog that a task feeds (ADR 0034) and a sensor on its I2C bus (ADR 0035) |
 
 What each phase built and what it left open is in `docs/progress.md`.
 

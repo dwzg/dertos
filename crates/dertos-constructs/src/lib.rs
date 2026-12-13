@@ -58,6 +58,8 @@ tests! {
     ("type u32", "4.3.3.2", unsigned_32),
     ("type u64", "4.3.3.2", unsigned_64),
     ("type usize", "4.3.3.2", unsigned_size),
+    ("type i32", "4.3.3.1", signed_32),
+    ("UnOp::Neg", "6.5.4", signed_32),
     ("type bool", "4.3.1", booleans),
     ("Lit::Bool", "2.4.7", booleans),
     ("UnOp::Not", "6.5.5", booleans),
@@ -88,6 +90,7 @@ tests! {
     ("BinOp::BitOrAssign", "6.5.12", assignments),
     ("BinOp::DivAssign", "6.5.12", assignments),
     ("BinOp::ShlAssign", "6.5.12", assignments),
+    ("BinOp::BitXorAssign", "6.5.12", assignments),
     ("Expr::Cast", "6.5.10", casts),
     ("Expr::Paren", "6.7", casts),
     ("Type::Array", "4.4.1", arrays),
@@ -99,6 +102,7 @@ tests! {
     ("Pat::Rest", "5.9", slices),
     ("Expr::Range", "6.16", slices),
     ("RangeLimits::HalfOpen", "6.16", slices),
+    ("RangeLimits::Closed", "6.16", slices),
     ("Type::Tuple", "4.4.4", tuples),
     ("Expr::Tuple", "6.10", tuples),
     ("Pat::Tuple", "5.11.3", tuples),
@@ -249,6 +253,30 @@ fn unsigned_size() -> bool {
     integer!(usize, most)
 }
 
+/// A signed number: below zero, across it, at both ends, and turned into
+/// and from an unsigned one.
+fn signed_32() -> bool {
+    let cold: i32 = o(-4_000);
+    let warm: i32 = o(2_500);
+    let most: i32 = o(0x7fff_ffff);
+    let least = -most - 1;
+    cold < 0
+        && cold < warm
+        && warm - cold == 6_500
+        && -cold == 4_000
+        && cold.wrapping_sub(o(500)) == -4_500
+        // Division rounds towards zero, a shift to the right down.
+        && cold / o(3) == -1_333
+        && cold % o(3) == -1
+        && o(-4_001_i32) >> o(4_u32) == -251
+        && least == i32::MIN
+        && most.wrapping_add(o(1)) == least
+        && least.checked_sub(o(1)).is_none()
+        && i32::try_from(o(17_500_u32)) == Ok(17_500)
+        && i32::try_from(o(0x8000_0000_u32)).is_err()
+        && cold as u32 == 0xffff_f060
+}
+
 fn booleans() -> bool {
     let yes: bool = o(true);
     let no: bool = o(false);
@@ -312,7 +340,14 @@ fn assignments() -> bool {
     rest /= o(16);
     let mut shifted: u64 = o(1);
     shifted <<= o(33_u32);
-    before == 5 && value == 42 && flags == 0b11 && rest == 0x1000_0000 && shifted == 1 << 33
+    let mut mixed: u8 = o(0b1010);
+    mixed ^= o(0b0110);
+    before == 5
+        && value == 42
+        && flags == 0b11
+        && rest == 0x1000_0000
+        && shifted == 1 << 33
+        && mixed == 0b1100
 }
 
 fn casts() -> bool {
@@ -350,7 +385,13 @@ fn slices() -> bool {
     for value in 1..o(5_u32) {
         sum += value;
     }
+    // A closed range has its last value.
+    let closed = o(-2_i32)..=o(4_i32);
     ends(&values) == Some((1, 5))
+        && closed.contains(&4)
+        && closed.contains(&-2)
+        && !closed.contains(&5)
+        && !closed.contains(&-3)
         && ends(middle) == Some((2, 4))
         && ends(&values[..1]).is_none()
         && middle.len() == 3

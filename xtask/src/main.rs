@@ -270,10 +270,17 @@ const MIRI_TOOLCHAIN: &str = "nightly-2026-12-06";
 
 /// Crates with host tests and no unsafe code, so that Miri has nothing to
 /// find: the generator of the static tables of a system, which also lists
-/// and signs its images, and what the first stage checks before it starts
-/// a system. Their tests sign, which hashes more than an interpreter does
+/// and signs its images, what the first stage checks before it starts a
+/// system, and what a task makes of the bytes of the device's sensor. Their tests sign, which hashes more than an interpreter does
 /// in an hour.
-const SAFE_TESTED: &[&str] = &["-p", "dertos-config", "-p", "dertos-boot"];
+const SAFE_TESTED: &[&str] = &[
+    "-p",
+    "dertos-config",
+    "-p",
+    "dertos-boot",
+    "-p",
+    "dertos-qemu-sht45",
+];
 
 /// Other crates with host tests that Miri does not run: the reference model
 /// has no unsafe code, and its hundreds of thousands of cases would take an
@@ -864,8 +871,8 @@ fn runner(board: &Board, scenario: &str, system: &Loaded) -> Result<Command> {
 fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering) -> Result {
     let expected_path = root().join(EXPECTED_DIR).join(name).with_extension("txt");
     let on_device = board.name == DEVICE.name;
-    // The scenarios of the device alone end when its watchdog resets it.
-    let bites = on_device && DEVICE.laid_out().own.contains(&scenario);
+    // Some scenarios of the device alone end when its watchdog resets it.
+    let bites = on_device && layout::BITTEN.contains(&scenario);
     let must_fail = scenario == SPOILED.0 || tampering != Tampering::None || bites;
     let name = format!("{} {name}", board.name);
     let system = load(board, scenario, tampering)?;

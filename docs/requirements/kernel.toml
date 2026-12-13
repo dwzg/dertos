@@ -857,6 +857,20 @@ ends without a reset by the watchdog."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-SNS-001"
+title = "On the device, a task reads the sensor and keeps only answers that can be right"
+text = """
+A task of a system for the NUCLEO-U575ZI-Q that has the device `i2c` \
+writes to and reads from a device on the I2C bus by its address, and is \
+told when no device answers. Of an answer of the SHT45 on that bus it takes \
+a serial number or a measurement only if the checksum of each word is \
+right, and a measurement only if its temperature is one at which the \
+sensor works (-40 to 125 degrees Celsius); temperature and humidity are \
+computed by the formulas of the sensor's data sheet, the humidity cut to \
+0 to 100 percent."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-FLT-001"
 title = "A faulted task runs again only if its supervisor restarts it"
 text = """

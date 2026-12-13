@@ -98,4 +98,5 @@ A watchdog is an alarm clock that restarts the device unless somebody presses it
     nothing resets the chip (HAZ-13). Moving the kernel's clock to the
     board's crystal (step 4.2) removes the shared oscillator. A stop of
     one is then still seen by the other only if a task cross-checks them.
-- The device runs 15 scenarios; ci runs none of them, as before (ADR 0032).
+- The device ran 15 scenarios then (16 since ADR 0035); ci runs none of
+  them, as before (ADR 0032).

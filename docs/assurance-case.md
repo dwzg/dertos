@@ -161,11 +161,12 @@ about a real device.
 
 In the order in which it weakens the claim:
 
-1. **Little real hardware.** Fifteen scenarios run on one chip, by hand
+1. **Little real hardware.** Sixteen scenarios run on one chip, by hand
    (ADR 0032, REQ-PORT-002), two of them on the chip's watchdog alone
-   (ADR 0034, REQ-WDG-001). Nothing is measured, of the chip's devices
-   only the UART and the watchdog have drivers, and the board code of a
-   product does not exist.
+   (ADR 0034, REQ-WDG-001) and one with a sensor on its I2C bus (ADR
+   0035, REQ-SNS-001). Nothing is measured, of the chip's devices only
+   the UART, the watchdog and the I2C bus have drivers, and the board
+   code of a product does not exist.
 2. **The mechanisms that need hardware**: second clock, supply monitor,
    memory tests, register read-back, protection of the first stage and of
    what it keeps; the watchdog is there, but not from the reset on.

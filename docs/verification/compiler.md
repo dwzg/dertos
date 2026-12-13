@@ -5,7 +5,7 @@ compiler's known faults is repeated at every change of the compiler.
 
 ## TL;DR
 
-The proofs are about the program before the compiler makes machine code of it, and the compiler is not qualified. So the compiled core is compared with an independently written model, on each of the three kinds of processor, in more than three million cases. That finds a wrong translation of the proven code that shows in one of these cases. It does not show that the compiler is right. The compiler has 69 open reports of wrong code today. 64 concern other processors or things that the shipped code does not use. Five could concern any program, and one of those does produce wrong code with our compiler for our processors, though not with the settings that DeRTOS is built with. Those settings are now checked in every build. The compiler's own tests are run too: built from its source it passes them where they can run, and every test that fails for our targets or with our settings has a reason that is written down. The tests of its `core` library are run for the three targets under an emulator, 2789 for each, and pass with our settings. Built the default way one of them fails for RISC-V, and it led to a fault of the code generator that is there with our settings too: some multiplications wider than 32 bits by a constant give a wrong product. No program of DeRTOS has such a multiplication, and every build is now searched for one. Every kind of syntax that the shipped code uses, 145 of them, has a small test of its own that runs on every processor, or a written reason why it has none. In a kernel the scenarios take a quarter of the core's branches both ways; the comparison with the model takes four fifths both ways in its own image.
+The proofs are about the program before the compiler makes machine code of it, and the compiler is not qualified. So the compiled core is compared with an independently written model, on each of the three kinds of processor, in more than three million cases. That finds a wrong translation of the proven code that shows in one of these cases. It does not show that the compiler is right. The compiler has 69 open reports of wrong code today. 64 concern other processors or things that the shipped code does not use. Five could concern any program, and one of those does produce wrong code with our compiler for our processors, though not with the settings that DeRTOS is built with. Those settings are now checked in every build. The compiler's own tests are run too: built from its source it passes them where they can run, and every test that fails for our targets or with our settings has a reason that is written down. The tests of its `core` library are run for the three targets under an emulator, 2789 for each, and pass with our settings. Built the default way one of them fails for RISC-V, and it led to a fault of the code generator that is there with our settings too: some multiplications wider than 32 bits by a constant give a wrong product. No program of DeRTOS has such a multiplication, and every build is now searched for one. Every kind of syntax that the shipped code uses, 149 of them, has a small test of its own that runs on every processor, or a written reason why it has none. In a kernel the scenarios take a quarter of the core's branches both ways; the comparison with the model takes four fifths both ways in its own image.
 
 ## ELI5
 
@@ -263,9 +263,9 @@ stage, the architecture crates, the library of the tasks, and the boards
 with their tasks) with a parser and lists the kinds of syntax in it:
 each operator, each form of expression, pattern, type and item, each
 primitive type by name, each derived trait, attribute and macro. Today
-that is 145 kinds.
+that is 149 kinds.
 
-- **116 have a test.** `crates/dertos-constructs` has a table with a row
+- **120 have a test.** `crates/dertos-constructs` has a table with a row
   for each: the kind, the section of the language specification that says
   what it means, and a function without unsafe code that uses it and
   compares the result with what the section says. Values pass through

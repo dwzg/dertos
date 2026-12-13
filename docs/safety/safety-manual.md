@@ -99,7 +99,7 @@ know.
 | SM-T9 | A task that falls silent without faulting is noticed by another task, which waits for its sign of life with a time limit. The kernel supervises no deadline [ADR 0021, HAZ-18] |
 | SM-T10 | The system on trial calls itself good only when it works well enough to receive the next update. A system that wrongly does so is settled on [ADR 0030, HAZ-26] |
 | SM-T11 | The task that updates writes only the place that the system does not run from [ADR 0030, assumptions] |
-| SM-T12 | Faults of the sensor element and of devices are found by the driver: plausibility, redundancy [ADR 0010, HAZ-16] |
+| SM-T12 | Faults of the sensor element and of devices are found by the driver: plausibility, redundancy. The example driver of the SHT45 refuses a word with a wrong checksum and a temperature outside the sensor's range, and nothing more: a sensor stuck at a plausible value, or one that drifts, needs a second sensor, a known reference or a test of the element that the product chooses [ADR 0010, ADR 0035, HAZ-16] |
 | SM-T13 | A task gives up the processor before its budget is used up, and its function never returns [ADR 0014, ADR 0020] |
 
 ### What the product adds
@@ -182,8 +182,9 @@ In short; the documents say more.
 - Tested, not proven: the shell, the first stage around the core's
   decisions, the generator.
 - Emulated only: nearly everything. Thirteen scenarios also run on one real
-  chip (ADR 0032), and two more there alone, on its watchdog (ADR 0034). No number of time, current or coverage is measured on
-  hardware.
+  chip (ADR 0032), and three more there alone: two on its watchdog (ADR
+  0034), one with a sensor on its I2C bus (ADR 0035). No number of time,
+  current or coverage is measured on hardware.
 - Injected faults are counts of small samples: one bit at a time, while
   the processor waits (ADR 0023, ADR 0024).
 - The hazard analysis and the threat model say for each hazard and
