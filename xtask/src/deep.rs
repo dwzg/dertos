@@ -767,6 +767,9 @@ const NOT_MUTATED: &[&str] = &[
     r"pmp/csr\.rs",
     r"nvic/registers\.rs",
     r"plic/registers\.rs",
+    // The registers of the device's real-time clock, which runs on the
+    // device alone: `cargo xtask board` covers it, by hand (ADR 0036).
+    r"rtc/clock\.rs",
     // Not faults: bits that do not overlap combine to the same value with
     // xor as with or, and of two equal times either is the earliest.
     r"replace \| with \^",
