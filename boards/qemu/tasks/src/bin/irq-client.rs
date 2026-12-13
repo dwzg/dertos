@@ -15,11 +15,13 @@ dertos_user::task!(main);
 ///
 /// The lines are short, and the second comes ten milliseconds after the
 /// first. On a real machine a byte takes its time on the wire and three
-/// kernel entries: sixteen bytes took about a millisecond on the first
-/// device (ADR 0032). So each line is out well within a millisecond on
-/// every machine, and the times that are printed are the same.
+/// kernel entries: on the first device, at 160 MHz, about 160 microseconds
+/// (measured 2026-12-13), and the first line also waits for the entries
+/// that start the system. So each line is out well within a millisecond
+/// on every machine (the first in about 0.8 ms), and the times that are
+/// printed are the same.
 fn main() -> ! {
-    print(*b"irq\n", 4);
+    print(*b"i\n\0\0", 2);
     sleep_until_ms(10);
     print(*b"ok\n\0", 3);
     stop()

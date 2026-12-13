@@ -491,6 +491,19 @@ emulated machines the processor only waits, whatever the depth."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-SLP-005"
+title = "On the device, the chip sleeps as deep as the kernel decides, and its clock runs on"
+text = """
+On the NUCLEO-U575ZI-Q the kernel's clock counts the board's crystal in \
+every sleep state of the board, and its alarm wakes the chip from each. At \
+depth 0 the processor waits; at depth 1 it waits with the flash powered \
+down; at depth 2 the chip goes into Stop 1, and has its full rate again \
+before the kernel goes on. A scenario on the device that the watchdog does \
+not end has been in Stop exactly when it prints that the kernel let it \
+sleep at depth 2."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-BUD-001"
 title = "The task that ran pays for the time since the entry before"
 text = """
@@ -837,8 +850,9 @@ verification = ["test"]
 id = "REQ-PORT-002"
 title = "The kernel behaves on the device as on the emulated boards"
 text = """
-Every scenario in `boards/qemu` that writes no flash prints on the \
-NUCLEO-U575ZI-Q what it prints on the emulated boards, with the same times \
+Every scenario in `boards/qemu` that writes no flash, and that has the \
+kernel check its images no more often than the device can check them, \
+prints on the NUCLEO-U575ZI-Q what it prints on the emulated boards, with the same times \
 and the same number of kernel entries, when the first stage starts it from \
 the flash of the device. What the UART of the device sends is the same \
 bytes; it is compared apart from what is printed, each in its own order."""

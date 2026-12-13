@@ -25,6 +25,13 @@ impl Mirror for Nvic {
 }
 
 impl Nvic {
+    /// The interrupt line whose handler runs, left as it is. `None` if what
+    /// runs is not the handler of a line.
+    pub fn active(&self) -> Option<u32> {
+        // SAFETY: as in `claim`.
+        active_line(unsafe { core::ptr::read_volatile(ICSR) })
+    }
+
     /// Disables the interrupt line whose handler runs, and returns it.
     /// `None` if what runs is not the handler of a line.
     // IMPLEMENTS: REQ-IRQ-004

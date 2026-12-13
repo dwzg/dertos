@@ -190,8 +190,11 @@ const BOARDS: &[Board] = &[
         own: &[],
     },
     // NUCLEO-U575ZI-Q (STM32U575, Cortex-M33): the first of its static RAM
-    // blocks. The kernel image gives the processor 160 MHz, and the
-    // kernel's clock the slow oscillator of the chip, 32 kHz. Its flash
+    // blocks. The kernel image gives the processor 160 MHz; the kernel's
+    // clock is the real-time clock, which counts the board's crystal of
+    // 32 768 Hz and runs on in Stop. Its two sleep states, with the waking
+    // times of the emulated boards, which the chip beats, are the Sleep
+    // mode with the flash powered down and Stop 1 (ADR 0036). Its flash
     // erases 8 KiB at once; no driver is written for it yet, so the
     // scenario that writes flash does not run on this board (`cargo xtask
     // board`). The UART is the one that the debug probe of the board
@@ -205,7 +208,7 @@ const BOARDS: &[Board] = &[
         machine: Machine {
             flash: NUCLEO_FLASH,
             ram: memory(0x2000_0000, 192 * KIB),
-            clock_hz: 32_000,
+            clock_hz: 32_768,
             devices: &[
                 uart(0x4001_3800, 0x400, 61),
                 words(NUCLEO_FLASH, 8 * KIB),

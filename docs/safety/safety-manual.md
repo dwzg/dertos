@@ -59,7 +59,7 @@ kernel decides; the board carries out (`Board` in `dertos-kernel`).
 | SM-B17 | The words that the first stage keeps can be written by the first stage only, survive a reset, and are replaced as a whole or not at all when the power fails. On real flash that takes two copies and a way to tell which is whole [ADR 0030, HAZ-26] |
 | SM-B18 | Something causes the reset that starts a trial, and the reset that ends a trial which hangs [ADR 0030] |
 | SM-B19 | The Cortex-M vector table has 96 interrupt lines; a machine with more changes that number [ADR 0017] |
-| SM-B20 | A product that needs the watchdog from the reset on has the chip start it then (on the STM32U575 an option byte), and its feeder then sets the times it needs; it decides what the system does after a reset by the watchdog, and keeps the watchdog on an oscillator that the kernel's clock does not use, or checks one against the other [ADR 0034, HAZ-12, HAZ-13] |
+| SM-B20 | A product that needs the watchdog from the reset on has the chip start it then (on the STM32U575 an option byte), and its feeder then sets the times it needs; it decides what the system does after a reset by the watchdog, and keeps the watchdog on an oscillator that the kernel's clock does not use, or checks one against the other. On the NUCLEO-U575ZI-Q the kernel's clock counts the crystal and the watchdog the internal oscillator [ADR 0034, ADR 0036, HAZ-12, HAZ-13] |
 
 ### The description of a system
 
@@ -73,7 +73,7 @@ know.
 | SM-D2 | The budgets and periods leave every task the time it needs before its deadline. Nothing computes this [ADR 0020, HAZ-05] |
 | SM-D3 | A budget is the time after which a task is wrong, with a margin: a task that uses all of it is stopped, and the kernel's own time and the interrupts of other tasks' devices are charged to the task that runs [ADR 0020, HAZ-25] |
 | SM-D4 | A task without a budget runs as long as it is the most urgent one that can. Which tasks may be without one is decided in a review [THR-04] |
-| SM-D5 | `check`, the interval at which images and kept registers are compared again, is chosen from the time within which the product must react. Until the next check a changed image runs. Without `check`, images are checked at the start only [ADR 0026, HAZ-11, HAZ-17] |
+| SM-D5 | `check`, the interval at which images and kept registers are compared again, is chosen from the time within which the product must react. Until the next check a changed image runs. Without `check`, images are checked at the start only. It is longer than a check takes on the board, measured, with room for the tasks: a check is due again when one ends otherwise, and no task runs any more. On the NUCLEO-U575ZI-Q at 160 MHz a check of the images of the scenario `check` takes 5.3 ms [ADR 0026, ADR 0036, HAZ-11, HAZ-17] |
 | SM-D6 | `latency` of a task is the longest wake-up that it and the tasks it serves tolerate. It counts only while the task waits for a message [ADR 0019] |
 | SM-D7 | A task that is given a device which can reach memory by itself is as critical as that memory [ADR 0017, THR-11] |
 | SM-D8 | A task whose fault means the safe state (`fault = "halt"`) can cause the safe state at will. The validator allows it only for the most critical tasks (checked); the product trusts that task with it [ADR 0018, THR-13] |

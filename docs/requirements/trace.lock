@@ -588,6 +588,13 @@ TESTS = "crates/dertos-kernel/src/lib.rs: fn the_board_is_told_how_deep_the_mach
 TESTS = "crates/dertos-kernel/src/lib.rs: fn the_kernel_waits_without_a_timer_while_only_a_device_can_make_a_task_run"
 TESTS = "crates/dertos-model/tests/random.rs: fn kernel_glue_carries_out_what_the_model_decides"
 
+[REQ-SLP-005]
+requirement = "911fa98375994485"
+IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn awake"
+IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn sleep"
+IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn start"
+TESTS = "boards/qemu/tasks/src/bin/sleep-sampler.rs: fn main"
+
 [REQ-BUD-001]
 requirement = "32a3d8d61d037581"
 IMPLEMENTS = "crates/dertos-core/src/budget.rs: fn charge"
@@ -878,13 +885,25 @@ TESTS = "crates/dertos-model/tests/random.rs: fn kernel_glue_carries_out_what_th
 
 [REQ-CLK-001]
 requirement = "a3aa20a913e2cda7"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/rtc.rs: fn advanced"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/rtc.rs: fn imminent"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/rtc.rs: fn reached"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/rtc.rs: fn target"
 IMPLEMENTS = "crates/dertos-arch-cortex-m/src/systick.rs: fn elapsed"
 IMPLEMENTS = "crates/dertos-arch-cortex-m/src/systick.rs: fn ticks_until"
 IMPLEMENTS = "crates/dertos-arch-riscv32/src/clint.rs: fn set_alarm"
+MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/rtc.rs: fn counting_and_reaching_agree_with_the_distance"
+MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/rtc.rs: fn the_alarm_is_never_late_and_never_far"
 MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/systick.rs: fn elapsed_is_bounded_and_monotonic"
 MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/systick.rs: fn elapsed_never_fails_and_is_zero_while_stopped"
 MODEL-CHECKS = "crates/dertos-arch-cortex-m/src/systick.rs: fn ticks_until_is_in_range_and_never_late"
 TESTS = "boards/qemu/tasks/src/bin/schedule-fast.rs: fn main"
+TESTS = "crates/dertos-arch-cortex-m/src/rtc.rs: fn a_due_alarm_is_set_where_the_counter_is"
+TESTS = "crates/dertos-arch-cortex-m/src/rtc.rs: fn a_far_or_absent_alarm_is_set_the_longest_ahead"
+TESTS = "crates/dertos-arch-cortex-m/src/rtc.rs: fn a_near_alarm_is_waited_for"
+TESTS = "crates/dertos-arch-cortex-m/src/rtc.rs: fn a_target_is_reached_when_the_counter_gets_there"
+TESTS = "crates/dertos-arch-cortex-m/src/rtc.rs: fn the_alarm_is_exact_within_reach"
+TESTS = "crates/dertos-arch-cortex-m/src/rtc.rs: fn the_counter_advances_across_its_top"
 TESTS = "crates/dertos-arch-cortex-m/src/systick.rs: fn alarm_is_never_late"
 TESTS = "crates/dertos-arch-cortex-m/src/systick.rs: fn elapsed_adds_a_full_period_after_a_wrap"
 TESTS = "crates/dertos-arch-cortex-m/src/systick.rs: fn elapsed_counts_down_from_the_period"
@@ -901,7 +920,7 @@ TESTS = "boards/qemu/tasks/src/bin/isolation-reads.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/schedule-fast.rs: fn main"
 
 [REQ-PORT-002]
-requirement = "a9d563e03a024096"
+requirement = "28de66deadce0e66"
 IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn start"
 TESTS = "boards/qemu/src/bin/selftest.rs: fn dertos_init"
 TESTS = "boards/qemu/tasks/src/bin/faults-tampers.rs: fn main"

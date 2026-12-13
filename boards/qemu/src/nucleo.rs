@@ -1,5 +1,6 @@
 //! What the NUCLEO-U575ZI-Q needs before the kernel starts: its clocks,
-//! and the pin and the rate of its UART.
+//! the pin and the rate of its UART, and the pins and the rate of its I2C
+//! bus; and what it does when the kernel lets it sleep.
 //!
 //! The chip (STM32U575) starts on an internal oscillator of 4 MHz. At that
 //! rate a kernel entry takes most of a millisecond, and the scenarios,
@@ -8,12 +9,33 @@
 //! the chip allows: the same oscillator, multiplied by its first
 //! phase-locked loop.
 //!
-//! The kernel's clock is the counter of the processor (SysTick), which has
-//! 24 bits: at the rate of the processor it would run out ten times a
-//! second, and the kernel would be entered that often for nothing. The
-//! chip can let the counter count its slow internal oscillator of 32 kHz
-//! instead, with which it lasts eight minutes. That oscillator is within
-//! a few percent of its rate and no better.
+//! The kernel's clock is the chip's real-time clock in binary mode, a
+//! counter of 32 bits that counts the board's crystal of 32 768 Hz (ADR
+//! 0036). The processor's own counter stops in the chip's Stop modes; the
+//! real-time clock runs on in them, and its alarm wakes the chip. A
+//! crystal keeps its rate to some parts in a hundred thousand, and the
+//! independent watchdog counts another oscillator. While the debug probe
+//! holds the processor, the real-time clock waits, as the processor's
+//! counter does: the time that printing takes is not the system's.
+//!
+//! How deep the chip sleeps is the kernel's decision (ADR 0019); the board
+//! has two sleep states, the deeper of which only the watchdog works in:
+//!
+//! 1. Sleep with the flash powered down: the processor waits, the devices
+//!    run on.
+//! 2. Stop 1: every clock but the slow ones stops, and memory and the
+//!    registers of the devices keep what they hold. The chip wakes on the
+//!    oscillator of 4 MHz that it started on, and the board gives the
+//!    processor its 160 MHz again before the kernel goes on. Stop 2 would
+//!    use less, and works, but after it the chip's debug port answers only
+//!    after a reset, which clears the flag that says the chip was in Stop
+//!    (ADR 0036).
+//!
+//! The waking times declared for them (`layout.rs`) are those of the
+//! emulated boards, so that the kernel decides as it does there; the chip
+//! wakes faster than declared, which is the safe side. The debug probe is
+//! told to keep its connection in Stop, which keeps some clocks on; a chip
+//! without a probe is not affected.
 //!
 //! The first UART of the chip sends on pin 9 of port A, which the board
 //! wires to the debug probe; the probe passes the bytes on as a serial
@@ -49,8 +71,11 @@ const RCC_AHB2ENR1: usize = RCC + 0x8C;
 const RCC_AHB3ENR: usize = RCC + 0x94;
 const RCC_APB1ENR1: usize = RCC + 0x9C;
 const RCC_APB2ENR: usize = RCC + 0xA4;
+const RCC_APB3ENR: usize = RCC + 0xA8;
+const RCC_SRDAMR: usize = RCC + 0xD8;
 const RCC_CCIPR1: usize = RCC + 0xE0;
 const RCC_BDCR: usize = RCC + 0xF0;
+const PWR_CR1: usize = 0x4602_0800;
 const PWR_VOSR: usize = 0x4602_080C;
 const PWR_DBPR: usize = 0x4602_0828;
 const FLASH_ACR: usize = 0x4002_2000;
@@ -67,7 +92,23 @@ const USART1_CR1: usize = 0x4001_3800;
 const USART1_BRR: usize = 0x4001_380C;
 const USART1_ISR: usize = 0x4001_381C;
 const USART1_TDR: usize = 0x4001_3828;
+const DBGMCU_CR: usize = 0xE004_4004;
 const DBGMCU_APB1FZR1: usize = 0xE004_4008;
+const DBGMCU_APB3FZR: usize = 0xE004_4014;
+const SCB_SCR: usize = 0xE000_ED10;
+const NVIC_ISER: usize = 0xE000_E100;
+
+/// The real-time clock, which is the kernel's clock, and its interrupt
+/// line.
+pub const RTC: usize = 0x4600_7800;
+pub const RTC_LINE: u32 = 2;
+const RTC_ICSR: usize = RTC + 0x0C;
+const RTC_PRER: usize = RTC + 0x10;
+const RTC_CR: usize = RTC + 0x18;
+const RTC_WPR: usize = RTC + 0x24;
+const RTC_ALRMAR: usize = RTC + 0x40;
+const RTC_ALRMASSR: usize = RTC + 0x44;
+const RTC_SCR: usize = RTC + 0x5C;
 
 /// The loop is on, and it has locked.
 const PLL1ON: u32 = 1 << 24;
@@ -92,12 +133,6 @@ const BOOSTEN: u32 = 1 << 18;
 const BOOSTRDY: u32 = 1 << 14;
 /// The register of the slow oscillators may be written.
 const DBP: u32 = 1;
-/// The slow internal oscillator is on, and it runs.
-const LSION: u32 = 1 << 26;
-const LSIRDY: u32 = 1 << 27;
-/// The counter of the processor counts the slow internal oscillator when
-/// it is told to count its reference clock.
-const SYSTICK_FROM_LSI: u32 = 0b01 << 22;
 /// Four cycles of waiting for a read of flash, which 160 MHz needs, and
 /// reading ahead.
 const LATENCY_4: u32 = 4 | 1 << 8;
@@ -146,6 +181,49 @@ const I2C_100_KHZ: u32 = 0x3042_0F13;
 const I2C_ON: u32 = 1;
 /// The watchdog waits while the processor is stopped for the debug probe.
 const DBG_IWDG_STOP: u32 = 1 << 12;
+/// The crystal of 32 768 Hz is on, and it runs.
+const LSEON: u32 = 1;
+const LSERDY: u32 = 1 << 1;
+/// The real-time clock counts the crystal, and is on; it has a clock on
+/// its bus.
+const RTCSEL: u32 = 0b11 << 8;
+const RTCSEL_LSE: u32 = 0b01 << 8;
+const RTCEN: u32 = 1 << 15;
+const RTCAPBEN: u32 = 1 << 21;
+/// The real-time clock keeps its bus clock in Stop, which its alarm needs
+/// to wake the chip.
+const RTCAPBAMEN: u32 = 1 << 21;
+/// The two keys that let the real-time clock's registers be written.
+const RTC_KEYS: [u32; 2] = [0xCA, 0x53];
+/// The real-time clock stops for its settings, and says when it has; it
+/// counts in binary, every tick of the crystal.
+const RTC_INIT: u32 = 1 << 7;
+const RTC_INITF: u32 = 1 << 6;
+const RTC_BINARY: u32 = 0b11 << 8;
+const RTC_BINARY_ONLY: u32 = 0b01 << 8;
+const RTC_BY_1: u32 = 0;
+/// Its counter is read as it is, not through a copy; its alarm, which is
+/// off until the kernel sets it, interrupts.
+const RTC_DIRECT: u32 = 1 << 5;
+const RTC_ALARM_INTERRUPTS: u32 = 1 << 12;
+/// The alarm compares all 32 bits of the counter, and none of the time of
+/// day; its flag is cleared.
+const RTC_NO_TIME_OF_DAY: u32 = 0x8080_8080;
+const RTC_ALL_32_BITS: u32 = 32 << 24;
+const RTC_ALARM_CAME: u32 = 1;
+/// The real-time clock waits while the processor is stopped for the debug
+/// probe, and the probe keeps its connection while the chip is in Stop.
+const DBG_RTC_STOP: u32 = 1 << 30;
+const DBG_STOP: u32 = 1 << 1;
+/// What the processor does on `wfi`: sleep, or with this bit the deep sleep
+/// that the power controller says, which is Stop 1.
+const SLEEPDEEP: u32 = 1 << 2;
+const LPMS: u32 = 0b111;
+const LPMS_STOP_1: u32 = 0b001;
+/// The flash is powered down while the processor sleeps.
+const SLEEP_PD: u32 = 1 << 14;
+/// The two bits that say which clock the processor has.
+const SWS: u32 = 0b11 << 2;
 
 /// What the UART sends first. Until the pin is the UART's, nothing holds
 /// the wire, and the debug probe hears noise on it as bytes; whoever
@@ -217,28 +295,88 @@ fn serial() {
     }
 }
 
-/// Gives the processor 160 MHz, its counter 32 kHz to count, the UART its
-/// pin and its rate, and the I2C bus its pins and its rate. The order is the one that the reference manual
+/// Gives the processor 160 MHz, in the order that the reference manual
 /// asks for: the voltage and the waiting for flash go up before the rate
-/// does.
-// IMPLEMENTS: REQ-PORT-002
-pub fn start() {
-    set(RCC_AHB3ENR, PWREN, PWREN);
+/// does. Each step that is already done is passed at once, so this also
+/// brings the processor back after Stop, where the loop stops.
+fn fast() {
     set(PWR_VOSR, VOS_RANGE_1, VOSRDY);
     set(RCC_PLL1CFGR, PLL1_FROM_MSIS, PLL1_FROM_MSIS);
     set(PWR_VOSR, BOOSTEN, BOOSTRDY);
-    // The loop is off, so its factors may be written.
-    write(RCC_PLL1DIVR, PLL1_TIMES_80_BY_2);
     set(FLASH_ACR, LATENCY_4, LATENCY_4);
     set(RCC_CR, PLL1ON, PLL1RDY);
     set(RCC_CFGR1, SW_PLL1, SWS_PLL1);
-    set(ICACHE_CR, ICACHE_ON, ICACHE_ON);
+    // The bus's oscillator, which Stop turns off.
+    set(RCC_CR, HSION, HSIRDY);
+}
+
+/// Starts the crystal and the real-time clock that counts it, with the
+/// interrupt of its alarm on. Its settings outlive a reset: they are made
+/// anew at every start.
+fn clock() {
     set(PWR_DBPR, DBP, DBP);
-    set(RCC_BDCR, LSION, LSIRDY);
-    set(RCC_CCIPR1, SYSTICK_FROM_LSI, SYSTICK_FROM_LSI);
+    set(RCC_BDCR, LSEON, LSERDY);
+    change(RCC_BDCR, RTCSEL, RTCSEL_LSE);
+    set(RCC_BDCR, RTCEN, 0);
+    set(RCC_APB3ENR, RTCAPBEN, RTCAPBEN);
+    set(RCC_SRDAMR, RTCAPBAMEN, 0);
+    for key in RTC_KEYS {
+        write(RTC_WPR, key);
+    }
+    set(RTC_ICSR, RTC_INIT, RTC_INITF);
+    change(RTC_ICSR, RTC_BINARY, RTC_BINARY_ONLY);
+    write(RTC_PRER, RTC_BY_1);
+    change(RTC_ICSR, RTC_INIT, 0);
+    write(RTC_CR, RTC_DIRECT | RTC_ALARM_INTERRUPTS);
+    write(RTC_ALRMAR, RTC_NO_TIME_OF_DAY);
+    write(RTC_ALRMASSR, RTC_ALL_32_BITS);
+    write(RTC_SCR, RTC_ALARM_CAME);
+    set(NVIC_ISER, 1 << RTC_LINE, 0);
+    // Not waited for: what a chip without a probe does with them is of no
+    // matter.
+    set(DBGMCU_APB3FZR, DBG_RTC_STOP, 0);
+    set(DBGMCU_CR, DBG_STOP, 0);
+    change(PWR_CR1, LPMS, LPMS_STOP_1);
+}
+
+/// Gives the processor 160 MHz, the kernel its clock, the UART its pin and
+/// its rate, and the I2C bus its pins and its rate.
+// IMPLEMENTS: REQ-PORT-002
+// IMPLEMENTS: REQ-SLP-005
+pub fn start() {
+    set(RCC_AHB3ENR, PWREN, PWREN);
+    // The loop is off, so its factors may be written.
+    write(RCC_PLL1DIVR, PLL1_TIMES_80_BY_2);
+    fast();
+    set(ICACHE_CR, ICACHE_ON, ICACHE_ON);
+    clock();
     // Not waited for: what a chip without a probe does with it is of no
     // matter.
     set(DBGMCU_APB1FZR1, DBG_IWDG_STOP, 0);
     serial();
     bus();
+}
+
+/// Tells the processor how deep to sleep at its next `wfi`: at depth 0 it
+/// only waits, at depth 1 the flash is powered down meanwhile, at depth 2
+/// and more the chip goes into Stop 1.
+// IMPLEMENTS: REQ-SLP-005
+pub fn sleep(depth: usize) {
+    let (deep, flash) = match depth {
+        0 => (0, 0),
+        1 => (0, SLEEP_PD),
+        _ => (SLEEPDEEP, 0),
+    };
+    change(SCB_SCR, SLEEPDEEP, deep);
+    change(FLASH_ACR, SLEEP_PD, flash);
+}
+
+/// Gives the processor its 160 MHz again if it has woken from Stop on the
+/// oscillator that it started on.
+// IMPLEMENTS: REQ-SLP-005
+pub fn awake() {
+    // SAFETY: as in `set`.
+    if unsafe { core::ptr::read_volatile(RCC_CFGR1 as *const u32) } & SWS != SWS_PLL1 {
+        fast();
+    }
 }

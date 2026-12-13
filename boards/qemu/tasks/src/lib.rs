@@ -118,21 +118,40 @@ pub mod window {
     include!(concat!(env!("OUT_DIR"), "/window.rs"));
 }
 
-/// Clock ticks per millisecond; the clock rate differs between machines.
-const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
-    Ok(hz) => hz / 1000,
+/// Clock ticks per second; the clock rate differs between machines.
+const CLOCK_HZ: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
+    Ok(hz) => hz,
     Err(_) => panic!("CLOCK_HZ is a number"),
 };
 
+/// The first tick of the clock at or after `ms` milliseconds: on the
+/// device a millisecond is no whole number of ticks. The division is long
+/// division one bit at a time: the library's division of 64-bit numbers is
+/// not certified (ADR 0033).
+fn ticks(ms: u64) -> u64 {
+    let dividend = ms.saturating_mul(CLOCK_HZ).saturating_add(999);
+    let (mut quotient, mut rest) = (0_u64, 0_u64);
+    for bit in (0..u64::BITS).rev() {
+        // `rest` is less than 1000, so it keeps its top bit free.
+        rest = rest << 1 | (dividend >> bit) & 1;
+        quotient <<= 1;
+        if rest >= 1000 {
+            rest = rest.wrapping_sub(1000);
+            quotient |= 1;
+        }
+    }
+    quotient
+}
+
 /// Sleeps until the kernel's time reaches `ms` milliseconds.
 pub fn sleep_until_ms(ms: u64) {
-    sleep_until(ms.saturating_mul(TICKS_PER_MS));
+    sleep_until(ticks(ms));
 }
 
 /// Waits for a message or for notifications, but no longer than until the
 /// kernel's time reaches `ms` milliseconds.
 pub fn receive_until_ms(ms: u64) -> Option<Received> {
-    receive_until(ms.saturating_mul(TICKS_PER_MS))
+    receive_until(ticks(ms))
 }
 
 /// Sleeps until the end of each of `rounds` periods of `period_ms`

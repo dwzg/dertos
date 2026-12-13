@@ -14,11 +14,15 @@
 //! what an emulator must print has to be what the device printed and what
 //! its UART sent, laid into each other in some way.
 //!
-//! The scenarios of the device alone end when its watchdog resets the chip
+//! Two scenarios of the device alone end when its watchdog resets the chip
 //! (ADR 0034). The probe stops the processor at its first instruction
 //! after a reset and gives up, so what the chip did is read from it
 //! afterwards: the chip keeps what caused each reset since it was last told
-//! to forget, and is told so before every run.
+//! to forget, and is told so before every run. It keeps likewise whether
+//! it has been in Stop, the deepest of its sleep states (ADR 0036): it
+//! must have been in a scenario in which the kernel let it sleep that
+//! deep, and in no other. A reset forgets that, so a scenario that ends
+//! by the watchdog does not say.
 
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -53,8 +57,10 @@ pub const TIMEOUT: Duration = Duration::from_secs(600);
 pub const PROBE_ENDS: &str = "Firmware exited";
 
 /// The scenarios of every board that run on the device: all but the one
-/// that writes flash, for which no driver is written yet. Those of the
-/// device alone run after them.
+/// that writes flash, for which no driver is written yet, and `check`,
+/// which has the kernel check every image every 4 ms: a check takes 5.3 ms
+/// on the device, so after the first one the kernel only checks (ADR
+/// 0036). Those of the device alone run after them.
 const ON_DEVICE: &[&str] = &[
     "schedule",
     "faults",
@@ -67,7 +73,6 @@ const ON_DEVICE: &[&str] = &[
     "budget",
     "timeout",
     "image",
-    "check",
     "selftest",
 ];
 
@@ -105,27 +110,44 @@ const RESETS: &str = "0x46020CF4";
 const BY_WATCHDOG: u32 = 1 << 29;
 const FORGET: u32 = 1 << 23;
 
-/// The register `RESETS` of the device.
-fn resets() -> Result<u32> {
-    let read = [&["read"], DEVICE.machine, &["b32", RESETS, "1"]].concat();
+/// The register of the chip's power controller that says whether it has
+/// been in Stop, the bit that says so, and the bit that clears it.
+const POWER: &str = "0x46020838";
+const WAS_STOPPED: u32 = 1 << 1;
+const CLEAR_STOPPED: u32 = 1;
+
+/// The register at `address` of the device.
+fn read(address: &str) -> Result<u32> {
+    let read = [&["read"], DEVICE.machine, &["b32", address, "1"]].concat();
     let printed = capture(&root(), DEVICE.runner, &read)?;
     // The probe prints the address and the word, in hexadecimal.
     let word = printed.split_whitespace().last().unwrap_or_default();
-    u32::from_str_radix(word, 16).map_err(|_| format!("cannot read {RESETS}: {printed}").into())
+    u32::from_str_radix(word, 16).map_err(|_| format!("cannot read {address}: {printed}").into())
+}
+
+/// Writes `word` to the register at `address` of the device.
+fn write(address: &str, word: u32) -> Result {
+    let word = format!("{word:#x}");
+    let write = [&["write"], DEVICE.machine, &["b32", address, word.as_str()]].concat();
+    run(&root(), DEVICE.runner, &write)
 }
 
 /// Whether the watchdog has reset the device since it was last told to
 /// forget.
 pub fn bitten() -> Result<bool> {
-    Ok(resets()? & BY_WATCHDOG != 0)
+    Ok(read(RESETS)? & BY_WATCHDOG != 0)
 }
 
-/// Tells the device to forget what caused its resets; the other bits of
-/// the register stay.
+/// Whether the device has been in Stop since it was last told to forget.
+pub fn stopped() -> Result<bool> {
+    Ok(read(POWER)? & WAS_STOPPED != 0)
+}
+
+/// Tells the device to forget what caused its resets, the other bits of
+/// that register staying, and that it has been in Stop.
 fn forget() -> Result {
-    let word = format!("{:#x}", resets()? | FORGET);
-    let write = [&["write"], DEVICE.machine, &["b32", RESETS, word.as_str()]].concat();
-    run(&root(), DEVICE.runner, &write)
+    write(RESETS, read(RESETS)? | FORGET)?;
+    write(POWER, CLEAR_STOPPED)
 }
 
 /// What names the serial port of the debug probe, where there are several.

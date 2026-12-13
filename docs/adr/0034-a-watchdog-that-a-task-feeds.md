@@ -93,10 +93,11 @@ A watchdog is an alarm clock that restarts the device unless somebody presses it
   - The time before the feeder first runs (the first stage, the start of
     the kernel), unless the product has the chip start the watchdog at
     reset.
-  - On this board the kernel's clock and the watchdog count the same
-    oscillator. If it stops, both stop: sleeping tasks never wake, and
-    nothing resets the chip (HAZ-13). Moving the kernel's clock to the
-    board's crystal (step 4.2) removes the shared oscillator. A stop of
-    one is then still seen by the other only if a task cross-checks them.
+  - On this board the kernel's clock and the watchdog counted the same
+    oscillator when this was decided: if it stopped, both stopped,
+    sleeping tasks never woke, and nothing reset the chip (HAZ-13). Since
+    ADR 0036 the kernel's clock counts the board's crystal. A stop of the
+    watchdog's oscillator is still seen only if a task checks one clock
+    against the other.
 - The device ran 15 scenarios then (16 since ADR 0035); ci runs none of
   them, as before (ADR 0032).

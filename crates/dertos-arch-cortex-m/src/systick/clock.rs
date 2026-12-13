@@ -13,6 +13,7 @@ const CSR_ENABLE: u32 = 1;
 const CSR_INTERRUPT: u32 = 1 << 1;
 const CSR_PROCESSOR_CLOCK: u32 = 1 << 2;
 const CSR_WRAPPED: u32 = 1 << 16;
+const CSR_STOPPED: u32 = CSR_PROCESSOR_CLOCK;
 const CSR_RUNNING: u32 = CSR_ENABLE | CSR_INTERRUPT | CSR_PROCESSOR_CLOCK;
 
 /// The SysTick clock.
@@ -23,16 +24,13 @@ pub struct SysTick {
     /// The number of ticks the counter was started to run for; zero
     /// while it is stopped.
     period: u32,
-    /// What the control register holds while the counter runs: which
-    /// clock it counts.
-    running: u32,
 }
 
 impl Mirror for SysTick {
-    type Image = (u64, u32, u32);
+    type Image = (u64, u32);
 
     fn mirror(self) -> Self::Image {
-        (!self.now, !self.period, !self.running)
+        (!self.now, !self.period)
     }
 }
 
@@ -43,27 +41,9 @@ impl Default for SysTick {
 }
 
 impl SysTick {
-    /// Creates the clock, stopped at time zero. It counts the clock of
-    /// the processor.
+    /// Creates the clock, stopped at time zero.
     pub const fn new() -> Self {
-        let (now, period, running) = (0, 0, CSR_RUNNING);
-        Self {
-            now,
-            period,
-            running,
-        }
-    }
-
-    /// Creates the clock, stopped at time zero. It counts the reference
-    /// clock that the chip gives the counter, for a processor whose own
-    /// clock is too fast for 24 bits.
-    pub const fn on_reference() -> Self {
-        let (now, period, running) = (0, 0, CSR_ENABLE | CSR_INTERRUPT);
-        Self {
-            now,
-            period,
-            running,
-        }
+        Self { now: 0, period: 0 }
     }
 
     /// Stops the counter and returns the current kernel time.
@@ -75,7 +55,7 @@ impl SysTick {
         let (status, current) = unsafe {
             let status = core::ptr::read_volatile(CSR);
             let current = core::ptr::read_volatile(CVR);
-            core::ptr::write_volatile(CSR, self.running & CSR_PROCESSOR_CLOCK);
+            core::ptr::write_volatile(CSR, CSR_STOPPED);
             (status, current)
         };
         let ticks = elapsed(self.period, current, status & CSR_WRAPPED != 0);
@@ -93,7 +73,7 @@ impl SysTick {
         unsafe {
             core::ptr::write_volatile(RVR, self.period.saturating_sub(1));
             core::ptr::write_volatile(CVR, 0);
-            core::ptr::write_volatile(CSR, self.running);
+            core::ptr::write_volatile(CSR, CSR_RUNNING);
         }
     }
 }

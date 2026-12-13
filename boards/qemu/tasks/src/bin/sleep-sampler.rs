@@ -14,6 +14,7 @@ dertos_user::task!(main);
 // TESTS: REQ-SLP-001
 // TESTS: REQ-SLP-002
 // TESTS: REQ-SLP-004
+// TESTS: REQ-SLP-005
 /// Sleeps three times for ten milliseconds. The first time both other
 /// tasks wait for a message, the second time only the listener does, and
 /// the third time nobody.

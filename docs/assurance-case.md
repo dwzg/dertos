@@ -123,10 +123,10 @@ about a real device.
 | | |
 |---|---|
 | Argument | When no task runs, the core names the deepest sleep state that every waiting task and device tolerates and from which the processor is awake before the next deadline, and sets the timer early by the time that waking takes. Proven |
-| Evidence | REQ-SLP-001 to REQ-SLP-004, REQ-TIME-001 |
-| Check | `cargo xtask lean`, `cargo xtask qemu` (scenario `sleep`) |
+| Evidence | REQ-SLP-001 to REQ-SLP-005, REQ-TIME-001 |
+| Check | `cargo xtask lean`, `cargo xtask qemu` (scenario `sleep`), `cargo xtask board` (by hand: the device sleeps in Stop 1 exactly in the scenarios that print a sleep at depth 2, ADR 0036) |
 | Rests on | A table of sleep states that is true of the machine (SM-B8) |
-| Open | Nothing is measured: no current, no wake-up time. The emulated boards have two made-up states |
+| Open | Nothing is measured: no current, no wake-up time. The emulated boards have two made-up states; the device declares their waking times, which it beats. The device does not use Stop 2 yet |
 
 ### C10. The hazards and threats are known, and each is answered or listed as open
 
@@ -161,7 +161,7 @@ about a real device.
 
 In the order in which it weakens the claim:
 
-1. **Little real hardware.** Sixteen scenarios run on one chip, by hand
+1. **Little real hardware.** Fifteen scenarios run on one chip, by hand
    (ADR 0032, REQ-PORT-002), two of them on the chip's watchdog alone
    (ADR 0034, REQ-WDG-001) and one with a sensor on its I2C bus (ADR
    0035, REQ-SNS-001). Nothing is measured, of the chip's devices only

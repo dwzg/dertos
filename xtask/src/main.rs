@@ -931,6 +931,14 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
         let said = if bites { "did not reset" } else { "reset" };
         return Err(format!("{name}: the watchdog {said} the device").into());
     }
+    // A reset forgets that the chip was in Stop, so only a run that ends
+    // without one says.
+    let deepest = format!(" - {}\n", board.laid_out().machine.sleeps.len());
+    let deep = String::from_utf8_lossy(&expected).contains(&deepest);
+    if on_device && !bites && device::stopped()? != deep {
+        let said = if deep { "never went" } else { "went" };
+        return Err(format!("{name}: the device {said} into Stop").into());
+    }
     println!("{name}: as expected");
     Ok(())
 }

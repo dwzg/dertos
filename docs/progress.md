@@ -66,8 +66,11 @@ is said, it waits for the phase with real hardware.
   waiting tasks allow and from which the processor is awake in time. Proven
   (ADR 0019). The emulated boards declare two made-up states to show the
   choice; they save nothing.
-- Open: a clock that keeps counting in deep sleep, a real board, measured
-  currents.
+- Done on the board (ADR 0036, 2026-12-13): the kernel's clock is the
+  chip's real-time clock on the crystal, which counts in Stop, and the
+  board sleeps as deep as the kernel decides, down to Stop 1.
+- Open: measured currents (there is no instrument), Stop 2, the chip's
+  real waking time.
 
 ## Phase 5: safety mechanisms (done as far as an emulator allows, 2026-12-07)
 
@@ -338,10 +341,22 @@ its debug probe with probe-rs (ADR 0032).
   waits without end, and keeps a measurement only if its checksums are
   right and its temperature is one at which the sensor works. A scenario
   of the device alone reads the serial number and measures five times;
-  with the checksum's start value wrong it fails. Sixteen scenarios run
+  with the checksum's start value wrong it fails. Sixteen scenarios ran
   on the device.
+- Done (ADR 0036, 2026-12-13): time across Stop. The kernel's clock is
+  the chip's real-time clock in binary mode, 32 bits on the crystal of
+  32 768 Hz, whose alarm wakes the chip; it no longer shares an
+  oscillator with the watchdog. When the kernel lets it, the chip waits
+  with the flash powered down, or goes into Stop 1 and gets its 160 MHz
+  back on waking. `cargo xtask board` reads from the chip whether it was
+  in Stop: exactly in the scenarios that print a sleep at depth 2. The
+  exact crystal showed that the first line of `irq` took more than a
+  millisecond on the device; it is two bytes now, on every board. It also
+  showed that one check of all images takes 5.3 ms on the device, more
+  than the 4 ms at which the scenario `check` asks for one: that scenario
+  no longer runs on the device, and fifteen do.
 - Open: a driver for the flash (the scenario `update`, and anything kept
-  across a reset), an interrupt that finds its task waiting, sleep states
-  and a clock that counts in them, measured currents, starting the
+  across a reset), an interrupt that finds its task waiting, Stop 2,
+  measured currents, starting the
   watchdog at reset and the other monitors, write protection for the
   first stage and for secrets. The run on the device is done by hand.

@@ -17,5 +17,6 @@
 pub mod first;
 pub mod mpu;
 pub mod nvic;
+pub mod rtc;
 pub mod systick;
 pub mod trap;

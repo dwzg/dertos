@@ -25,11 +25,14 @@ use core::mem::MaybeUninit;
 use core::panic::PanicInfo;
 use core::slice;
 
+#[cfg(nucleo)]
+use dertos_arch_cortex_m::rtc::Rtc as Clock;
+#[cfg(all(target_arch = "arm", not(nucleo)))]
+use dertos_arch_cortex_m::systick::SysTick as Clock;
 #[cfg(target_arch = "arm")]
 use dertos_arch_cortex_m::{
     mpu::{Protection, protect},
     nvic::Nvic as Lines,
-    systick::SysTick as Clock,
     trap,
 };
 #[cfg(target_arch = "riscv32")]
@@ -50,10 +53,10 @@ mod nucleo;
 
 #[cfg(all(target_arch = "arm", not(nucleo)))]
 const CLOCK: Clock = Clock::new();
-// The counter of the device counts another clock than the processor's,
-// which is too fast for its 24 bits (`nucleo`).
+// The device's clock is its real-time clock, which counts in Stop
+// (`nucleo`).
 #[cfg(nucleo)]
-const CLOCK: Clock = Clock::on_reference();
+const CLOCK: Clock = Clock::new(nucleo::RTC, nucleo::RTC_LINE);
 #[cfg(target_arch = "riscv32")]
 // SAFETY: the QEMU `virt` machine has its CLINT at this address, and only
 // the kernel uses it.
@@ -69,27 +72,42 @@ const LINES: Lines = unsafe { Lines::new(0x0C00_0000) };
 // `GATE`.
 include!(concat!(env!("OUT_DIR"), "/machine.rs"));
 
-/// Clock ticks per millisecond; the clock rate differs between machines.
-const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
-    Ok(hz) => hz / 1000,
+/// Clock ticks per second; the clock rate differs between machines.
+const CLOCK_HZ: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
+    Ok(hz) => hz,
     Err(_) => panic!("CLOCK_HZ is a number"),
 };
 
-/// The whole milliseconds in `ticks` of the clock, by long division one
-/// bit at a time: the library's division of 64-bit numbers is not
-/// certified (ADR 0033).
-fn milliseconds(ticks: u64) -> u64 {
+/// Clock ticks per millisecond, whole on the emulated machines.
+const TICKS_PER_MS: u64 = CLOCK_HZ / 1000;
+
+/// A tick that a time is given, when a millisecond is no whole number of
+/// ticks. Times in milliseconds and waking times are rounded up to ticks,
+/// and a time from which a waking time is taken can be a tick short of
+/// its millisecond; the tick undoes that. Where a millisecond is a whole
+/// number of ticks, nothing is rounded.
+const ROUNDED: u64 = if CLOCK_HZ.is_multiple_of(1000) { 0 } else { 1 };
+
+/// `dividend / divisor`, by long division one bit at a time: the library's
+/// division of 64-bit numbers is not certified (ADR 0033). The divisor is
+/// below 2^63.
+fn divide(dividend: u64, divisor: u64) -> u64 {
     let (mut quotient, mut rest) = (0_u64, 0_u64);
     for bit in (0..u64::BITS).rev() {
-        // `rest` is less than `TICKS_PER_MS`, so it keeps its top bit free.
-        rest = rest << 1 | (ticks >> bit) & 1;
+        // `rest` is less than the divisor, so it keeps its top bit free.
+        rest = rest << 1 | (dividend >> bit) & 1;
         quotient <<= 1;
-        if rest >= TICKS_PER_MS {
-            rest = rest.wrapping_sub(TICKS_PER_MS);
+        if rest >= divisor {
+            rest = rest.wrapping_sub(divisor);
             quotient |= 1;
         }
     }
     quotient
+}
+
+/// The whole milliseconds in `ticks` of the clock.
+fn milliseconds(ticks: u64) -> u64 {
+    divide(ticks.saturating_add(ROUNDED).saturating_mul(1000), CLOCK_HZ)
 }
 
 /// Sets the machine up for a program that runs with every right, before
@@ -230,6 +248,8 @@ impl<const N: usize> System<N> {
                 &mut *context,
             )
         };
+        #[cfg(nucleo)]
+        nucleo::awake();
         let stack = context.stack();
         let Some(tid) = kernel.enter(trap::decode(code), context, stack) else {
             return 0;
@@ -364,8 +384,15 @@ impl Board for Qemu {
         self.clock.set(clock);
     }
 
+    /// On the device the kernel's clock interrupts on a line of its own,
+    /// which is no device's: its entry is the timer's.
     fn claim(&mut self) -> Option<u32> {
-        read(self.lines).claim()
+        let mut lines = read(self.lines);
+        #[cfg(nucleo)]
+        if lines.active() == Some(read(self.clock).line()) {
+            return None;
+        }
+        lines.claim()
     }
 
     fn enable(&mut self, line: u32) {
@@ -394,13 +421,16 @@ impl Board for Qemu {
     }
 
     /// Prints the time in milliseconds, `-` for no task, and how deep the
-    /// machine may sleep. The emulator only ever waits.
+    /// machine may sleep. The emulator only ever waits; the device sleeps
+    /// so deep.
     fn idle(&mut self, depth: usize) {
         Console
             .number(milliseconds(read(self.time)))
             .text(" - ")
             .number(depth as u64)
             .text("\n");
+        #[cfg(nucleo)]
+        nucleo::sleep(depth);
     }
 
     fn halt(&mut self, reason: Halt) -> ! {
