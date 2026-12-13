@@ -575,7 +575,11 @@ impl<'a, B: Board, const N: usize> Kernel<'a, B, N> {
         // The kernel is entered for the next check as for a task that is
         // due.
         let check_at = (check_at != NEVER).then_some(check_at);
-        let wake_at = [decision.wake_at, check_at].into_iter().flatten().min();
+        let wake_at = match (decision.wake_at, check_at) {
+            (Some(due), Some(check_at)) => Some(due.min(check_at)),
+            (due, None) => due,
+            (None, check_at) => check_at,
+        };
         self.board.set_alarm(wake_at);
         if decision.run != current {
             self.board.switched(now, decision.run);

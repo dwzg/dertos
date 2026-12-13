@@ -60,6 +60,31 @@ fn call(operation: u32, parameter: u32) {
 #[derive(Clone, Copy)]
 pub struct Console;
 
+/// The powers of ten that a 64-bit number has digits for, the largest
+/// first.
+const POWERS: [u64; 20] = [
+    10_000_000_000_000_000_000,
+    1_000_000_000_000_000_000,
+    100_000_000_000_000_000,
+    10_000_000_000_000_000,
+    1_000_000_000_000_000,
+    100_000_000_000_000,
+    10_000_000_000_000,
+    1_000_000_000_000,
+    100_000_000_000,
+    10_000_000_000,
+    1_000_000_000,
+    100_000_000,
+    10_000_000,
+    1_000_000,
+    100_000,
+    10_000,
+    1_000,
+    100,
+    10,
+    1,
+];
+
 impl Console {
     /// Writes `text`.
     #[expect(
@@ -79,21 +104,29 @@ impl Console {
         reason = "the last call ends the line"
     )]
     pub fn number(self, number: u64) -> Self {
-        // Room for the digits of the largest number. They are written from
-        // the last one; where none is written, a zero stays, which is no
-        // digit.
+        // Room for the digits of the largest number, from the first. Each
+        // is found by taking its power of ten away as often as it goes:
+        // the library's division of 64-bit numbers is not certified
+        // (ADR 0033). Before the first digit that is not zero a zero stays,
+        // which is no digit.
         let mut digits = [0_u8; 20];
         let mut rest = number;
-        for digit in digits.iter_mut().rev() {
-            // The remainder is less than ten.
-            *digit = b'0'.wrapping_add((rest % 10) as u8);
-            rest /= 10;
-            if rest == 0 {
-                break;
+        let mut begun = false;
+        for (digit, power) in digits.iter_mut().zip(POWERS) {
+            let mut times = 0_u8;
+            while rest >= power {
+                rest = rest.wrapping_sub(power);
+                times = times.wrapping_add(1);
+            }
+            begun = begun || times != 0 || power == 1;
+            if begun {
+                *digit = b'0'.wrapping_add(times);
             }
         }
-        for digit in digits.iter().filter(|digit| **digit != 0) {
-            call(SYS_WRITEC, core::ptr::from_ref(digit) as u32);
+        for digit in &digits {
+            if *digit != 0 {
+                call(SYS_WRITEC, core::ptr::from_ref(digit) as u32);
+            }
         }
         self
     }

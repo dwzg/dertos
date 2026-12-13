@@ -294,9 +294,11 @@ application. It comes after the phase with real hardware.
   bought, but `cargo xtask qualifiable`, new in `ci`, builds every Arm
   program with the Rust of the newest Ferrocene (1.97.0), with a planted
   fault in `deep`. What the Arm programs use of `core` was compared with
-  Ferrocene's certified subset: 437 of 460 kinds are in it; the rest,
-  mostly iterator adapters in the kernel, is listed in `compiler.md`.
-  Ferrocene qualifies no 32-bit RISC-V target.
+  Ferrocene's certified subset: 23 of about 460 kinds were outside it.
+  They are rewritten as plain loops and calls, and the compiler's
+  division of 64-bit numbers is gone as well; `cargo xtask certified`,
+  new in `ci`, keeps it so against Ferrocene's published list. Ferrocene
+  qualifies no 32-bit RISC-V target; the work is for Cortex-M from here.
 
 ## The phase with real hardware (begun)
 

@@ -451,29 +451,44 @@ program of the two Arm boards and of the device with Rust 1.97.0, from
 which Ferrocene 26.08 is made; Ferrocene qualifies both Arm targets and
 no 32-bit RISC-V target.
 
-What the Arm programs use of `core`, compared with what Ferrocene
-certifies (2026-12-13): the functions of `core` in the debugging
-information of every Arm program but `selftest` (460 kinds, inlined or
-not, after generic arguments were taken away), against the list of
-certified symbols in Ferrocene's library safety report (development
-branch, for Rust 1.102). 437 are in the list. Not in it:
+What the Arm programs use of the library, compared with what Ferrocene
+certifies: `cargo xtask certified`, part of `ci`. It reads the name of
+every function in LLVM's code of every program for the Arm boards but
+`selftest` (which carries the reference model and does not ship),
+inlined or not, and fails on a function of `core` that is not in
+`xtask/ferrocene-core.txt`, Ferrocene's list of the certified part of
+`core` (development branch, for Rust 1.102), with generic arguments
+taken away on both sides. `cargo xtask certified-list <page>` writes that
+file anew from a copy of the published page. Two planted faults in `deep`
+must make the check fail.
 
-- iterator adapters: `flatten` with `min` and `fold`, `filter` with
-  `all` and `find`, `fold` over a range, and `fuse`, which `flatten`
-  uses. In the kernel: `regions_of`, `entry_of`, `intact`,
-  `images_intact`, and the earliest wake-up time in `enter`
-  (`crates/dertos-kernel/src/lib.rs`); the interrupt lines
-  (`crates/dertos-arch-cortex-m/src/nvic.rs`); printing numbers
-  (`crates/dertos-semihosting/src/lib.rs`). Each can be written as a
-  plain loop, which the proven core already does.
-- `core::hint::spin_loop` in the boards, which the user of Ferrocene
-  verifies in any case.
-- A handful that differ only in how their name is written.
+The first comparison, on 2026-12-13, found 23 of about 460 kinds of
+function outside the list. All are gone, by plain loops and calls in
+their place:
 
-The proven core uses nothing outside the list. The comparison was made
-with `llvm-dwarfdump`, the published list and a script that is not kept:
-it is to be repeated with the compiler's own lint
-`ferrocene::unvalidated` when a product builds with Ferrocene.
+- iterator adapters (`flatten` and `flat_map`, and `fuse` under them),
+  in the kernel's earliest wake-up time and in an example task;
+- the pointer methods `read_volatile` and `write_volatile`, of which only
+  the functions `core::ptr::read_volatile` and `write_volatile` are
+  certified: the drivers of the boards and of the Cortex-M shell call
+  those now;
+- `as_ptr_range` and `last_chunk_mut`, in the frame of a task that
+  starts;
+- a range that includes its end, in the example tasks;
+- the division of 64-bit numbers, which the compiler takes from
+  `compiler_builtins`: printing a number subtracts powers of ten, and
+  turning ticks into milliseconds is a long division one bit at a time.
+
+Two exceptions are named in the check: `core::hint::spin_loop` and the
+instruction behind it, `yield`, which the user of Ferrocene verifies in
+any case. Of `compiler_builtins` the programs keep what copies, fills and
+compares memory (`memcpy`, `memset`, `memcmp` and the forms that Arm's
+calling convention names): the compiler calls them for every copy of a
+larger value, and no list of Ferrocene names them. Whether Ferrocene's
+qualification covers them is a question for Ferrous Systems; until it is
+answered they are verified by the product. The list is that of a version
+not yet released: the compiler's own lint `ferrocene::unvalidated` is
+the final word when a product builds with Ferrocene.
 
 ## What comes next
 

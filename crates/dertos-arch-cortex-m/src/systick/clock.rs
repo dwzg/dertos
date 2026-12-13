@@ -73,9 +73,9 @@ impl SysTick {
         // kernel runs. Reading the status register clears the wrapped
         // flag, so it is read exactly once per period.
         let (status, current) = unsafe {
-            let status = CSR.read_volatile();
-            let current = CVR.read_volatile();
-            CSR.write_volatile(self.running & CSR_PROCESSOR_CLOCK);
+            let status = core::ptr::read_volatile(CSR);
+            let current = core::ptr::read_volatile(CVR);
+            core::ptr::write_volatile(CSR, self.running & CSR_PROCESSOR_CLOCK);
             (status, current)
         };
         let ticks = elapsed(self.period, current, status & CSR_WRAPPED != 0);
@@ -91,9 +91,9 @@ impl SysTick {
         // SAFETY: as in `now`. Writing the current-value register clears
         // it, so the counter starts from the new reload value.
         unsafe {
-            RVR.write_volatile(self.period.saturating_sub(1));
-            CVR.write_volatile(0);
-            CSR.write_volatile(self.running);
+            core::ptr::write_volatile(RVR, self.period.saturating_sub(1));
+            core::ptr::write_volatile(CVR, 0);
+            core::ptr::write_volatile(CSR, self.running);
         }
     }
 }

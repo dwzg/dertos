@@ -54,21 +54,20 @@ mod registers {
         // SAFETY: these are registers of the UART; see the crate.
         unsafe {
             // A byte to send takes back that the one before is out.
-            uart.add(DATA).write_volatile(u32::from(byte));
+            core::ptr::write_volatile(uart.add(DATA), u32::from(byte));
             for _ in 0..PATIENCE {
-                if uart.add(STATUS).read_volatile() & SENT != 0 {
+                if core::ptr::read_volatile(uart.add(STATUS)) & SENT != 0 {
                     break;
                 }
             }
-            uart.add(CONTROL)
-                .write_volatile(ON | TRANSMIT | SENT_INTERRUPT);
+            core::ptr::write_volatile(uart.add(CONTROL), ON | TRANSMIT | SENT_INTERRUPT);
         }
     }
 
     pub fn acknowledge() {
         let uart = BASE as *mut u32;
         // SAFETY: as in `send`.
-        unsafe { uart.add(CONTROL).write_volatile(ON | TRANSMIT) };
+        unsafe { core::ptr::write_volatile(uart.add(CONTROL), ON | TRANSMIT) };
     }
 }
 
@@ -88,16 +87,15 @@ mod registers {
         let uart = BASE as *mut u32;
         // SAFETY: these are registers of the UART; see the crate.
         unsafe {
-            uart.add(CONTROL)
-                .write_volatile(TRANSMIT | TRANSMIT_INTERRUPT);
-            uart.add(DATA).write_volatile(u32::from(byte));
+            core::ptr::write_volatile(uart.add(CONTROL), TRANSMIT | TRANSMIT_INTERRUPT);
+            core::ptr::write_volatile(uart.add(DATA), u32::from(byte));
         }
     }
 
     pub fn acknowledge() {
         let uart = BASE as *mut u32;
         // SAFETY: as in `send`.
-        unsafe { uart.add(INTERRUPT_CLEAR).write_volatile(TRANSMIT) };
+        unsafe { core::ptr::write_volatile(uart.add(INTERRUPT_CLEAR), TRANSMIT) };
     }
 }
 
@@ -117,16 +115,15 @@ mod registers {
         let uart = BASE as *mut u8;
         // SAFETY: these are registers of the UART; see the crate.
         unsafe {
-            uart.add(DATA).write_volatile(byte);
-            uart.add(INTERRUPT_ENABLE)
-                .write_volatile(TRANSMIT_INTERRUPT);
+            core::ptr::write_volatile(uart.add(DATA), byte);
+            core::ptr::write_volatile(uart.add(INTERRUPT_ENABLE), TRANSMIT_INTERRUPT);
         }
     }
 
     pub fn acknowledge() {
         let uart = BASE as *mut u8;
         // SAFETY: as in `send`.
-        unsafe { uart.add(INTERRUPT_ENABLE).write_volatile(0) };
+        unsafe { core::ptr::write_volatile(uart.add(INTERRUPT_ENABLE), 0) };
     }
 }
 

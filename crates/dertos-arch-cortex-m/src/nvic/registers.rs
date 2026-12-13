@@ -31,11 +31,11 @@ impl Nvic {
     pub fn claim(&mut self) -> Option<u32> {
         // SAFETY: this register is present on every Cortex-M and readable
         // in privileged mode, in which the kernel runs.
-        let line = active_line(unsafe { ICSR.read_volatile() })?;
+        let line = active_line(unsafe { core::ptr::read_volatile(ICSR) })?;
         let (register, bit) = bit_of(line)?;
         // SAFETY: `bit_of` returns a register that exists; writing a one
         // disables that line and changes nothing else.
-        unsafe { ICER.add(register).write_volatile(bit) };
+        unsafe { core::ptr::write_volatile(ICER.add(register), bit) };
         Some(line)
     }
 
@@ -52,8 +52,8 @@ impl Nvic {
         // SAFETY: as in `claim`; writing a one to these takes back that
         // the line is pending, and enables it.
         unsafe {
-            ICPR.add(register).write_volatile(bit);
-            ISER.add(register).write_volatile(bit);
+            core::ptr::write_volatile(ICPR.add(register), bit);
+            core::ptr::write_volatile(ISER.add(register), bit);
         }
     }
 }

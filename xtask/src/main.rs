@@ -10,6 +10,7 @@
 
 mod assurance;
 mod branches;
+mod certified;
 mod compiler;
 mod constructs;
 mod deep;
@@ -113,6 +114,11 @@ const RUNS: &[Check] = &[
         "stack",
         "check that the kernel's stack has a bound that fits",
         || stack::check(None),
+    ),
+    (
+        "certified",
+        "check that the Arm programs use only what Ferrocene certifies of the library",
+        || certified::check(None),
     ),
     (
         "hoisted",
@@ -292,6 +298,8 @@ fn main() {
         ("inject", Some(board)) => inject::check(Some(&board)),
         ("stack", Some(board)) => stack::check(Some(&board)),
         ("qualifiable", Some(board)) => qualifiable(Some(&board)),
+        ("certified", Some(board)) => certified::check(Some(&board)),
+        ("certified-list", Some(page)) => certified::write_list(Path::new(&page)),
         ("compiler", _) => compiler::check(),
         ("branches", board) => branches::check(board.as_deref(), args.next().as_deref()),
         ("trace", Some(accept)) if accept == "accept" => trace::accept(),
@@ -342,6 +350,10 @@ fn usage() {
     println!(
         "  {:<14} build the pinned compiler from its source and run its own tests (slow)",
         "compiler"
+    );
+    println!(
+        "  {:<14} write Ferrocene's list of the certified library from a copy of its page",
+        "certified-list <page>"
     );
     println!(
         "  {:<14} record the traceability state as reviewed",

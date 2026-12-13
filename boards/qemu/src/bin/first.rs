@@ -68,7 +68,12 @@ impl Words for Memory {
     fn kept(&self) -> Kept {
         let kept = KEPT as *const u32;
         // SAFETY: the two words after this program are its own.
-        let (least, trial) = unsafe { (kept.read_volatile(), kept.add(1).read_volatile()) };
+        let (least, trial) = unsafe {
+            (
+                core::ptr::read_volatile(kept),
+                core::ptr::read_volatile(kept.add(1)),
+            )
+        };
         Kept { least, trial }
     }
 
@@ -87,8 +92,8 @@ impl Words for Memory {
         let kept = KEPT as *mut u32;
         // SAFETY: as in `kept`.
         unsafe {
-            kept.write_volatile(least);
-            kept.add(1).write_volatile(trial);
+            core::ptr::write_volatile(kept, least);
+            core::ptr::write_volatile(kept.add(1), trial);
         }
     }
 }

@@ -42,12 +42,12 @@ const PAGE: usize = 1024;
 
 fn read(word: usize) -> u32 {
     // SAFETY: this is one of the words; see the crate.
-    unsafe { (WORDS as *const u32).add(word).read_volatile() }
+    unsafe { core::ptr::read_volatile((WORDS as *const u32).add(word)) }
 }
 
 fn write(word: usize, value: u32) {
     // SAFETY: as in `read`.
-    unsafe { (WORDS as *mut u32).add(word).write_volatile(value) }
+    unsafe { core::ptr::write_volatile((WORDS as *mut u32).add(word), value) }
 }
 
 /// The version that the first stage has started on trial, or zero. The
@@ -83,8 +83,7 @@ pub fn install() {
         // SAFETY: both are pages of the device `update`, and `word` is
         // inside a page.
         unsafe {
-            list.add(word)
-                .write_volatile(staged.add(word).read_volatile())
+            core::ptr::write_volatile(list.add(word), core::ptr::read_volatile(staged.add(word)))
         };
     }
 }

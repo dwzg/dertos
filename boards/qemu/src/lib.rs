@@ -75,6 +75,23 @@ const TICKS_PER_MS: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
     Err(_) => panic!("CLOCK_HZ is a number"),
 };
 
+/// The whole milliseconds in `ticks` of the clock, by long division one
+/// bit at a time: the library's division of 64-bit numbers is not
+/// certified (ADR 0033).
+fn milliseconds(ticks: u64) -> u64 {
+    let (mut quotient, mut rest) = (0_u64, 0_u64);
+    for bit in (0..u64::BITS).rev() {
+        // `rest` is less than `TICKS_PER_MS`, so it keeps its top bit free.
+        rest = rest << 1 | (ticks >> bit) & 1;
+        quotient <<= 1;
+        if rest >= TICKS_PER_MS {
+            rest = rest.wrapping_sub(TICKS_PER_MS);
+            quotient |= 1;
+        }
+    }
+    quotient
+}
+
 /// Sets the machine up for a program that runs with every right, before
 /// it does anything else: on the device, its clocks. An emulated machine
 /// needs nothing.
@@ -160,7 +177,7 @@ impl<const N: usize> System<N> {
         if let Some((register, bits)) = GATE {
             // SAFETY: the machine has this register, which the kernel may
             // write; it decides who reaches the devices, and is no memory.
-            unsafe { (register as *mut u32).write_volatile(bits) };
+            unsafe { core::ptr::write_volatile(register as *mut u32, bits) };
         }
         // SAFETY: the caller guarantees that nothing else refers to the
         // kernel or to the protection table yet.
@@ -285,7 +302,7 @@ fn reset() -> ! {
     clock.set_alarm(Some(now.saturating_add(TICKS_PER_MS)));
     // SAFETY: the machine has this register, which the kernel may write,
     // and it is no memory.
-    unsafe { (RESET.0 as *mut u32).write_volatile(RESET.1) };
+    unsafe { core::ptr::write_volatile(RESET.0 as *mut u32, RESET.1) };
     // The emulator resets the machine within a few instructions.
     loop {
         core::hint::spin_loop();
@@ -362,14 +379,14 @@ impl Board for Qemu {
         // The read is volatile because the address need not be one that a
         // reference can have: the kernel's code begins at address zero on
         // one of the machines.
-        unsafe { (address as *const u8).read_volatile() }
+        unsafe { core::ptr::read_volatile(address as *const u8) }
     }
 
     /// Prints the time in milliseconds and the task that now runs.
     fn switched(&mut self, now: u64, run: Option<usize>) {
         if let Some(tid) = run {
             Console
-                .number(now / TICKS_PER_MS)
+                .number(milliseconds(now))
                 .text(" ")
                 .number(tid as u64)
                 .text("\n");
@@ -380,7 +397,7 @@ impl Board for Qemu {
     /// machine may sleep. The emulator only ever waits.
     fn idle(&mut self, depth: usize) {
         Console
-            .number(read(self.time) / TICKS_PER_MS)
+            .number(milliseconds(read(self.time)))
             .text(" - ")
             .number(depth as u64)
             .text("\n");

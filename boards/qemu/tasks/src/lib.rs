@@ -94,8 +94,8 @@ pub fn receive_until_ms(ms: u64) -> Option<Received> {
 /// Sleeps until the end of each of `rounds` periods of `period_ms`
 /// milliseconds, then stops.
 pub fn periodic(period_ms: u64, rounds: u64) -> ! {
-    for round in 1..=rounds {
-        sleep_until_ms(round.saturating_mul(period_ms));
+    for round in 0..rounds {
+        sleep_until_ms(round.saturating_add(1).saturating_mul(period_ms));
     }
     stop()
 }

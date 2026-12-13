@@ -109,7 +109,7 @@ fn set(address: usize, set: u32, reached: u32) {
     let register = address as *mut u32;
     // SAFETY: the chip has this register, which the kernel may write
     // before any task runs, and it is no memory.
-    unsafe { register.write_volatile(register.read_volatile() | set) };
+    unsafe { core::ptr::write_volatile(register, core::ptr::read_volatile(register) | set) };
     wait(address, reached);
 }
 
@@ -119,13 +119,13 @@ fn set(address: usize, set: u32, reached: u32) {
 /// yet: the board has no watchdog so far.
 fn wait(address: usize, reached: u32) {
     // SAFETY: as in `set`.
-    while unsafe { (address as *const u32).read_volatile() } & reached != reached {}
+    while unsafe { core::ptr::read_volatile(address as *const u32) } & reached != reached {}
 }
 
 /// Writes `value` to the register at `address`.
 fn write(address: usize, value: u32) {
     // SAFETY: as in `set`.
-    unsafe { (address as *mut u32).write_volatile(value) };
+    unsafe { core::ptr::write_volatile(address as *mut u32, value) };
 }
 
 /// Lets the UART send to the debug probe, and marks where what it sends
@@ -135,7 +135,7 @@ fn serial() {
     set(RCC_APB2ENR, USART1EN, USART1EN);
     set(GPIOA_AFRH, PIN_9_OF_UART, PIN_9_OF_UART);
     // SAFETY: as in `set`.
-    let mode = unsafe { (GPIOA_MODER as *const u32).read_volatile() };
+    let mode = unsafe { core::ptr::read_volatile(GPIOA_MODER as *const u32) };
     write(GPIOA_MODER, mode & !PIN_9_ANALOG);
     write(USART1_BRR, RATE);
     write(USART1_CR1, UART_SENDS);

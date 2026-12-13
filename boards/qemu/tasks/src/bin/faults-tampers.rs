@@ -18,7 +18,7 @@ fn main() -> ! {
     // in a task; if it did not, the scenario would fail.
     unsafe {
         #[cfg(target_arch = "arm")]
-        (0xE000_E010 as *mut u32).write_volatile(0);
+        core::ptr::write_volatile(0xE000_E010 as *mut u32, 0);
         #[cfg(target_arch = "riscv32")]
         core::arch::asm!("csrw mie, zero");
     }

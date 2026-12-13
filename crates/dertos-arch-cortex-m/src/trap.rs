@@ -67,11 +67,17 @@ impl Context {
     /// at a multiple of eight bytes, as the Arm procedure call standard
     /// requires.
     pub fn new(stack: &mut [u32], entry: u32) -> Option<Self> {
-        if !stack.as_ptr_range().end.addr().is_multiple_of(8) {
+        let (_, frame) = stack.split_at_mut(stack.len().checked_sub(FRAME_WORDS)?);
+        let end = frame
+            .as_ptr()
+            .addr()
+            .wrapping_add(FRAME_WORDS.wrapping_mul(4));
+        if !end.is_multiple_of(8) {
             return None;
         }
-        let frame = stack.last_chunk_mut::<FRAME_WORDS>()?;
-        *frame = [0; FRAME_WORDS];
+        for word in frame.iter_mut() {
+            *word = 0;
+        }
         frame[LR] = FAULT_ON_RETURN;
         frame[PC] = program_counter(entry);
         frame[XPSR] = XPSR_THUMB;

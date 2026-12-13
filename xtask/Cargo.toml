@@ -12,6 +12,7 @@ dertos-constructs = { path = "../crates/dertos-constructs" }
 dertos-config = { path = "../crates/dertos-config" }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
+rustc-demangle = "0.1"
 syn = { version = "3", default-features = false, features = ["full", "parsing", "visit", "extra-traits"] }
 
 [lints]

@@ -134,7 +134,7 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "The first stage does not keep which version is on trial",
             file: FIRST_STAGE,
-            original: "            kept.add(1).write_volatile(trial);\n",
+            original: "            core::ptr::write_volatile(kept.add(1), trial);\n",
             seeded: "",
         },
         "riscv32-virt",
@@ -197,8 +197,8 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "Cortex-M: memory protection is not switched on",
             file: MPU_REGISTERS,
-            original: "            CTRL.write_volatile(CTRL_ON);",
-            seeded: "            CTRL.write_volatile(CTRL_OFF);",
+            original: "            core::ptr::write_volatile(CTRL, CTRL_ON);",
+            seeded: "            core::ptr::write_volatile(CTRL, CTRL_OFF);",
         },
         "mps2-an386",
     ),
@@ -449,7 +449,7 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "Cortex-M: an interrupt is not held back",
             file: NVIC,
-            original: "        unsafe { ICER.add(register).write_volatile(bit) };\n",
+            original: "        unsafe { core::ptr::write_volatile(ICER.add(register), bit) };\n",
             seeded: "",
         },
         "mps2-an505",
@@ -458,7 +458,7 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "Cortex-M: an interrupt that was taken back comes once more",
             file: NVIC,
-            original: "            ICPR.add(register).write_volatile(bit);\n",
+            original: "            core::ptr::write_volatile(ICPR.add(register), bit);\n",
             seeded: "",
         },
         "mps2-an386",
@@ -505,7 +505,7 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "mps2-an505: no task reaches the devices",
             file: BOARD,
-            original: "            unsafe { (register as *mut u32).write_volatile(bits) };\n",
+            original: "            unsafe { core::ptr::write_volatile(register as *mut u32, bits) };\n",
             seeded: "            let _ = (register, bits);\n",
         },
         "mps2-an505",
@@ -577,8 +577,8 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "The timer is not set for the next check of the images",
             file: KERNEL,
-            original: "let wake_at = [decision.wake_at, check_at].into_iter().flatten().min();",
-            seeded: "let wake_at = decision.wake_at.or(check_at.filter(|_| false));",
+            original: "let check_at = (check_at != NEVER).then_some(check_at);",
+            seeded: "let check_at: Option<u64> = None;",
         },
         "riscv32-virt",
     ),
@@ -671,6 +671,29 @@ const QUALIFIABLE_FAULTS: &[(Fault, &str)] = &[(
     },
     "mps2-an505",
 )];
+
+/// Uses of the library that Ferrocene does not certify, and `cargo xtask
+/// certified` must fail.
+const CERTIFIED_FAULTS: &[(Fault, &str)] = &[
+    (
+        Fault {
+            about: "The kernel uses an iterator adapter that is not certified",
+            file: KERNEL,
+            original: "(Some(due), Some(check_at)) => Some(due.min(check_at)),",
+            seeded: "(Some(due), Some(check_at)) => [Some(due), Some(check_at)].into_iter().flatten().min(),",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "Printing divides a 64-bit number",
+            file: "crates/dertos-semihosting/src/lib.rs",
+            original: "rest = rest.wrapping_sub(power);",
+            seeded: "rest = rest.wrapping_sub(power) % (power | 1);",
+        },
+        "mps2-an386",
+    ),
+];
 
 /// Faults in the tests of the constructs of the language, and
 /// `cargo xtask constructs` must fail. The board is only built for.
@@ -854,6 +877,11 @@ fn seeded_shell_faults() -> Result {
     caught_all(STACK_FAULTS, "stack", "the stack bound")?;
     caught_all(HOISTED_FAULTS, "hoisted", "the search for it")?;
     caught_all(
+        CERTIFIED_FAULTS,
+        "certified",
+        "the comparison with what Ferrocene certifies",
+    )?;
+    caught_all(
         QUALIFIABLE_FAULTS,
         "qualifiable",
         "the build with the Rust of Ferrocene",
@@ -986,6 +1014,7 @@ pub fn apply() -> Result {
         STACK_FAULTS,
         HOISTED_FAULTS,
         QUALIFIABLE_FAULTS,
+        CERTIFIED_FAULTS,
         CONSTRUCT_FAULTS,
         INJECTED_FAULTS,
     ];

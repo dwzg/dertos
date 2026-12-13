@@ -25,11 +25,14 @@ fn main() -> ! {
             stop()
         };
         check(from == CLIENT);
-        let bytes = message.into_iter().flat_map(u32::to_le_bytes);
         let mut count = 0u32;
-        for byte in bytes.filter(|byte| *byte != 0) {
-            print(byte);
-            count = count.saturating_add(1);
+        for word in message {
+            for byte in word.to_le_bytes() {
+                if byte != 0 {
+                    print(byte);
+                    count = count.saturating_add(1);
+                }
+            }
         }
         reply(from, [count, 0, 0, 0]);
     }

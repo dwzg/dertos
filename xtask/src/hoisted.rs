@@ -56,7 +56,7 @@ fn multiplications(llc: &str, file: &Path) -> Result<usize> {
 
 /// The files of LLVM's code below `dir`, of each name the one written
 /// last: an earlier build of a program leaves its file behind.
-fn newest(dir: &Path) -> Result<Vec<PathBuf>> {
+pub fn newest(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut all = Vec::new();
     files(dir, &[".ll"], &mut all)?;
     let mut latest = BTreeMap::new();

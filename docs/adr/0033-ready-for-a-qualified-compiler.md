@@ -1,12 +1,12 @@
 # ADR 0033: Ready for a qualified compiler
 
-Date: 2026-12-13. Status: accepted. The check of the version is built;
-the comparison with the certified library is recorded in
-`docs/verification/compiler.md`. Nothing is bought.
+Date: 2026-12-13. Status: accepted. Both checks are built; the Arm
+programs use only certified functions of `core`, two exceptions aside.
+Nothing is bought.
 
 ## TL;DR
 
-DeRTOS needs no compiler certificate today, but a product built on it must be able to get one without a rewrite. For Rust that means Ferrocene: the upstream compiler with a qualification for safety standards, open source, whose qualified binaries and signed reports are sold. So the development tools stay free and open (ADR 0006), and a product may buy the qualification of an open-source tool when it is certified. To stay ready, `cargo xtask qualifiable` builds every program of the two Arm boards and the device with the Rust that the newest Ferrocene is made from (1.97.0), in every run of `ci`. What our Arm programs use of Rust's `core` library was compared with the part that Ferrocene certifies: almost all of it is in it; what is not is listed. Ferrocene qualifies no 32-bit RISC-V target.
+DeRTOS needs no compiler certificate today, but a product built on it must be able to get one without a rewrite. For Rust that means Ferrocene: the upstream compiler with a qualification for safety standards, open source, whose qualified binaries and signed reports are sold. So the development tools stay free and open (ADR 0006), and a product may buy the qualification of an open-source tool when it is certified. To stay ready, `cargo xtask qualifiable` builds every program of the two Arm boards and the device with the Rust that the newest Ferrocene is made from (1.97.0), in every run of `ci`. `cargo xtask certified`, also in `ci`, compares every function of Rust's `core` library in those programs with the list of the part that Ferrocene certifies, and fails on one outside it: the 23 that were outside are rewritten, and the compiler's division of 64-bit numbers is gone too. Ferrocene qualifies no 32-bit RISC-V target; the focus is on Cortex-M.
 
 ## ELI5
 
@@ -58,12 +58,19 @@ A product that keeps people safe must show that the tools that made it can be tr
    checked by `cargo xtask tools`. A planted fault in `deep` uses a
    library function that came with Rust 1.98, and the check must fail.
    When Ferrocene releases a newer version, the number moves with it.
-4. **What the shipped code uses of `core`** is compared with Ferrocene's
-   certified subset, by hand, at a new Ferrocene release; the result and
-   the method are in `docs/verification/compiler.md`. The code is not
-   changed to fit the subset before a product needs it: the subset
-   grows with every release.
-5. **RISC-V stays outside.** A product on RISC-V that needs a
+4. **The shipped code uses only what Ferrocene certifies of `core`.**
+   `cargo xtask certified`, in `ci`, reads every function in LLVM's code
+   of each Arm program but `selftest` and compares it with
+   `xtask/ferrocene-core.txt`, the list that Ferrocene publishes for its
+   development branch, which `cargo xtask certified-list` writes anew
+   from a copy of the page. Exceptions are named in the check with their
+   reason: so far `spin_loop`. Of `compiler_builtins`, which the compiler
+   calls by itself and no list of Ferrocene names, only the functions
+   that copy, fill and compare memory may be in a program. Two planted
+   faults in `deep` must make it fail.
+5. **The work is for Cortex-M** (the user, 2026-12-13). **RISC-V stays
+   outside** the qualification; its board stays in `ci` as the second
+   code generator that ADR 0008 compares against. A product on RISC-V that needs a
    certificate has the evidence of ADR 0031 and an assessor's judgement,
    or waits for a qualified target.
 
@@ -74,9 +81,18 @@ A product that keeps people safe must show that the tools that made it can be tr
 - `ci/Containerfile` installs the Rust of Ferrocene too. The container
   is x86-64 Linux, the one kind of machine on which Ferrocene's builds
   are qualified.
+- The list in the repository is that of a version not yet released. A
+  product compares with the list of the release it buys, or runs the
+  compiler's lint `ferrocene::unvalidated`.
 - Open, for the day a product buys it: whether our settings (size
   optimisation, the program as one unit, overflow checks, no jump
   tables) are inside the qualification, which the public documents do
-  not say; the lint `ferrocene::unvalidated` over the shipped code; the
-  board's use of `spin_loop`, which the user of Ferrocene verifies.
+  not say; whether the qualification covers `memcpy`, `memset` and
+  `memcmp` of `compiler_builtins`; the board's use of `spin_loop`,
+  which the user of Ferrocene verifies.
+- A tool of SIL 3 and a library of SIL 2: the compiler is a tool that may
+  be used for software up to SIL 3; the certified part of `core` is
+  software on the device with a capability of SIL 2. A safety function
+  of SIL 3 needs more evidence for the functions of `core` it uses, or
+  two independent channels. The product decides; its assessor judges.
 - ADR 0006 and ADR 0008 refer to this record.

@@ -39,15 +39,15 @@ impl Protection {
         // the kernel uses. The regions restrict unprivileged code; the
         // kernel's own access outside them is unchanged.
         unsafe {
-            CTRL.write_volatile(CTRL_OFF);
+            core::ptr::write_volatile(CTRL, CTRL_OFF);
             for (number, [first, second]) in (0..).zip(self.0) {
-                RNR.write_volatile(number);
-                RBAR.write_volatile(first);
-                RASR_OR_RLAR.write_volatile(second);
+                core::ptr::write_volatile(RNR, number);
+                core::ptr::write_volatile(RBAR, first);
+                core::ptr::write_volatile(RASR_OR_RLAR, second);
             }
             #[cfg(armv8m)]
-            MAIR0.write_volatile(MAIR0_NORMAL);
-            CTRL.write_volatile(CTRL_ON);
+            core::ptr::write_volatile(MAIR0, MAIR0_NORMAL);
+            core::ptr::write_volatile(CTRL, CTRL_ON);
         }
     }
 }
