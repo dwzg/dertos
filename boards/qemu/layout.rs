@@ -37,7 +37,8 @@ const FIRST: u32 = 8 * KIB;
 /// and then the two pages in which it keeps its words (ADR 0037); in the
 /// second place, the words that a system leaves for the first stage where
 /// a board has no other place for them, then the list of a system that has
-/// been received and is not installed yet, then nothing.
+/// been received and is not installed yet, which the first stage installs
+/// when asked, then nothing.
 const HEAD: u32 = 4;
 
 /// The private key that signs the systems of the emulated boards, which
@@ -157,11 +158,7 @@ const BOARDS: &[Board] = &[
             flash: M33_FLASH,
             ram: memory(0x3800_0000, 2 * MIB),
             clock_hz: 20_000_000,
-            devices: &[
-                uart(0x5020_0000, 0x1000, 33),
-                words(M33_FLASH, PAGE),
-                update(M33_FLASH, PAGE),
-            ],
+            devices: &[uart(0x5020_0000, 0x1000, 33), words(M33_FLASH, PAGE)],
             sleeps: SLEEPS,
         },
         gate: Some((0x5008_00C4, 1 << 5)),
@@ -176,11 +173,7 @@ const BOARDS: &[Board] = &[
             flash: M4_FLASH,
             ram: memory(0x2000_0000, 4 * MIB),
             clock_hz: 25_000_000,
-            devices: &[
-                uart(0x4000_4000, 0x1000, 1),
-                words(M4_FLASH, PAGE),
-                update(M4_FLASH, PAGE),
-            ],
+            devices: &[uart(0x4000_4000, 0x1000, 1), words(M4_FLASH, PAGE)],
             sleeps: SLEEPS,
         },
         gate: None,
@@ -195,11 +188,7 @@ const BOARDS: &[Board] = &[
             flash: RV32_FLASH,
             ram: memory(0x8010_0000, MIB),
             clock_hz: 10_000_000,
-            devices: &[
-                uart(0x1000_0000, 0x100, 10),
-                words(RV32_FLASH, PAGE),
-                update(RV32_FLASH, PAGE),
-            ],
+            devices: &[uart(0x1000_0000, 0x100, 10), words(RV32_FLASH, PAGE)],
             sleeps: SLEEPS,
         },
         gate: None,
@@ -235,7 +224,6 @@ const BOARDS: &[Board] = &[
                     line: None,
                     depth: SLEEPS.len(),
                 },
-                update(NUCLEO_FLASH, 8 * KIB),
                 Device {
                     name: "watchdog",
                     registers: memory(0x4000_3000, 0x400),
@@ -285,21 +273,6 @@ const fn words(flash: Memory, page: u32) -> Device {
     Device {
         name: "words",
         registers: memory(flash.base.saturating_add(flash.size / 2), page),
-        line: None,
-        depth: SLEEPS.len(),
-    }
-}
-
-/// The same words together with all that a task needs to install a
-/// system in the second place: the whole head of that place. A system has
-/// this device or [`words`], not both.
-const fn update(flash: Memory, page: u32) -> Device {
-    Device {
-        name: "update",
-        registers: memory(
-            flash.base.saturating_add(flash.size / 2),
-            HEAD.saturating_mul(page),
-        ),
         line: None,
         depth: SLEEPS.len(),
     }

@@ -98,7 +98,7 @@ know.
 | SM-T8 | A supervisor counts restarts and decides when to give up; it gives up by stopping itself. The kernel has no counter. It learns which task faulted, not why [ADR 0018] |
 | SM-T9 | A task that falls silent without faulting is noticed by another task, which waits for its sign of life with a time limit. The kernel supervises no deadline [ADR 0021, HAZ-18] |
 | SM-T10 | The system on trial calls itself good only when it works well enough to receive the next update. A system that wrongly does so is settled on [ADR 0030, HAZ-26] |
-| SM-T11 | The task that updates writes only the place that the system does not run from [ADR 0030, assumptions] |
+| SM-T11 | No task is given the flash or its controller: a task that receives a system leaves it where the first stage installs it from, and asks; only the first stage writes the second place (REQ-BOOT-007). On the NUCLEO-U575ZI-Q the controller erases any page it is told to, so a task that had it could erase the first stage and what it keeps [ADR 0030, ADR 0037, assumptions] |
 | SM-T12 | Faults of the sensor element and of devices are found by the driver: plausibility, redundancy. The example driver of the SHT45 refuses a word with a wrong checksum and a temperature outside the sensor's range, and nothing more: a sensor stuck at a plausible value, or one that drifts, needs a second sensor, a known reference or a test of the element that the product chooses [ADR 0010, ADR 0035, HAZ-16] |
 | SM-T13 | A task gives up the processor before its budget is used up, and its function never returns [ADR 0014, ADR 0020] |
 

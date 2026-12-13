@@ -764,6 +764,20 @@ was keeping."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-BOOT-007"
+title = "Only the first stage writes the list of a system, when a system asks"
+text = """
+A system that has received a new one asks the first stage to install it \
+through a word that outlives a reset. At the next start, before it checks \
+the places, the first stage writes the list of the received system and \
+its signature to where it looks for the list of the second place, and \
+then takes the request back. A start that is cut off leaves the request, \
+and the next start writes the list again; until it is whole, the second \
+place holds no system (REQ-BOOT-001). No task is given the flash or its \
+controller."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-UPD-001"
 title = "Only a system that is there and not older than allowed starts"
 text = """
@@ -867,9 +881,9 @@ verification = ["test"]
 id = "REQ-PORT-002"
 title = "The kernel behaves on the device as on the emulated boards"
 text = """
-Every scenario in `boards/qemu` that writes no flash, and that has the \
-kernel check its images no more often than the device can check them, \
-prints on the NUCLEO-U575ZI-Q what it prints on the emulated boards, with the same times \
+Every scenario in `boards/qemu` that has the kernel check its images no \
+more often than the device can check them prints on the NUCLEO-U575ZI-Q \
+what it prints on the emulated boards, with the same times \
 and the same number of kernel entries, when the first stage starts it from \
 the flash of the device. What the UART of the device sends is the same \
 bytes; it is compared apart from what is printed, each in its own order."""

@@ -817,6 +817,12 @@ TESTS = "crates/dertos-boot/src/pages.rs: fn erased_flash_holds_no_record"
 TESTS = "crates/dertos-boot/src/pages.rs: fn keeping_what_is_kept_writes_nothing"
 TESTS = "crates/dertos-boot/src/pages.rs: fn what_is_kept_is_read_back"
 
+[REQ-BOOT-007]
+requirement = "5e29068ba6af26bc"
+IMPLEMENTS = "boards/qemu/update/src/lib.rs: fn install"
+IMPLEMENTS = "boards/qemu/update/src/lib.rs: fn installed"
+TESTS = "boards/qemu/tasks/src/bin/update-installer.rs: fn main"
+
 [REQ-UPD-001]
 requirement = "2fcdb3aba281624a"
 IMPLEMENTS = "crates/dertos-core/src/update.rs: fn start"
@@ -934,7 +940,7 @@ TESTS = "boards/qemu/tasks/src/bin/isolation-reads.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/schedule-fast.rs: fn main"
 
 [REQ-PORT-002]
-requirement = "28de66deadce0e66"
+requirement = "5aecfe4efe81e6dd"
 IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn start"
 TESTS = "boards/qemu/src/bin/selftest.rs: fn dertos_init"
 TESTS = "boards/qemu/tasks/src/bin/faults-tampers.rs: fn main"

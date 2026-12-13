@@ -143,7 +143,8 @@ run after the trial began, and so is the system on trial.
   the same output. The old release, version 1, is in the first place. The
   images of version 2 are in the second, without a list, so that the
   place holds no system. Six starts follow: version 1 installs the list
-  and asks; version 2 runs on trial and says nothing; version 1 runs
+  and asks (since ADR 0037 it asks the first stage to install it, which
+  writes the list at the next start); version 2 runs on trial and says nothing; version 1 runs
   again and asks again; version 2 runs on trial and says that it runs
   well; version 2 runs as the settled system and asks for version 1, as a
   system that was taken over might; version 2 runs all the same.
@@ -181,7 +182,8 @@ run after the trial began, and so is the system on trial.
   task writes only the list and its signature, which is the last step of
   an installation: before it the place holds no system. Receiving a
   system and writing it comes with the first protocol (Phase 7) and a
-  flash driver (hardware phase).
+  flash driver (hardware phase). (Since ADR 0037 no task writes flash:
+  the task asks, and the first stage writes the list.)
 - **It does not write flash.** On the emulated boards the words are
   plain memory, written a word at a time. Replacing what is kept as a
   whole or not at all needs two copies and a way to tell which is whole,

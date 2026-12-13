@@ -113,7 +113,7 @@ about a real device.
 | | |
 |---|---|
 | Argument | A first stage starts a system only if the list of its images carries a valid signature and every image is the one listed. Hash and signature check are proven to be SHA-256 and LMS as their standards state them. Which of two systems starts is a proven decision: none older than allowed, a new one on trial first, and while one may start one starts |
-| Evidence | REQ-SHA-001, REQ-LMS-001, REQ-BOOT-001 to REQ-BOOT-006, REQ-UPD-001 to REQ-UPD-004; scenario `update` and the tampered runs `forged`, `relisted`, `misplaced`; bits changed in images, list and signature: all refused (ADR 0029) |
+| Evidence | REQ-SHA-001, REQ-LMS-001, REQ-BOOT-001 to REQ-BOOT-007, REQ-UPD-001 to REQ-UPD-004; scenario `update` and the tampered runs `forged`, `relisted`, `misplaced`; bits changed in images, list and signature: all refused (ADR 0029) |
 | Check | `cargo xtask lean`, `cargo xtask qemu`, `cargo xtask inject`, `cargo xtask deep` |
 | Rests on | The strength of SHA-256 and LMS; a key that is kept as SM-R5 says; the conditions on the first stage and its words (SM-B16, SM-B17) |
 | Open | Nothing protects or checks the first stage or the words it keeps (a log of records with a checksum, ADR 0037; on the device a record cut off while it was written can stop the first stage); nothing installs a whole system; no place for secrets (SM-P7, SM-P8). THR-06 is partly open, THR-07 open |
@@ -161,7 +161,7 @@ about a real device.
 
 In the order in which it weakens the claim:
 
-1. **Little real hardware.** Fifteen scenarios run on one chip, by hand
+1. **Little real hardware.** Sixteen scenarios run on one chip, by hand
    (ADR 0032, REQ-PORT-002), two of them on the chip's watchdog alone
    (ADR 0034, REQ-WDG-001) and one with a sensor on its I2C bus (ADR
    0035, REQ-SNS-001). Nothing is measured, of the chip's devices only

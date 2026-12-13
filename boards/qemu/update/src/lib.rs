@@ -1,16 +1,20 @@
 //! The words through which a system of the QEMU machines and their first
 //! stage tell each other of updates (ADR 0030).
 //!
-//! They are four words in memory that keeps what is written to it when
+//! They are five words in memory that keeps what is written to it when
 //! the machine is reset, as flash does. The system writes the version
 //! that it wants tried and the version that it has found to run well. The
 //! first stage takes both back at every start and writes the version that
 //! is on trial. The fourth word is for the systems of the scenario
 //! `update`, which count their starts in it. The same scenario installs a
-//! system: the emulator has put the images where they belong, and the list
-//! of them with its signature next to the words, as if the system had
-//! received both; [`install`] writes the list to where the first stage
-//! looks for it.
+//! system: the emulator or the debug probe has put the images where they
+//! belong, and the list of them with its signature in the second page of
+//! the second place, as if the system had received both. A system asks
+//! for it to be installed ([`install`], the fifth word); at the next start
+//! the first stage writes the list to where it looks for it
+//! ([`installed`]). No task writes flash: on the device the controller of
+//! the flash erases whatever page it is told to, so a task that had it
+//! could erase the first stage and the words that it keeps (ADR 0037).
 //!
 //! On the NUCLEO-U575ZI-Q the words are in the backup registers of the
 //! chip, which keep what they hold through a reset and lose it with the
@@ -24,9 +28,9 @@
 //! functions that are safe to call: on the machine that it is built for,
 //! the addresses that it reads and writes are these words and pages, and
 //! no memory of any program. The kernel stops a task that calls them
-//! without having been given the device `words` or `update`. The first
-//! stage and the kernel image of a board use the same functions; only the
-//! first stage uses those of its pages.
+//! without having been given the device `words`. The first stage and the
+//! kernel image of a board use the same functions; only the first stage
+//! uses those that write flash.
 
 #![no_std]
 #![allow(
@@ -35,7 +39,7 @@
 )]
 #![cfg(any(target_arch = "arm", target_arch = "riscv32"))]
 
-// `WORDS`, `STAGED`, `LIST`, `KEPT` and `KEPT_PAGE`.
+// `WORDS`, `STAGED`, `LIST`, `PAGE`, `KEPT` and `KEPT_PAGE`.
 include!(concat!(env!("OUT_DIR"), "/update.rs"));
 
 #[cfg(nucleo)]
@@ -46,10 +50,7 @@ const WANTED: usize = 0;
 const GOOD: usize = 1;
 const TRIAL: usize = 2;
 const STARTS: usize = 3;
-
-/// The words of a page: that many are copied when a list is installed,
-/// which is more than a list and its signature take.
-const PAGE: usize = 1024;
+const INSTALL: usize = 4;
 
 fn read(word: usize) -> u32 {
     // SAFETY: this is one of the words; see the crate.
@@ -85,18 +86,45 @@ pub fn starts() -> u32 {
     starts
 }
 
-/// Writes the list of the system that was received, and its signature, to
-/// where the first stage looks for the list of the second place. For a
-/// task that has the device `update`.
+/// Asks the first stage to install the system that was received: to
+/// write the list of its images and its signature to where it looks for
+/// the list of the second place, at the next start.
+// IMPLEMENTS: REQ-BOOT-007
 pub fn install() {
-    let (staged, list) = (STAGED as *const u32, LIST as *mut u32);
-    for word in 0..PAGE {
-        // SAFETY: both are pages of the device `update`, and `word` is
-        // inside a page.
-        unsafe {
-            core::ptr::write_volatile(list.add(word), core::ptr::read_volatile(staged.add(word)))
-        };
+    write(INSTALL, 1);
+}
+
+/// For the first stage: installs the system that was received if the
+/// system that ran has asked for it, and takes the request back. The list
+/// is written last of all that makes the system, and until it is whole the
+/// second place holds none; a start that is cut off leaves the request,
+/// and the next one writes the list again.
+// IMPLEMENTS: REQ-BOOT-007
+pub fn installed() {
+    if read(INSTALL) == 0 {
+        return;
     }
+    #[cfg(nucleo)]
+    flash::erase(LIST);
+    for record in 0..PAGE / RECORD {
+        let offset = record.wrapping_mul(RECORD);
+        // SAFETY: the record lies in the page where the list was received.
+        let words = [0, 1, 2, 3].map(|word| unsafe {
+            core::ptr::read_volatile((STAGED.wrapping_add(offset) as *const u32).add(word))
+        });
+        let place = LIST.wrapping_add(offset);
+        #[cfg(nucleo)]
+        if words != [u32::MAX; 4] {
+            flash::program(place, words);
+        }
+        #[cfg(not(nucleo))]
+        for (word, value) in words.into_iter().enumerate() {
+            // SAFETY: the record lies in the page where the first stage
+            // looks for the list of the second place.
+            unsafe { core::ptr::write_volatile((place as *mut u32).add(word), value) };
+        }
+    }
+    write(INSTALL, 0);
 }
 
 /// For the first stage: the version that the system wants tried and the
@@ -170,5 +198,7 @@ pub fn erase_page(page: usize) {
 /// to do before the next system runs, because the system that ends has
 /// left it a word or was on trial.
 pub fn pending() -> bool {
-    read(WANTED) != 0 || read(GOOD) != 0 || read(TRIAL) != 0
+    [WANTED, GOOD, TRIAL, INSTALL]
+        .into_iter()
+        .any(|word| read(word) != 0)
 }

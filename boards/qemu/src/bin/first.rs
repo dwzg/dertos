@@ -30,7 +30,7 @@ use core::slice;
 use dertos_board_qemu as _;
 use dertos_boot::pages::{self, Pages, Record};
 use dertos_boot::{Found, Kept, Refusal, Said, Words, check, start};
-use dertos_qemu_update::{SLOTS, erase_page, record, said, tell, write_record};
+use dertos_qemu_update::{SLOTS, erase_page, installed, record, said, tell, write_record};
 use dertos_semihosting::{Console, exit};
 
 #[cfg(target_arch = "arm")]
@@ -120,6 +120,7 @@ fn why(refusal: Refusal) -> &'static str {
 extern "C" fn dertos_init() {
     #[cfg(nucleo)]
     dertos_board_qemu::backup();
+    installed();
     let [first, second] = PLACES.map(found);
     match start(&mut Memory, first, second) {
         // SAFETY: the kernel of a signed system is linked where the list

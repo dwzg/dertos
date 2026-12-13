@@ -36,6 +36,9 @@ fn main() {
          /// Where the first stage looks for the list of the system in the\n\
          /// second place.\n\
          const LIST: usize = {:#x};\n\
+         /// The bytes of a page, all of which are copied when a list is\n\
+         /// installed: more than a list and its signature take.\n\
+         const PAGE: usize = {:#x};\n\
          /// Where the first stage keeps its own words: two pages of\n\
          /// `KEPT_PAGE` bytes.\n\
          const KEPT: usize = {kept:#x};\n\
@@ -43,6 +46,7 @@ fn main() {
         board.words(),
         board.staged(),
         board.list(1).0,
+        board.staged().saturating_sub(board.head(1).0),
         size / 2,
     );
     fs::write(out.join("update.rs"), constants).expect("the constants can be written");

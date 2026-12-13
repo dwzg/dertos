@@ -32,8 +32,8 @@ use std::time::Duration;
 
 use crate::assurance::pinned;
 use crate::{
-    Board, Loaded, Result, Tampering, beside, build_board, bytes_of, capture, path_str, regions,
-    root, run, run_scenario,
+    Board, Loaded, Result, Tampering, beside, build_board, bytes_of, capture, layout, path_str,
+    regions, root, run, run_scenario,
 };
 
 /// The device: a board on the desk, which a debug probe reaches. `ci`
@@ -56,8 +56,7 @@ pub const TIMEOUT: Duration = Duration::from_secs(600);
 /// program has printed.
 pub const PROBE_ENDS: &str = "Firmware exited";
 
-/// The scenarios of every board that run on the device: all but the one
-/// that writes flash, for which no driver is written yet, and `check`,
+/// The scenarios of every board that run on the device: all but `check`,
 /// which has the kernel check every image every 4 ms: a check takes 5.3 ms
 /// on the device, so after the first one the kernel only checks (ADR
 /// 0036). Those of the device alone run after them.
@@ -74,6 +73,7 @@ const ON_DEVICE: &[&str] = &[
     "timeout",
     "image",
     "selftest",
+    layout::UPDATE.0,
 ];
 
 /// Runs on the device every scenario that it can run, or `scenario`.
@@ -143,11 +143,33 @@ pub fn stopped() -> Result<bool> {
     Ok(read(POWER)? & WAS_STOPPED != 0)
 }
 
+/// The registers and bits that let the backup registers be written, which
+/// hold the words that a system leaves for the first stage (ADR 0037): the
+/// clock of the power controller, the lock of the backup domain, and the
+/// bus clock of the backup registers.
+const BACKUP: [(&str, u32); 3] = [
+    ("0x46020C94", 1 << 2),
+    ("0x46020828", 1),
+    ("0x46020CA8", 1 << 21),
+];
+
 /// Tells the device to forget what caused its resets, the other bits of
-/// that register staying, and that it has been in Stop.
+/// that register staying, that it has been in Stop, and the words that a
+/// system has left for the first stage, as a device does that has been
+/// without power.
 fn forget() -> Result {
     write(RESETS, read(RESETS)? | FORGET)?;
-    write(POWER, CLEAR_STOPPED)
+    write(POWER, CLEAR_STOPPED)?;
+    for (register, bit) in BACKUP {
+        write(register, read(register)? | bit)?;
+    }
+    let words = format!("{:#x}", DEVICE.laid_out().words());
+    let zeros = [
+        &["write"],
+        DEVICE.machine,
+        &["b32", words.as_str(), "0", "0", "0", "0", "0"],
+    ];
+    run(&root(), DEVICE.runner, &zeros.concat())
 }
 
 /// What names the serial port of the debug probe, where there are several.
@@ -207,16 +229,41 @@ impl Listener {
     }
 
     /// What the UART has sent since the board marked that its wire is
-    /// held: nothing, if the board never did.
+    /// held: nothing, if the board never did. See [`marked`].
     pub fn heard(self) -> Result<Vec<u8>> {
         thread::sleep(LAST_BYTES);
         let file = self.heard.clone();
         drop(self);
-        let all = fs::read(file)?;
-        let marks = all.windows(MARK.len()).rposition(|bytes| bytes == MARK);
-        let after = marks.map_or(all.len(), |mark| mark.saturating_add(MARK.len()));
-        Ok(all[after..].to_vec())
+        Ok(marked(&fs::read(file)?))
     }
+}
+
+/// What `all` holds after the first mark of the board, without the marks
+/// of the starts that follow a reset, and without what the wire carried
+/// before each of them while it was not held: what follows the last line
+/// before a mark.
+fn marked(all: &[u8]) -> Vec<u8> {
+    let at = all.windows(MARK.len()).enumerate();
+    let marks: Vec<_> = at
+        .filter(|(_, bytes)| *bytes == MARK)
+        .map(|(at, _)| at)
+        .collect();
+    let mut heard = Vec::new();
+    for (mark, next) in marks
+        .iter()
+        .zip(marks.iter().skip(1).map(Some).chain([None]))
+    {
+        let part = &all[mark.saturating_add(MARK.len())..next.copied().unwrap_or(all.len())];
+        let lines = match next {
+            Some(_) => part
+                .iter()
+                .rposition(|byte| *byte == b'\n')
+                .map_or(0, |at| at.saturating_add(1)),
+            None => part.len(),
+        };
+        heard.extend_from_slice(&part[..lines]);
+    }
+    heard
 }
 
 impl Drop for Listener {
@@ -288,18 +335,28 @@ fn hex(pieces: &[(u32, Vec<u8>)]) -> String {
 
 /// Writes `system`, the one of `scenario`, to the flash of the device,
 /// all but its first stage: every image and its trailer, the list with
-/// its signature, and erased pages where the first stage keeps its words
-/// and over the head of the second place, as on a new device (ADR 0037).
+/// its signature, erased pages where the first stage keeps its words and
+/// over the head of the second place, as on a new device (ADR 0037), and
+/// the system that the scenario of an update has received, whose list is
+/// in that head.
 fn flash(scenario: &str, system: &Loaded) -> Result {
     let (board, laid_out) = (&DEVICE, DEVICE.laid_out());
-    let erased = |(start, size): (u32, u32)| -> Result<_> {
-        Ok((start, vec![ERASED; usize::try_from(size)?]))
-    };
+    let (kept, size) = laid_out.kept();
+    let (head, length) = laid_out.head(1);
+    let mut second = vec![ERASED; usize::try_from(length)?];
     let mut pieces = vec![
-        erased(laid_out.kept())?,
-        erased(laid_out.head(1))?,
+        (kept, vec![ERASED; usize::try_from(size)?]),
         (system.list.1, fs::read(&system.list.0)?),
     ];
+    for (file, address) in &system.received {
+        let bytes = fs::read(file)?;
+        let offset = usize::try_from(address.wrapping_sub(head))?;
+        match second.get_mut(offset..offset.saturating_add(bytes.len())) {
+            Some(within) => within.copy_from_slice(&bytes),
+            None => pieces.push((*address, bytes)),
+        }
+    }
+    pieces.push((head, second));
     for (program, region) in system.programs.iter().zip(regions(board, scenario).0) {
         // The trailer is the last two words of the code region.
         let trailer = region.base.saturating_add(region.size).saturating_sub(8);
@@ -327,15 +384,27 @@ pub fn probe(scenario: &str, system: &Loaded) -> Result<Command> {
     probe
         .arg("run")
         .args(DEVICE.machine)
-        .arg("--no-catch-hardfault")
-        .arg(&system.first)
-        .stdin(Stdio::null());
+        .arg("--no-catch-hardfault");
+    // The scenario of an update resets the device between its systems,
+    // and goes on after each reset.
+    if scenario == layout::UPDATE.0 {
+        probe.arg("--no-catch-reset");
+    }
+    probe.arg(&system.first).stdin(Stdio::null());
     Ok(probe)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_uart_sent_is_taken_from_every_start() {
+        let all = b"\xffuart\none\ntwo\n\x00\xfeuart\nthree\n";
+        assert_eq!(marked(all), b"one\ntwo\nthree\n");
+        assert_eq!(marked(b"noise only"), b"");
+        assert_eq!(marked(b"\x80uart\nlast"), b"last");
+    }
 
     #[test]
     fn two_texts_laid_into_each_other_are_told_from_others() {

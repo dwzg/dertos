@@ -362,9 +362,12 @@ its debug probe with probe-rs (ADR 0032).
   reads the old words or the new. On the device a flash driver writes the
   records, and the words that a system leaves are in the chip's backup
   registers. So the device remembers the oldest version that may start.
-- Open: the scenario `update` on the device (a task that writes flash),
-  a record cut off while it was written, which can stop the first stage
-  on the device, an interrupt that finds its task waiting, Stop 2,
+  No task writes flash: on the device the flash controller erases any
+  page it is told to, so a system now asks, and at the next start the
+  first stage writes the list of the received system. The scenario
+  `update`, six starts in one run, runs on the device; sixteen do.
+- Open: a record cut off while it was written, which can stop the first
+  stage on the device, an interrupt that finds its task waiting, Stop 2,
   measured currents, starting the
   watchdog at reset and the other monitors, write protection for the
   first stage and for secrets. The run on the device is done by hand.

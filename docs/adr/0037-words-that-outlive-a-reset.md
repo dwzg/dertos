@@ -15,10 +15,12 @@ at any moment leaves the old numbers or the new (REQ-BOOT-006). On the
 device a flash driver writes the records. The words that a system leaves
 for the first stage are now in the chip's backup registers, which keep
 their contents through a reset. They lose them with the power, and then
-the system has said nothing. Still open: a record cut off while it was
-written can stop the first stage on the device when it is read, the
-`update` scenario on the device, and protecting the flash against writes
-by anything else.
+the system has said nothing. No task writes flash any more: a system that
+has received a new one asks, and at the next start the first stage writes
+its list into the second place (REQ-BOOT-007). The scenario `update`, six
+starts in one run, now runs on the device too. Still open: a record cut
+off while it was written can stop the first stage on the device when it
+is read, and protecting the flash against writes by anything else.
 
 ## ELI5
 
@@ -30,7 +32,8 @@ check mark fits. When the sheet is full it starts a fresh sheet, but
 only after the last good line is safely on the old sheet. The notes that
 a running system leaves for the first program go on a little whiteboard
 that survives a restart but not a power cut. Losing those notes is
-harmless.
+harmless. Only the first program writes into the device's long-term
+memory; a running system can only ask it to.
 
 ## Context
 
@@ -53,6 +56,16 @@ harmless.
 - The instruction cache holds flash as it was read. The probe read the
   old bytes through it after a write, until the cache was emptied. The
   first stage runs with the cache off; the kernel image turns it on.
+- The controller erases whatever page it is told to. Its registers can
+  be given to a task as a device, and memory protection then keeps the
+  task's stores to the flash within its regions, but not its erasing:
+  that is a page number written to a register. A task that had the
+  controller could erase the first stage and the pages where it keeps its
+  words, and so let an old system start (THR-06). The chip protects pages
+  only by option bytes (write protection) or TrustZone.
+- In the scenario `update` a task wrote the list of the received system
+  into the second place, through a device `update` that was the whole
+  head of that place (ADR 0030): plain memory on the emulators.
 - The words that a system leaves (wanted, good, on trial, and the count
   of starts that the scenario `update` uses) need to outlive a reset, not
   a loss of power: if they are lost, the system has said nothing, and the
@@ -99,12 +112,28 @@ harmless.
    (`nucleo::backup`), and the kernel image's set-up does the same for
    the real-time clock. On the emulators the words stay in the first page
    of the second place.
-7. **`cargo xtask board` starts every run from a new device's flash.**
+7. **No task writes flash; the first stage installs when asked**
+   (REQ-BOOT-007). A fifth word is a request: `install` sets it, and at
+   the next start, before it checks the places, the first stage copies
+   the list and its signature from the page where the system received
+   them (the second of the second place) to the page where it looks for
+   the list of that place, erasing it first, and takes the request back.
+   A start that is cut off leaves the request, and the next one writes the
+   list again; until it is whole, the place holds no system. The device
+   `update` is gone: the task of the scenario has the words alone. What a
+   task receives must still get to where the first stage installs it from;
+   for a whole system that is Phase 7's (a page of memory that outlives a
+   reset is one way).
+8. **`cargo xtask board` starts every run from a new device's flash.**
    The hex file covers the pages where the first stage keeps its words
    and the whole head of the second place with 0xFF, which the probe
    erases and writes; so no record and no list of an earlier run is
    there, and the first stage's first record goes into the other page
-   after the read-back of decision 3. It used to write zeros there.
+   after the read-back of decision 3. It used to write zeros there. It
+   also writes zeros into the words in the backup registers, as a device
+   has after a loss of power. For `update` it puts the received system's
+   images into the second place and its list into the page it is
+   installed from, and tells the probe to go on through resets.
 
 ## Consequences
 
@@ -124,12 +153,13 @@ harmless.
 - A bit that changes in the newest record makes it not whole, and the
   record before counts: an older pair of numbers, which can let the
   system of the version before start again. Nothing notices.
-- Nothing but the first stage is meant to write these pages, and nothing
-  enforces it on the device: the kernel image could, and the debug port
-  is open. Write protection is an option byte of the chip (ADR 0032).
-- The scenario `update` does not run on the device yet: its task writes
-  the list of the new system into flash, which needs the flash driver in
-  a task.
+- Nothing but the first stage is meant to write flash, and on the device
+  nothing but memory protection enforces it: the kernel image could, and
+  the debug port is open. Write protection is an option byte of the chip
+  (ADR 0032).
+- The scenario `update` runs on the device as on the emulators: sixteen
+  scenarios run there. Each install erases a page of the second place and
+  writes about 180 records.
 - The flash driver is shell code that runs on the device alone, tested by
   the runs of `cargo xtask board`, by hand; the log is host code with the
   tests of decision 3.

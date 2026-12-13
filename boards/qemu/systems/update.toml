@@ -1,7 +1,8 @@
 # The system of the `update` scenario that a board starts with: the old
 # release, in the first place (tasks/src/bin/update-installer.rs). Its one
-# task has the UART, to say what it does, and everything that installing a
-# system in the second place takes.
+# task has the UART, to say what it does, and the words through which it
+# asks the first stage to install the system that was received and to try
+# it.
 
 version = 1
 
@@ -11,4 +12,4 @@ priority = 0
 criticality = 0
 stack = 1024
 code = 4096
-devices = [{ device = "uart", bits = 0b1 }, { device = "update" }]
+devices = [{ device = "uart", bits = 0b1 }, { device = "words" }]
