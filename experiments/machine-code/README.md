@@ -3,6 +3,10 @@
 Stages 2 to 4 of step 3 of ADR 0031. Not part of `cargo xtask ci`;
 nothing in a shipped image depends on it. Paused on 2026-12-13 and kept
 as it is, as a record and as material for a paper; ADR 0031 says why.
+The proofs are about the images whose bytes are in `lean/MC/Image`, and
+`check.sh` checks them as before. The kernel has changed since: from
+2026-12-14 on it has no function `images_intact` any more (ADR 0026), so
+`build.sh` can read the kernels only from a build of an earlier commit.
 
 ## TL;DR
 

@@ -2,12 +2,12 @@
 
 Date: 2026-12-13. Status: accepted. Built for the NUCLEO-U575ZI-Q and
 tested there; the core is unchanged. Changed on 2026-12-14: Stop 2 in
-place of Stop 1, and the board no longer keeps clocks on in Stop
-(decisions 7, 8 and 12).
+place of Stop 1, the board no longer keeps clocks on in Stop, and `check`
+runs on the device (decisions 7, 8, 9 and 12).
 
 ## TL;DR
 
-On the device the kernel's clock is now the chip's real-time clock in binary mode. It is a counter of 32 bits that counts the board's crystal of 32 768 Hz and runs on while the chip is in Stop. Its alarm wakes the chip. The board uses the kernel's sleep decision for real: depth 1 is Sleep with the flash powered down, depth 2 is Stop 2. Woken, the board gives the processor its 160 MHz again before the kernel goes on. Fifteen scenarios print on the device what they print on the emulators, and `cargo xtask board` reads from the chip whether it was in Stop. It must have been exactly in the scenarios that print a sleep at depth 2. While the debug probe is connected it keeps the chip's clocks on in Stop, so these runs show that the software does the right thing, not that the chip sleeps and wakes for real. One more run shows that, `cargo xtask board alone`: the probe starts a program and lets go, the chip sleeps in Stop 2 for a second and wakes in time, and the probe comes back for the result. The trial that this run grew out of showed a fault of ours: the board itself told the chip to keep its clocks on, and a device would never have reached Stop 2. The kernel's clock no longer counts the oscillator that the watchdog counts. The exact clock showed two things that the old one had hidden: `check` asks for a check of every image more often than the device can do one, and no longer runs there; and the first line of `irq` took more than a millisecond, so it is shorter now. Still open: how much current any of it saves (no instrument); a cross-check of the two clocks.
+On the device the kernel's clock is now the chip's real-time clock in binary mode. It is a counter of 32 bits that counts the board's crystal of 32 768 Hz and runs on while the chip is in Stop. Its alarm wakes the chip. The board uses the kernel's sleep decision for real: depth 1 is Sleep with the flash powered down, depth 2 is Stop 2. Woken, the board gives the processor its 160 MHz again before the kernel goes on. The scenarios print on the device what they print on the emulators, and `cargo xtask board` reads from the chip whether it was in Stop. It must have been exactly in the scenarios that print a sleep at depth 2. While the debug probe is connected it keeps the chip's clocks on in Stop, so these runs show that the software does the right thing, not that the chip sleeps and wakes for real. One more run shows that, `cargo xtask board alone`: the probe starts a program and lets go, the chip sleeps in Stop 2 for a second and wakes in time, and the probe comes back for the result. The trial that this run grew out of showed a fault of ours: the board itself told the chip to keep its clocks on, and a device would never have reached Stop 2. The kernel's clock no longer counts the oscillator that the watchdog counts. The exact clock showed two things that the old one had hidden: `check` asked for a check of every image more often than the device can do one, and did not run there until the check was split into parts (ADR 0026); and the first line of `irq` took more than a millisecond, so it is shorter now. Still open: how much current any of it saves (no instrument); a cross-check of the two clocks.
 
 ## ELI5
 
@@ -121,13 +121,14 @@ When the device has nothing to do, it can doze or fall into a deep sleep. In dee
    Keeping clocks on in Stop is left to the probe: the board does not set
    DBG_STOP. This decision used to say that it does, and that a chip
    without a probe is not affected. That was never tested, and wrong.
-9. **`check` does not run on the device.** It has the kernel check every
+9. **`check` did not run on the device at first.** It had the kernel check every
    image every 4 ms, and a check takes 5.3 ms there (175 ticks, measured):
    after the first check the kernel did nothing but check, and the run
    ended at its time limit. SysTick stood still while the kernel ran, so
    before this the device never saw how long a check takes; the RISC-V
-   machine, whose clock runs freely too, takes about 1 ms. A check split
-   over several entries (ADR 0026) would let it run. The lesson for a
+   machine, whose clock runs freely too, takes about 1 ms. Since 2026-12-14
+   a check reads a part of the images (ADR 0026, decision 8), and the
+   scenario runs on the device as on the other boards. The lesson for a
    product is a condition of use (SM-D5).
 10. **The first line of `irq` is two bytes**, on every board, so that it
    is out within the first millisecond with room to spare (about 0.8 ms on
@@ -197,8 +198,6 @@ When the device has nothing to do, it can doze or fall into a deep sleep. In dee
   In the other the probe had let go and the bit was set: the debug port
   was dead until the board was without power. Why is not known. Neither
   has been seen with the settings of the board.
-- The device runs fifteen scenarios, not sixteen: `check` is out until a
-  check can be split.
 - What it saves is not known: there is no instrument for current on the
   desk (step 4.4). The statement stays "the chip is in Stop while the
   kernel lets it", not a number of microamperes.

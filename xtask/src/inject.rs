@@ -323,7 +323,8 @@ fn campaign(board: &Board, scenario: &str, worker: usize) -> Result<Vec<String>>
     if scenario == CHECKED.0 {
         let stopped = tasks.iter().find(|task| task.ends_with(CHECKED.1));
         let stopped = flash(stopped.ok_or("the scenario has a task that stops")?)?;
-        // In the first half of the waits: a check follows each of them.
+        // In the first half of the waits: as many parts of the check as
+        // are left after them reach every image.
         let waits = clean.waits.div_euclid(2);
         report(
             "image of a stopped task, later",

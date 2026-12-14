@@ -393,6 +393,11 @@ its debug probe with probe-rs (ADR 0032).
   have kept every device out of Stop 2; the board no longer does.
   `cargo xtask board alone` repeats the sleep without the probe, with the
   board's code and no kernel.
+- Done (ADR 0026, 2026-12-14): the kernel checks the images a part at a
+  time while the system runs, and the description says how many bytes. One
+  check of 2048 bytes keeps everything else waiting for 0.9 ms on the
+  device, where the image of the kernel in one go took 5.7 ms. So the scenario `check`
+  runs there too: eighteen scenarios do, all there are.
 - Open: measured currents, starting the watchdog at reset and the
   other monitors, write protection for the first stage and for secrets.
   The run on the device is done by hand.

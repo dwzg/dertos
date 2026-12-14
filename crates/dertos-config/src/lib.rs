@@ -9,9 +9,11 @@
 //! version = 3         # the version of the system, which is part of what
 //!                     # is signed: a newer release has a greater number;
 //!                     # 1 if left out
-//! check = 1000000     # the longest time from one check of the images and
-//!                     # of what the kernel keeps to the next, in
-//!                     # microseconds, or left out: then they are checked
+//! check = { every = 100000, bytes = 512 }
+//!                     # that often, in microseconds, the kernel checks
+//!                     # again what it keeps and the next bytes of the
+//!                     # images, no more than so many, while nothing else
+//!                     # can run; or left out: then the images are checked
 //!                     # when the system starts, and what the kernel keeps
 //!                     # when it is used
 //!
@@ -159,9 +161,16 @@ pub struct Machine<'a> {
 #[serde(deny_unknown_fields)]
 struct Description {
     version: Option<u32>,
-    check: Option<u64>,
+    check: Option<CheckDescription>,
     #[serde(default, rename = "task")]
     tasks: Vec<TaskDescription>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CheckDescription {
+    every: u64,
+    bytes: u32,
 }
 
 #[derive(Deserialize)]
@@ -243,10 +252,10 @@ pub struct System {
     /// The sleep table: how long waking takes from each sleep state of the
     /// machine, in clock ticks.
     pub sleeps: Vec<SleepState>,
-    /// The longest time from one check of the images and of what the
-    /// kernel keeps to the next, in clock ticks, if the system is checked
-    /// again while it runs.
-    pub check: Option<u64>,
+    /// If the system is checked again while it runs, a part at a time: the
+    /// longest time from one part to the next, in clock ticks, and the most
+    /// bytes of an image that are one.
+    pub check: Option<(u64, u32)>,
     /// The version of the system, which the list of its images carries
     /// (ADR 0030).
     pub version: u32,
@@ -472,13 +481,19 @@ impl System {
             })
             .collect();
         let state = |wake: &u32| SleepState { wake: ticks(*wake) };
-        // A whole number of ticks, and no more than the time takes: a check
-        // is never later than described.
+        // A whole number of ticks, and no more than the time takes: a part
+        // is never checked later than described.
         let check = match description.check {
-            Some(micros) => match micros.saturating_mul(u64::from(clock_hz)) / 1_000_000 {
-                0 => return Err("the time between two checks is less than a tick".to_owned()),
-                ticks => Some(ticks),
-            },
+            Some(CheckDescription { every, bytes }) => {
+                let ticks = every.saturating_mul(u64::from(clock_hz)) / 1_000_000;
+                if ticks == 0 {
+                    return Err("the time between two checks is less than a tick".to_owned());
+                }
+                if bytes == 0 {
+                    return Err("a check of no bytes never comes to an end".to_owned());
+                }
+                Some((ticks, bytes))
+            }
             None => None,
         };
         assert!(
@@ -749,10 +764,13 @@ impl Display for System {
         }
         writeln!(f, "];")?;
 
-        match self.check {
-            Some(ticks) => writeln!(f, "\nconst CHECK: u64 = {ticks};"),
-            None => writeln!(f, "\nconst CHECK: u64 = dertos_kernel::NEVER;"),
-        }
+        let check = match self.check {
+            Some((every, bytes)) => {
+                format!("dertos_kernel::Check {{ every: {every}, bytes: {bytes} }}")
+            }
+            None => "dertos_kernel::NEVER".to_owned(),
+        };
+        writeln!(f, "\nconst CHECK: dertos_kernel::Check = {check};")
     }
 }
 
@@ -1345,7 +1363,7 @@ const SLEEPS: [SleepState; 3] = [
     SleepState { wake: 3000 },
 ];
 
-const CHECK: u64 = dertos_kernel::NEVER;
+const CHECK: dertos_kernel::Check = dertos_kernel::NEVER;
 "#;
         assert_eq!(system.to_string(), expected);
     }
@@ -1402,22 +1420,37 @@ const CHECK: u64 = dertos_kernel::NEVER;
         assert!(
             system
                 .to_string()
-                .ends_with("\nconst CHECK: u64 = dertos_kernel::NEVER;\n")
+                .ends_with("\nconst CHECK: dertos_kernel::Check = dertos_kernel::NEVER;\n")
         );
         // Three ticks in two microseconds: 5 microseconds are 7.5 ticks.
-        let system = checked("check = 5\n").unwrap();
-        assert_eq!(system.check, Some(7));
-        assert!(system.to_string().ends_with("\nconst CHECK: u64 = 7;\n"));
+        let system = checked("check = { every = 5, bytes = 512 }\n").unwrap();
+        assert_eq!(system.check, Some((7, 512)));
+        assert!(system.to_string().ends_with(
+            "\nconst CHECK: dertos_kernel::Check = \
+             dertos_kernel::Check { every: 7, bytes: 512 };\n"
+        ));
         // An hour, which no 32 bits hold in ticks.
         assert_eq!(
-            checked("check = 3600000000\n").unwrap().check,
-            Some(5_400_000_000)
+            checked("check = { every = 3600000000, bytes = 1 }\n")
+                .unwrap()
+                .check,
+            Some((5_400_000_000, 1))
         );
-        let reason = checked("check = 0\n").err();
-        assert_eq!(
-            reason.as_deref(),
-            Some("the time between two checks is less than a tick")
-        );
+        for (check, why) in [
+            (
+                "check = { every = 0, bytes = 512 }\n",
+                "the time between two checks is less than a tick",
+            ),
+            (
+                "check = { every = 5, bytes = 0 }\n",
+                "a check of no bytes never comes to an end",
+            ),
+        ] {
+            assert_eq!(checked(check).err().as_deref(), Some(why));
+        }
+        // Neither number goes without the other.
+        assert!(checked("check = { every = 5 }\n").is_err());
+        assert!(checked("check = { bytes = 512 }\n").is_err());
     }
 
     // TESTS: REQ-CFG-011

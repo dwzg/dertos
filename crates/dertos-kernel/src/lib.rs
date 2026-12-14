@@ -146,22 +146,53 @@ fn started<B: Board>(
 /// zeros holds none.
 // IMPLEMENTS: REQ-IMG-004
 fn intact(board: &impl Board, code: &Region) -> bool {
+    part(board, code, (0, NONE), u32::MAX) == Part::Intact
+}
+
+/// What reading a part of an image has shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    /// The image goes on: how many of its bytes are read, and their
+    /// checksum.
+    More(u32, u32),
+    /// It has been read to its end, and is intact.
+    Intact,
+    /// It is not intact.
+    Changed,
+}
+
+/// Reads on in the image that the code region `code` holds, from where
+/// `read` of its bytes have been read, whose checksum is `sum`, and no more
+/// than `bytes` of them. The trailer is read anew each time.
+// IMPLEMENTS: REQ-IMG-004
+// IMPLEMENTS: REQ-CHK-001
+fn part(board: &impl Board, code: &Region, (read, sum): (u32, u32), bytes: u32) -> Part {
     let byte = |offset: u32| board.read(code.base.wrapping_add(offset));
     let word = |offset: u32| u32::from_le_bytes([0, 1, 2, 3].map(|i| byte(offset.wrapping_add(i))));
     let Some(room) = code.size.checked_sub(TRAILER) else {
-        return false;
+        return Part::Changed;
     };
-    let (length, sum) = (word(room), word(room.wrapping_add(4)));
+    let length = word(room);
     // Whatever the length says, nothing outside the region is read.
-    let image = (0..length.min(room)).fold(NONE, |sum, offset| with(sum, byte(offset)));
-    0 < length && length <= room && image == sum
+    if length == 0 || length > room {
+        return Part::Changed;
+    }
+    let end = read.saturating_add(bytes).min(length);
+    let sum = (read..end).fold(sum, |sum, offset| with(sum, byte(offset)));
+    if end < length {
+        Part::More(end, sum)
+    } else if sum == word(room.wrapping_add(4)) {
+        Part::Intact
+    } else {
+        Part::Changed
+    }
 }
 
-/// Whether every region that can be executed holds an intact image: the
+/// The regions that can be executed, each of which holds an image: the
 /// code of the kernel and that of every task.
-fn images_intact(board: &impl Board, regions: &[Region]) -> bool {
+fn images(regions: &[Region]) -> impl Iterator<Item = &Region> {
     let code = |region: &&Region| matches!(region.access, Access::ReadExecute);
-    regions.iter().filter(code).all(|code| intact(board, code))
+    regions.iter().filter(code)
 }
 
 /// What `current` holds while no task runs. No task has this index.
@@ -204,7 +235,7 @@ pub trait Board {
 
     /// The byte at `address`. The kernel calls it only for addresses in the
     /// code regions of a configuration that is valid: before the first task
-    /// runs, and at an entry at which it checks the images again.
+    /// runs, and at an entry at which it checks a part of the images again.
     fn read(&self, address: u32) -> u8;
 
     /// Called when the running task changes; `run` is `None` when the kernel
@@ -253,15 +284,53 @@ pub struct Tables<'a, const N: usize> {
     pub interrupts: &'a [Interrupt],
     /// The sleep states of the machine, from the lightest.
     pub sleeps: &'a [SleepState],
-    /// The longest time, in ticks, from one check of what the kernel can
-    /// check again while the system runs to the next (REQ-CHK-001), or
-    /// [`NEVER`].
-    pub check: u64,
+    /// How the system is checked again while it runs.
+    pub check: Check,
 }
 
-/// The time between two checks of a system that is checked only when it
-/// starts: so long that it never passes.
-pub const NEVER: u64 = u64::MAX;
+/// How a system is checked again while it runs: a part of it at a time
+/// (REQ-CHK-001).
+#[derive(Clone, Copy, PartialEq)]
+pub struct Check {
+    /// The longest time, in ticks, from one part to the next.
+    pub every: u64,
+    /// The most bytes of an image that are read for one part, while nothing
+    /// else can run.
+    pub bytes: u32,
+}
+
+/// The [`Check`] of a system that is checked only when it starts: its time
+/// is so long that it never passes.
+pub const NEVER: Check = Check {
+    every: u64::MAX,
+    bytes: 0,
+};
+
+/// How far the kernel has come in checking the images again, one after the
+/// other and over again.
+#[derive(Clone, Copy, PartialEq)]
+struct Round {
+    /// When the last part was due.
+    due: u64,
+    /// Which of the images comes next or is being read, how many of its
+    /// bytes are read, and their checksum.
+    image: usize,
+    read: u32,
+    sum: u32,
+}
+
+impl Mirror for Round {
+    type Image = Self;
+
+    fn mirror(self) -> Self {
+        Self {
+            due: !self.due,
+            image: !self.image,
+            read: !self.read,
+            sum: !self.sum,
+        }
+    }
+}
 
 /// What the kernel keeps of a task between two entries, apart from its
 /// registers.
@@ -312,10 +381,10 @@ impl Mirror for Kept {
     }
 }
 
-/// The addresses and lengths of the tables and the time between two
-/// checks, each inverted.
+/// The addresses and lengths of the tables and the two numbers of the
+/// check, each inverted.
 impl<const N: usize> Mirror for Tables<'_, N> {
-    type Image = ([usize; 11], u64);
+    type Image = ([usize; 11], u64, u32);
 
     fn mirror(self) -> Self::Image {
         let Self {
@@ -340,7 +409,7 @@ impl<const N: usize> Mirror for Tables<'_, N> {
             sleeps.as_ptr().addr(),
             sleeps.len(),
         ];
-        (places.map(|place| !place), !check)
+        (places.map(|place| !place), !check.every, !check.bytes)
     }
 }
 
@@ -357,9 +426,8 @@ pub struct Kernel<'a, B: Board, const N: usize> {
     current: Twice<usize>,
     /// When the kernel was last entered.
     last: Twice<u64>,
-    /// When the last check of the images and of the registers of every
-    /// task was due.
-    checked: Twice<u64>,
+    /// How far the check of the images has come, and when it goes on.
+    round: Twice<Round>,
 }
 
 impl<'a, B: Board, const N: usize> Kernel<'a, B, N> {
@@ -376,7 +444,7 @@ impl<'a, B: Board, const N: usize> Kernel<'a, B, N> {
         if !validate(tasks, regions, tables.channels) {
             board.halt(Halt::BadConfig);
         }
-        if !images_intact(&board, regions) {
+        if !images(regions).all(|code| intact(&board, code)) {
             board.halt(Halt::BadImage);
         }
         let contexts = core::array::from_fn(|tid| match started(&mut board, tasks, regions, tid) {
@@ -398,34 +466,62 @@ impl<'a, B: Board, const N: usize> Kernel<'a, B, N> {
             contexts,
             current: Twice::new(IDLE),
             last: Twice::new(0),
-            checked: Twice::new(0),
+            round: Twice::new(Round {
+                due: 0,
+                image: 0,
+                read: 0,
+                sum: NONE,
+            }),
         }
     }
 
-    /// Checks again, if the time between two checks has passed, what is
+    /// Checks again, if the time for it has come, a part of what is
     /// otherwise checked only when the system starts or when it is used:
-    /// the image of the kernel and of every task, and the registers of
-    /// every task, whether it will run again or not. Halts if an image has
-    /// changed or the two copies of the registers of a task do not fit
-    /// each other. Returns when the next check is due: the time between
-    /// two checks after this one was, so that checks do not come later
-    /// and later, or after now if the kernel is later than that.
+    /// the next bytes of the images, of which there is one for the kernel
+    /// and one for every task, and the registers of every task, whether it
+    /// will run again or not. After the last image it begins again with the
+    /// first. Halts if an image has changed, which shows when its last part
+    /// is read, or if the two copies of the registers of a task do not fit
+    /// each other. Returns when the next part is due: the time between two
+    /// parts after this one was, so that they do not come later and later,
+    /// or after now if the kernel is later than that.
     // IMPLEMENTS: REQ-CHK-001
     fn check(&mut self, tables: &Tables<'a, N>, now: u64) -> u64 {
-        let due = self.read(self.checked).saturating_add(tables.check);
+        let Check { every, bytes } = tables.check;
+        let Round {
+            due,
+            image,
+            read,
+            sum,
+        } = self.read(self.round);
+        let due = due.saturating_add(every);
         if now < due {
             return due;
-        }
-        if !images_intact(&self.board, tables.regions) {
-            self.board.halt(Halt::BadImage);
         }
         if self.contexts.iter().any(|kept| kept.get().is_none()) {
             self.board.halt(Halt::StateCorrupt);
         }
-        let late = now.saturating_sub(due) >= tables.check;
-        let done = if late { now } else { due };
-        self.checked.set(done);
-        done.saturating_add(tables.check)
+        let there = |image| images(tables.regions).nth(image);
+        let (image, read, sum) = match there(image) {
+            Some(code) => match part(&self.board, code, (read, sum), bytes) {
+                Part::More(read, sum) => (image, read, sum),
+                Part::Intact => {
+                    let next = image.wrapping_add(1);
+                    (there(next).map_or(0, |_| next), 0, NONE)
+                }
+                Part::Changed => self.board.halt(Halt::BadImage),
+            },
+            None => (0, 0, NONE),
+        };
+        let late = now.saturating_sub(due) >= every;
+        let due = if late { now } else { due };
+        self.round.set(Round {
+            due,
+            image,
+            read,
+            sum,
+        });
+        due.saturating_add(every)
     }
 
     /// The task table that the kernel left at its last entry, the task
@@ -577,9 +673,9 @@ impl<'a, B: Board, const N: usize> Kernel<'a, B, N> {
         let Some(depth) = decision.sleep else {
             self.board.halt(Halt::NothingToRun);
         };
-        // The kernel is entered for the next check as for a task that is
-        // due.
-        let check_at = (check_at != NEVER).then_some(check_at);
+        // The kernel is entered for the next part of the check as for a
+        // task that is due.
+        let check_at = (check_at != NEVER.every).then_some(check_at);
         let wake_at = match (decision.wake_at, check_at) {
             (Some(due), Some(check_at)) => Some(due.min(check_at)),
             (due, None) => due,
@@ -1985,13 +2081,26 @@ mod tests {
             signals: &signals[..1],
             interrupts: &interrupts[..1],
             sleeps: &sleeps[..1],
-            check: 1000,
+            check: Check {
+                every: 1000,
+                bytes: 64,
+            },
         };
-        // Each table at another place, and with another length; and another
-        // time between two checks.
+        // Each table at another place, and with another length; and each
+        // number of the check another.
         let changed = [
             Tables {
-                check: 1001,
+                check: Check {
+                    every: 1001,
+                    ..whole.check
+                },
+                ..whole
+            },
+            Tables {
+                check: Check {
+                    bytes: 65,
+                    ..whole.check
+                },
                 ..whole
             },
             Tables {
@@ -2042,8 +2151,11 @@ mod tests {
         for other in changed {
             assert!(other.mirror() != whole.mirror());
         }
-        let (places, check) = whole.mirror();
-        assert_eq!((places[0], check), (!tasks.as_ptr().addr(), !1000));
+        let (places, every, bytes) = whole.mirror();
+        assert_eq!(
+            (places[0], every, bytes),
+            (!tasks.as_ptr().addr(), !1000, !64)
+        );
     }
 
     // TESTS: REQ-KRN-004
@@ -2067,6 +2179,18 @@ mod tests {
             assert!(notices(idle, |kernel| kernel
                 .last
                 .damage(|last| *last ^= 1)));
+            assert!(notices(idle, |kernel| kernel
+                .round
+                .damage(|round| round.due ^= 1)));
+            assert!(notices(idle, |kernel| kernel
+                .round
+                .damage(|round| round.image ^= 1)));
+            assert!(notices(idle, |kernel| kernel
+                .round
+                .damage(|round| round.read ^= 1)));
+            assert!(notices(idle, |kernel| kernel
+                .round
+                .damage(|round| round.sum ^= 1)));
             assert!(notices(idle, |kernel| kernel
                 .current
                 .damage(|task| *task ^= 1)));
@@ -2108,41 +2232,120 @@ mod tests {
     }
 
     /// A kernel for `TASKS`, of which task 0 has the code region `CODE`
-    /// with an intact image, that checks itself again every 100 ticks.
-    /// Task 0 sleeps until 1000 and task 1 runs.
+    /// with the image "an image", and task 1 the region after it with
+    /// "another", that checks three bytes of an image again every 100
+    /// ticks. Task 0 sleeps until 10000 and task 1 runs. So the parts at
+    /// 100, 200 and 300 are those of the first image, those at 400, 500
+    /// and 600 of the second, and the one at 700 begins again.
     fn checked(board: &mut TestBoard) -> TestKernel<'_> {
-        const REGIONS: [Region; 3] = [stack(0, 0x100), stack(1, 0x200), CODE];
-        const TABLES: Tables<2> = Tables {
-            check: 100,
-            ..tables(&TASKS, &REGIONS)
+        const OTHER: Region = Region {
+            owner: Owner::Task(1),
+            base: FLASH + CODE.size,
+            ..CODE
         };
-        board.flash = flash(b"an image");
+        const REGIONS: [Region; 4] = [stack(0, 0x100), CODE, stack(1, 0x200), OTHER];
+        const CONFIG: [TaskConfig; 2] = [task(0, 0), task(1, 2)];
+        const TABLES: Tables<2> = Tables {
+            check: Check {
+                every: 100,
+                bytes: 3,
+            },
+            ..tables(&CONFIG, &REGIONS)
+        };
+        board.flash = [flash(b"an image"), flash(b"another")].concat();
         let mut kernel: TestKernel = Kernel::boot(board, TABLES);
         enter(&mut kernel, Trap::Timer, at(0));
-        assert_eq!(sleep(&mut kernel, 0x1F0, 1000), Some(0x300));
+        assert_eq!(sleep(&mut kernel, 0x1F0, 10_000), Some(0x300));
         kernel
+    }
+
+    /// The time of the part at which the kernel halts for a bad image when
+    /// the byte at `byte` of the flash changes right after the part at
+    /// `time`, if it does within two rounds.
+    fn found(byte: usize, time: u64) -> Option<u64> {
+        (1..=12).map(|part| time + part * 100).find(|end| {
+            let mut board = TestBoard::default();
+            let mut kernel = checked(&mut board);
+            let entry = AssertUnwindSafe(|| {
+                for now in (0..=*end).step_by(100) {
+                    kernel.board.now = now;
+                    assert_eq!(enter(&mut kernel, Trap::Timer, at(0x2F0)), Some(0x2F0));
+                    if now == time {
+                        kernel.board.flash[byte] ^= 0x10;
+                    }
+                }
+            });
+            let halt = catch_unwind(entry).err();
+            let halt = halt.map(|halt| halt.downcast_ref::<String>().cloned());
+            halt.is_some_and(|halt| halt.as_deref() == Some("halt: BadImage"))
+        })
     }
 
     // TESTS: REQ-CHK-001
     #[test]
-    fn nothing_is_checked_again_before_the_time_between_two_checks_has_passed() {
+    fn a_change_is_found_when_the_image_has_been_read_to_its_end_after_it() {
+        // The last part of the first image is at 300, 900 and so on, that
+        // of the second at 600 and 1200.
+        for byte in 0..8 {
+            assert_eq!(found(byte, 0), Some(300), "byte {byte}");
+            assert_eq!(found(byte, 300), Some(900), "byte {byte}");
+        }
+        for byte in 32..39 {
+            assert_eq!(found(byte, 0), Some(600), "byte {byte}");
+            assert_eq!(found(byte, 300), Some(600), "byte {byte}");
+        }
+        // Three bytes are read at 100: a change there after that is found
+        // in the next round, one behind them in this one.
+        assert_eq!(found(2, 100), Some(900));
+        assert_eq!(found(3, 100), Some(300));
+        // Two rounds take 1200, and nothing takes longer.
+        for byte in (0..8).chain(32..39) {
+            for time in (0..=600).step_by(100) {
+                let found = found(byte, time).expect("it is found");
+                assert!(found - time <= 1200, "byte {byte} at {time}");
+            }
+        }
+    }
+
+    // TESTS: REQ-CHK-001
+    #[test]
+    fn a_trailer_that_changes_while_its_image_is_read_is_noticed() {
+        for byte in 25..32 {
+            for time in [0, 100, 200] {
+                let found = found(byte, time).expect("it is found");
+                assert!(found <= 300, "byte {byte} at {time}");
+            }
+        }
+        // A length that is greater and still has room is found when so many
+        // bytes have been read: here 24, all that the region has.
+        assert_eq!(found(24, 0), Some(800));
+        // A length of three bytes less than have been read is no length of
+        // which the checksum is known to be right.
+        let read = (6, dertos_core::checksum::checksum(b"an ima"));
+        let mut short = flash(b"an image");
+        short[24] = 3;
+        assert_eq!(part(&&mut holding(short), &CODE, read, 3), Part::Changed);
+    }
+
+    // TESTS: REQ-CHK-001
+    #[test]
+    fn no_more_of_an_image_is_read_at_once_than_declared() {
+        let first = (3, dertos_core::checksum::checksum(b"an "));
+        let board = &&mut holding(flash(b"an image"));
+        assert_eq!(part(board, &CODE, (0, NONE), 3), Part::More(3, first.1));
+        assert_eq!(part(board, &CODE, first, 5), Part::Intact);
+        assert!(matches!(part(board, &CODE, first, 4), Part::More(7, _)));
+    }
+
+    // TESTS: REQ-CHK-001
+    #[test]
+    fn nothing_is_checked_again_before_its_time_has_come() {
         let mut board = TestBoard::default();
         let mut kernel = checked(&mut board);
         kernel.board.flash[3] ^= 0x10;
         kernel.contexts[0].damage(|context| context.words[5] ^= 1);
         kernel.board.now = 99;
         assert_eq!(enter(&mut kernel, Trap::Timer, at(0x2F0)), Some(0x2F0));
-    }
-
-    // TESTS: REQ-CHK-001
-    #[test]
-    #[should_panic(expected = "halt: BadImage")]
-    fn an_image_that_has_changed_since_the_start_halts_the_system_at_the_next_check() {
-        let mut board = TestBoard::default();
-        let mut kernel = checked(&mut board);
-        kernel.board.flash[3] ^= 0x10;
-        kernel.board.now = 100;
-        enter(&mut kernel, Trap::Timer, at(0x2F0));
     }
 
     // TESTS: REQ-CHK-001
@@ -2158,14 +2361,14 @@ mod tests {
 
     // TESTS: REQ-CHK-001
     #[test]
-    fn the_time_to_the_next_check_counts_from_when_the_last_one_was_due() {
+    fn the_time_to_the_next_part_counts_from_when_the_last_one_was_due() {
         let mut board = TestBoard::default();
         let mut kernel = checked(&mut board);
         // A check at 130, which was due at 100 and finds nothing.
         kernel.board.now = 130;
         assert_eq!(enter(&mut kernel, Trap::Timer, at(0x2F0)), Some(0x2F0));
         assert_eq!(kernel.board.alarm, Some(200));
-        kernel.board.flash[3] ^= 0x10;
+        kernel.contexts[0].damage(|context| context.words[5] ^= 1);
         // None is due at 199.
         kernel.board.now = 199;
         assert_eq!(enter(&mut kernel, Trap::Timer, at(0x2F0)), Some(0x2F0));
@@ -2173,14 +2376,14 @@ mod tests {
 
     // TESTS: REQ-CHK-001
     #[test]
-    fn a_check_that_is_later_than_the_time_between_two_is_not_made_up_for() {
+    fn a_part_that_is_later_than_the_time_between_two_is_not_made_up_for() {
         let mut board = TestBoard::default();
         let mut kernel = checked(&mut board);
-        // Due at 100, 200 and 300: one check at 310, and the next at 410.
+        // Due at 100, 200 and 300: one part at 310, and the next at 410.
         kernel.board.now = 310;
         assert_eq!(enter(&mut kernel, Trap::Timer, at(0x2F0)), Some(0x2F0));
         assert_eq!(kernel.board.alarm, Some(410));
-        kernel.board.flash[3] ^= 0x10;
+        kernel.contexts[0].damage(|context| context.words[5] ^= 1);
         kernel.board.now = 409;
         assert_eq!(enter(&mut kernel, Trap::Timer, at(0x2F0)), Some(0x2F0));
     }
@@ -2190,12 +2393,12 @@ mod tests {
     fn the_timer_is_set_for_the_next_check_or_for_a_task_that_is_due_before() {
         let mut board = TestBoard::default();
         let mut kernel = checked(&mut board);
-        // Task 0 is due at 1000, the first check at 100.
+        // Task 0 is due at 10000, the first part at 100.
         assert_eq!(kernel.board.alarm, Some(100));
-        kernel.board.now = 950;
+        kernel.board.now = 9_950;
         assert_eq!(enter(&mut kernel, Trap::Timer, at(0x2F0)), Some(0x2F0));
-        // The next check would be at 1050.
-        assert_eq!(kernel.board.alarm, Some(1000));
+        // The next part would be at 10050.
+        assert_eq!(kernel.board.alarm, Some(10_000));
     }
 
     // TESTS: REQ-CHK-002

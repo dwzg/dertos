@@ -1,6 +1,6 @@
 //! Task `bystander` of the scenario `check`: stops at once. From then on
 //! nothing uses its image or the registers that the kernel keeps of it,
-//! and only the checks at an interval look at them.
+//! and only the check that goes round while the system runs looks at them.
 
 #![no_std]
 #![no_main]

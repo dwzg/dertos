@@ -60,10 +60,8 @@ pub const TIMEOUT: Duration = Duration::from_secs(600);
 /// program has printed.
 pub const PROBE_ENDS: &str = "Firmware exited";
 
-/// The scenarios of every board that run on the device: all but `check`,
-/// which has the kernel check every image every 4 ms: a check takes 5.3 ms
-/// on the device, so after the first one the kernel only checks (ADR
-/// 0036). Those of the device alone run after them.
+/// The scenarios of every board, all of which run on the device. Those of
+/// the device alone run after them.
 const ON_DEVICE: &[&str] = &[
     "schedule",
     "faults",
@@ -76,6 +74,7 @@ const ON_DEVICE: &[&str] = &[
     "budget",
     "timeout",
     "image",
+    "check",
     "selftest",
     layout::UPDATE.0,
 ];

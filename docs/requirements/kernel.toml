@@ -643,19 +643,25 @@ verification = ["test"]
 
 [[requirement]]
 id = "REQ-CHK-001"
-title = "The kernel checks the images and the registers of every task again at an interval"
+title = "The kernel checks the images and the registers of every task again, a part at a time"
 text = """
-A system may declare a time between two checks. At the first entry at or \
-after the time at which a check is due, the kernel computes the checksum \
-of every region that can be executed again, as it did before the first \
-task ran (REQ-IMG-004), and compares the two copies of the saved registers \
-of every task (REQ-KRN-004), also of a task that will not run again. The \
-shell halts with the reason `BadImage` if an image is no longer intact, \
-and with `StateCorrupt` if the copies of the registers of a task do not \
-fit each other. The first check is due the declared time after the kernel \
-has started. The next is due the declared time after this one was due, or \
-after this entry if the entry is later than that. A system that declares \
-no time is not checked in this way while it runs."""
+A system may declare a time between two checks and the most bytes of an \
+image that one check reads. At the first entry at or after the time at \
+which a check is due, the kernel compares the two copies of the saved \
+registers of every task (REQ-KRN-004), also of a task that will not run \
+again, and reads on in the images, where the last check ended, for no more \
+than that many bytes and no further than to the end of one image. An image \
+is in every region that can be executed; they are read one after the other \
+and over again. When an image has been read to its end, its length and its \
+checksum must be as they had to be before the first task ran (REQ-IMG-004). \
+So a change that stays is found before every image has been read twice \
+more, where the length of a changed image is what its trailer then says. \
+The shell halts with the reason `BadImage` if an image is not intact, and \
+with `StateCorrupt` if the copies of the registers of a task do not fit \
+each other. The first check is due the declared time after the kernel has \
+started. The next is due the declared time after this one was due, or after \
+this entry if the entry is later than that. A system that declares no time \
+is not checked in this way while it runs."""
 verification = ["test"]
 
 [[requirement]]
@@ -904,8 +910,7 @@ verification = ["test"]
 id = "REQ-PORT-002"
 title = "The kernel behaves on the device as on the emulated boards"
 text = """
-Every scenario in `boards/qemu` that has the kernel check its images no \
-more often than the device can check them prints on the NUCLEO-U575ZI-Q \
+Every scenario in `boards/qemu` prints on the NUCLEO-U575ZI-Q \
 what it prints on the emulated boards, with the same times \
 and the same number of kernel entries, when the first stage starts it from \
 the flash of the device. What the UART of the device sends is the same \
@@ -1140,9 +1145,11 @@ title = "The generator turns the described time between two checks into ticks"
 text = """
 The description of a system may give the longest time from one check of \
 the images and of what the kernel keeps to the next (REQ-CHK-001), in \
-microseconds. The generator turns it into clock ticks, rounded down, so \
-that a check is never later than described, and refuses a time of less \
-than one tick. A system for which nothing is said is not checked again \
+microseconds, together with the most bytes of an image that one check \
+reads. The generator turns the time into clock ticks, rounded down, so \
+that a check is never later than described. It refuses a time of less \
+than one tick, a check of no bytes, and one number without the other. A \
+system for which nothing is said is not checked again \
 while it runs."""
 verification = ["test"]
 

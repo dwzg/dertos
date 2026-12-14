@@ -368,8 +368,8 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "The kernel takes every image for intact",
             file: KERNEL,
-            original: "length <= room && image == sum",
-            seeded: "length <= room || image == sum",
+            original: "} else if sum == word(room.wrapping_add(4)) {",
+            seeded: "} else if sum == word(room.wrapping_add(4)) || read == 0 {",
         },
         "riscv32-virt",
     ),
@@ -577,7 +577,7 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
         Fault {
             about: "The timer is not set for the next check of the images",
             file: KERNEL,
-            original: "let check_at = (check_at != NEVER).then_some(check_at);",
+            original: "let check_at = (check_at != NEVER.every).then_some(check_at);",
             seeded: "let check_at: Option<u64> = None;",
         },
         "riscv32-virt",
@@ -636,12 +636,21 @@ const INJECTED_FAULTS: &[(Fault, &str)] = &[
     ),
     (
         Fault {
-            about: "The images are not checked again while the system runs",
+            about: "A changed image that is found while the system runs halts nothing",
             file: KERNEL,
-            original: "if !images_intact(&self.board, tables.regions) {",
-            seeded: "if !images_intact(&self.board, &[]) {",
+            original: "Part::Changed => self.board.halt(Halt::BadImage),",
+            seeded: "Part::Changed => (0, 0, NONE),",
         },
         "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "Only the first image is checked again while the system runs",
+            file: KERNEL,
+            original: "(there(next).map_or(0, |_| next), 0, NONE)",
+            seeded: "(there(next).map_or(0, |_| 0), 0, NONE)",
+        },
+        "mps2-an386",
     ),
     (
         Fault {

@@ -12,7 +12,7 @@ dertos_user::task!(main);
 // TESTS: REQ-CHK-001
 // TESTS: REQ-CHK-002
 // TESTS: REQ-CFG-014
-/// Every 10 ms, five times.
+/// Every 500 ms, six times: two rounds of checks and more.
 fn main() -> ! {
-    periodic(10, 5)
+    periodic(500, 6)
 }

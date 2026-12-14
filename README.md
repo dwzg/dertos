@@ -7,8 +7,7 @@ using only open-source tools.
 
 It runs on three emulated boards: Arm Cortex-M33, Arm Cortex-M4 and RISC-V
 RV32IMAC. Since December 2026 it also runs on a real one, an STM32U575
-(Cortex-M33): every scenario but the one that writes flash prints there
-what it prints in the emulators.
+(Cortex-M33): every scenario prints there what it prints in the emulators.
 
 ## What it does
 
@@ -69,7 +68,7 @@ evidence and with what is open.
 | 7 | Sensor stack: drivers, one industrial protocol, keys for one task | begun: a temperature and humidity sensor on the board (ADR 0035) |
 | 8 | Assurance: proof audit, safety manual, assurance case | first versions; a second pass after hardware |
 | 9 | Tool qualification (ADR 0031) | the plan is written; the compiler is validated where we use it; research on proving the machine code itself is paused |
-| | Real hardware: a board, measurements, watchdog | begun: seventeen scenarios run on an STM32U575 (ADR 0032), with a watchdog that a task feeds (ADR 0034), a sensor on its I2C bus (ADR 0035), sleep in Stop (ADR 0036) and words kept in flash (ADR 0037) |
+| | Real hardware: a board, measurements, watchdog | begun: eighteen scenarios run on an STM32U575 (ADR 0032), with a watchdog that a task feeds (ADR 0034), a sensor on its I2C bus (ADR 0035), sleep in Stop (ADR 0036) and words kept in flash (ADR 0037) |
 
 What each phase built and what it left open is in `docs/progress.md`.
 

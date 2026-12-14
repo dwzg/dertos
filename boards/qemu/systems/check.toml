@@ -1,10 +1,12 @@
-# The tasks of the `check` scenario (tasks/src/bin/check-*.rs). Every four
-# milliseconds the kernel checks again that the images are what they were
-# when the system started, and that the registers it keeps of every task
-# are. The bystander stops at once and never runs again: only these checks
-# look at its image and its registers from then on. The ticker sleeps.
+# The tasks of the `check` scenario (tasks/src/bin/check-*.rs). Every 125
+# milliseconds the kernel checks again that the next 2 KiB of the images
+# are what they were when the system started, and that the registers it
+# keeps of every task are. The bystander stops at once and never runs
+# again: only this check looks at its image and its registers from then
+# on. The ticker sleeps. 125 milliseconds are a whole number of ticks on
+# every board.
 
-check = 4000
+check = { every = 125000, bytes = 2048 }
 
 [[task]]
 name = "bystander"

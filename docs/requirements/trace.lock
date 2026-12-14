@@ -739,6 +739,7 @@ TESTS = "crates/dertos-config/src/lib.rs: fn a_trailer_is_the_length_and_the_che
 requirement = "7dbfffa6c8ad75d2"
 IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn boot"
 IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn intact"
+IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn part"
 TESTS = "boards/qemu/tasks/src/bin/image-changed.rs: fn main"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn a_changed_bit_anywhere_in_an_image_or_its_trailer_is_noticed"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn an_image_with_its_length_and_checksum_is_intact"
@@ -747,15 +748,18 @@ TESTS = "crates/dertos-kernel/src/lib.rs: fn halts_before_a_task_is_prepared_whe
 TESTS = "crates/dertos-kernel/src/lib.rs: fn memory_that_holds_no_image_is_not_intact"
 
 [REQ-CHK-001]
-requirement = "13f29c4bff7b7cb5"
+requirement = "95e62d5b8f4dea55"
 IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn check"
+IMPLEMENTS = "crates/dertos-kernel/src/lib.rs: fn part"
 TESTS = "boards/qemu/tasks/src/bin/check-bystander.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/check-ticker.rs: fn main"
-TESTS = "crates/dertos-kernel/src/lib.rs: fn a_check_that_is_later_than_the_time_between_two_is_not_made_up_for"
-TESTS = "crates/dertos-kernel/src/lib.rs: fn an_image_that_has_changed_since_the_start_halts_the_system_at_the_next_check"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn a_change_is_found_when_the_image_has_been_read_to_its_end_after_it"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn a_part_that_is_later_than_the_time_between_two_is_not_made_up_for"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn a_trailer_that_changes_while_its_image_is_read_is_noticed"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn changed_registers_of_a_task_that_does_not_run_halt_the_system_at_the_next_check"
-TESTS = "crates/dertos-kernel/src/lib.rs: fn nothing_is_checked_again_before_the_time_between_two_checks_has_passed"
-TESTS = "crates/dertos-kernel/src/lib.rs: fn the_time_to_the_next_check_counts_from_when_the_last_one_was_due"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn no_more_of_an_image_is_read_at_once_than_declared"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn nothing_is_checked_again_before_its_time_has_come"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn the_time_to_the_next_part_counts_from_when_the_last_one_was_due"
 
 [REQ-CHK-002]
 requirement = "2652c62c034b76df"
@@ -953,7 +957,7 @@ TESTS = "boards/qemu/tasks/src/bin/schedule-fast.rs: fn main"
 TESTS = "xtask/src/constructs.rs: fn check"
 
 [REQ-PORT-002]
-requirement = "5aecfe4efe81e6dd"
+requirement = "72258f5b130a1d4c"
 IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn start"
 TESTS = "boards/qemu/src/bin/selftest.rs: fn dertos_init"
 TESTS = "boards/qemu/tasks/src/bin/faults-tampers.rs: fn main"
@@ -1139,7 +1143,7 @@ IMPLEMENTS = "crates/dertos-config/src/lib.rs: fn new"
 TESTS = "crates/dertos-config/src/lib.rs: fn a_budget_is_in_ticks_and_one_that_cannot_be_kept_is_refused"
 
 [REQ-CFG-014]
-requirement = "05c75b5172392929"
+requirement = "e8c8ca161843e20b"
 IMPLEMENTS = "crates/dertos-config/src/lib.rs: fn new"
 TESTS = "boards/qemu/tasks/src/bin/check-ticker.rs: fn main"
 TESTS = "crates/dertos-config/src/lib.rs: fn the_time_between_two_checks_is_in_ticks_that_are_no_longer_than_described"
