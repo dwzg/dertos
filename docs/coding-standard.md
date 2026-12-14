@@ -44,8 +44,8 @@ These are the house rules for writing DeRTOS: keep everything small, tidy and un
   "...")]` for a whole crate. An exception without a reason does not pass.
 - Requirement tags (`// IMPLEMENTS: REQ-...`, `// TESTS: REQ-...`,
   `// MODEL-CHECKS: REQ-...`) directly above the item they refer to. A
-  `TESTS` tag belongs on a `#[test]` function or on a task of a scenario, a
-  `MODEL-CHECKS` tag on a `#[kani::proof]` function. No test is ignored.
+  `TESTS` tag belongs on a `#[test]` function, on a task of a scenario or on
+  a check of `xtask`, a `MODEL-CHECKS` tag on a `#[kani::proof]` function. No test is ignored.
 - A test must be able to fail. `cargo xtask deep` changes the code in small
   ways and expects a test to notice each; a change that survives means a
   missing test, or an entry in the list of changes that make no difference,

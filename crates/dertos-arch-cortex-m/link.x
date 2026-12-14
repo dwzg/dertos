@@ -9,8 +9,9 @@ ENTRY(dertos_reset)
 
 __stack_top = ORIGIN(RAM) + LENGTH(RAM);
 
-/* An NMI is a fault, unless the program has a handler for it: the first
-   stage of a device has one (ADR 0037). */
+/* An NMI is a fault, unless the program has a handler for it: a kernel
+   image has one that halts (ADR 0038), and the first stage of a device has
+   one that goes on (ADR 0037). */
 PROVIDE(dertos_nmi = dertos_fault);
 
 SECTIONS

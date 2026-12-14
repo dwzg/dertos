@@ -93,7 +93,7 @@ about a real device.
 | | |
 |---|---|
 | Argument | Memory: the protection unit holds the regions of the task that runs and no others. Messages and notifications: only along what the description allows, and a task that tries otherwise is stopped. Time: the most urgent task runs, a task with a budget gets no more, and a wake-up is never late by the kernel's doing. Faults: a task that misbehaves is stopped, only that task, and runs again only if its supervisor restarts it |
-| Evidence | REQ-MPU-005, REQ-SCHED-001, REQ-SCHED-002, REQ-TIME-001, REQ-TIME-002, REQ-SYS-001, REQ-IPC-001 to REQ-IPC-007, REQ-NTF-001 to REQ-NTF-004, REQ-IRQ-001 to REQ-IRQ-003, REQ-BUD-001 to REQ-BUD-004, REQ-FLT-001, REQ-FLT-002, REQ-SUP-001 to REQ-SUP-003, REQ-KRN-002; scenarios `isolation`, `ipc`, `notify`, `irq`, `budget`, `timeout`, `faults`, `supervisor`. Tasks have no unsafe code |
+| Evidence | REQ-MPU-005, REQ-SCHED-001, REQ-SCHED-002, REQ-TIME-001, REQ-TIME-002, REQ-SYS-001, REQ-IPC-001 to REQ-IPC-007, REQ-NTF-001 to REQ-NTF-004, REQ-IRQ-001 to REQ-IRQ-003, REQ-BUD-001 to REQ-BUD-004, REQ-FLT-001 to REQ-FLT-003, REQ-SUP-001 to REQ-SUP-003, REQ-KRN-002; scenarios `isolation`, `ipc`, `notify`, `irq`, `budget`, `timeout`, `faults`, `supervisor`. Tasks have no unsafe code |
 | Check | `cargo xtask lean`, `cargo xtask qemu`, `cargo xtask tasks` |
 | Rests on | C1 to C4. That a property of one kernel entry holds for ever needs the shell to pass each entry what the entry before left (`docs/verification/assumptions.md`) |
 | Open | No more than a budget in a period is argued, not one theorem (ADR 0020). Whether the budgets of a system fit its deadlines is nobody's calculation (SM-D2). A task without a budget that hangs is found only by another task or a watchdog |

@@ -371,6 +371,11 @@ its debug probe with probe-rs (ADR 0032).
   there, at every start; now it goes on, and the checksum or the
   signature decides. `cargo xtask board cut` cuts off a real write and
   starts the first stage on what is left.
+- Done (ADR 0038, 2026-12-14): a failure that the hardware reports by an
+  NMI halts the system with a reason of its own, whatever runs. It used to
+  stop the task that happened to run, or hang the kernel. Injected on the
+  emulated Arm boards, tried on the device with a place that its flash
+  cannot read.
 - Open: an interrupt that finds its task waiting, Stop 2,
   measured currents, starting the
   watchdog at reset and the other monitors, write protection for the

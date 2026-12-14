@@ -60,6 +60,7 @@ kernel decides; the board carries out (`Board` in `dertos-kernel`).
 | SM-B18 | Something causes the reset that starts a trial, and the reset that ends a trial which hangs [ADR 0030] |
 | SM-B19 | The Cortex-M vector table has 96 interrupt lines; a machine with more changes that number [ADR 0017] |
 | SM-B20 | A product that needs the watchdog from the reset on has the chip start it then (on the STM32U575 an option byte), and its feeder then sets the times it needs; it decides what the system does after a reset by the watchdog, and keeps the watchdog on an oscillator that the kernel's clock does not use, or checks one against the other. On the NUCLEO-U575ZI-Q the kernel's clock counts the crystal and the watchdog the internal oscillator [ADR 0034, ADR 0036, HAZ-12, HAZ-13] |
+| SM-B21 | On Cortex-M the kernel image has a function `dertos_nmi` that does what `halt` does (SM-B3) and uses nothing that the kernel keeps, because it can come in the middle of a kernel entry. Without one an NMI is taken for a fault of the task that runs. Where the chip reports nothing more until a report is taken back, the board takes back those that need no halt [ADR 0038, REQ-FLT-003] |
 
 ### The description of a system
 
@@ -143,6 +144,7 @@ DeRTOS does not have these. Most wait for the hardware phase.
 | A task waits for a task that faults | It continues, with an error (REQ-IPC-003) |
 | The description of the system is not valid | No task runs: `halt` with `BadConfig` |
 | An image is not what was built | No task runs, or at the next check the system stops: `halt` with `BadImage` (REQ-IMG-004, REQ-CHK-001) |
+| The hardware reports that it has failed (an NMI of a Cortex-M processor) | At once, whatever runs: the board halts with `HardwareFailure` (REQ-FLT-003), if SM-B21 holds |
 | A bit of what the kernel keeps has changed | At the next use: `halt` with `StateCorrupt`. Found: any change of one copy of what is kept twice, and a state of which one of the four checked properties is not true (REQ-KRN-003, REQ-KRN-004). Not found: the same change in both copies, a change after the comparison, the kernel's stack |
 | A fault while no task runs | `halt` with `KernelFault` |
 | A trap while the kernel itself runs | A loop in assembly. Only a watchdog ends it (SM-P1) |

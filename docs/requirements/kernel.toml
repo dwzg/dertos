@@ -950,6 +950,19 @@ task continues as if nothing had happened."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-FLT-003"
+title = "A failure that the hardware reports halts the system"
+text = """
+When the hardware reports by an interrupt that cannot be held back that it \
+has failed, as the flash of a device does that cannot read a place, the \
+system halts with the reason `HardwareFailure`, whether a task runs, the \
+kernel runs or starts, or the processor waits. No task is stopped for it, \
+and nothing that the kernel keeps is used. A device whose flash reports \
+nothing more while the report of a corrected bit stands takes that report \
+back at every kernel entry."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-CFG-001"
 title = "An accepted configuration keeps tasks out of each other's memory"
 text = """

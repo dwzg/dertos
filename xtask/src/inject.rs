@@ -12,6 +12,10 @@
 //! it moves that clock on to the next alarm: a stop while a task runs
 //! would change what the scenario does. While the processor waits, the
 //! clock goes to the next alarm in any case, and a stop changes nothing.
+//!
+//! On the Arm boards the interrupt with which hardware reports its own
+//! failure is made to come as well (ADR 0038). The system has to halt
+//! there, so a changed clock does not matter.
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -56,7 +60,17 @@ const HALTS: &[&str] = &[
     "bad configuration",
     "kernel state corrupt",
     "kernel fault",
+    FAILED,
 ];
+
+/// What a board prints when its hardware reports a failure (ADR 0038).
+const FAILED: &str = "hardware failure";
+
+/// The register through which software makes the interrupt of a Cortex-M
+/// processor come that nothing holds back, and what is written there, as
+/// the bytes of a word. An emulator has no hardware that fails. The debug
+/// port has the rights of what runs, and a task has none to this register.
+const INTERRUPT: &str = "Me000ed04,4:00000080";
 
 /// What the first stage prints when an image of the system is not the one
 /// listed, and when the list is not signed. The scenarios have no system
@@ -130,6 +144,16 @@ impl fmt::Display for Flip {
     }
 }
 
+/// What is done to a running system.
+#[derive(Clone, Copy)]
+enum Fault {
+    /// A bit is changed.
+    Bit(Flip),
+    /// The hardware reports a failure when the processor first comes to
+    /// this address.
+    Failure(u32),
+}
+
 /// What a scenario did: what it printed, whether it reported success (or
 /// nothing, because it did not end), and, while the waits were counted, how
 /// often the processor waited and the most stack that the kernel had used
@@ -151,17 +175,19 @@ struct Span {
 /// What may become of a changed bit, given also what the scenario printed.
 type Allowed = fn(Verdict, &str) -> bool;
 
-/// Changes bits in the memory of the kernel, in its image, in the images
-/// of the tasks, in the list of the images with its signature and in the
-/// first stage of `scenario` on `board`. Prints what became of them, and
-/// returns the changes whose outcome is not allowed: in the memory of the
-/// kernel, anything but a halt or no difference (ADR 0024); in the image of
-/// the kernel or of a task, anything but the refusal of a bad image before
-/// anything else is printed, by the first stage or, for the trailer of a
-/// region, by the kernel (ADR 0022, ADR 0029); in the list or its
-/// signature, anything but the refusal of a bad signature. A change in the
-/// first stage may end in anything: nothing checks what checks everything
-/// else. Where the kernel checks the images again while the system runs, a
+// TESTS: REQ-FLT-003
+/// Makes the hardware report a failure, and changes bits in the memory of
+/// the kernel, in its image, in the images of the tasks, in the list of the
+/// images with its signature and in the first stage of `scenario` on
+/// `board`. Prints what became of them, and returns what had an outcome
+/// that is not allowed: for a failure of the hardware, anything but the
+/// halt for it (ADR 0038); in the memory of the kernel, anything but a halt
+/// or no difference (ADR 0024); in the image of the kernel or of a task,
+/// anything but the refusal of a bad image before anything else is printed,
+/// by the first stage or, for the trailer of a region, by the kernel (ADR
+/// 0022, ADR 0029); in the list or its signature, anything but the refusal
+/// of a bad signature. A change in the first stage may end in anything:
+/// nothing checks what checks everything else. Where the kernel checks the images again while the system runs, a
 /// bit in the image of a task that has stopped is changed later as well,
 /// and anything but the halt for a bad image is not allowed (ADR 0026).
 fn campaign(board: &Board, scenario: &str, worker: usize) -> Result<Vec<String>> {
@@ -211,12 +237,38 @@ fn campaign(board: &Board, scenario: &str, worker: usize) -> Result<Vec<String>>
     }
     let mut dice = Dice::new(&name);
     let mut failures = Vec::new();
+    // What the hardware may interrupt: the start of the kernel, an entry
+    // of it, and the wait. The kernel halts at once (REQ-FLT-003). While a
+    // task runs the debug port cannot make the interrupt come. The emulated
+    // RISC-V machine has no such interrupt.
+    if board.target.starts_with("thumb") {
+        for (when, place) in [
+            (
+                "while the kernel starts",
+                symbol(&symbols, "dertos_init")?.base,
+            ),
+            ("in the kernel", symbol(&symbols, "dertos_trap")?.base),
+            ("while the processor waits", idle),
+        ] {
+            let run = system.run(Some(Fault::Failure(place)), false)?;
+            let halted = verdict(&expected, &run) == Verdict::Halted
+                && run.printed.lines().last() == Some(FAILED);
+            println!(
+                "{name}: the hardware fails {when}: {}",
+                if halted { "halted" } else { "NOT halted" }
+            );
+            if !halted {
+                let printed = difference(&expected, &run.printed);
+                failures.push(format!("{name}: the hardware fails {when}: {printed}"));
+            }
+        }
+    }
     let mut report = |what: &str, spans: &[Span], waits: usize, allowed: Allowed| -> Result {
         let mut counts = [0_usize; 4];
         let mut unnoticed = Vec::new();
         for _ in 0..FLIPS {
             let flip = dice.flip(spans, waits);
-            let run = system.run(Some(flip), false)?;
+            let run = system.run(Some(Fault::Bit(flip)), false)?;
             let verdict = verdict(&expected, &run);
             if let Some(count) = counts.get_mut(verdict as usize) {
                 *count = count.saturating_add(1);
@@ -376,9 +428,9 @@ struct System<'a> {
 }
 
 impl System<'_> {
-    /// Runs the scenario, with the bit of `flip` changed if there is one.
+    /// Runs the scenario, with `fault` if there is one.
     /// With `count`, the waits of the processor are counted all the way.
-    fn run(&self, flip: Option<Flip>, count: bool) -> Result<Run> {
+    fn run(&self, fault: Option<Fault>, count: bool) -> Result<Run> {
         let dir = &self.dir;
         fs::create_dir_all(dir)?;
         let (socket, output) = (dir.join("port"), dir.join("printed.txt"));
@@ -398,7 +450,7 @@ impl System<'_> {
             .spawn()
             .map_err(|error| format!("cannot run {}: {error}", self.board.runner))?;
 
-        let driven = self.drive(&socket, flip, count);
+        let driven = self.drive(&socket, fault, count);
         let success = match &driven {
             Ok((true, ..)) => Some(emulator.wait()?.success()),
             Ok((false, ..)) | Err(_) => {
@@ -426,13 +478,23 @@ impl System<'_> {
     /// Does through the debug port what `run` is asked. Returns whether the
     /// scenario ended, how many waits were seen, and, if they were counted
     /// all the way, the most stack that the kernel had used at one of them.
-    fn drive(&self, socket: &Path, flip: Option<Flip>, count: bool) -> Result<(bool, usize, u32)> {
+    fn drive(
+        &self,
+        socket: &Path,
+        fault: Option<Fault>,
+        count: bool,
+    ) -> Result<(bool, usize, u32)> {
         let mut port = Port::open(socket)?;
-        let stops_at = flip.map_or(0, |flip| flip.wait);
+        // Where the machine stops, and how often before the fault: whenever
+        // the processor is about to wait, if the fault names no place.
+        let (place, stops_at) = match fault {
+            None => (self.idle, 0),
+            Some(Fault::Bit(flip)) => (self.idle, flip.wait),
+            Some(Fault::Failure(place)) => (place, 1),
+        };
         let (mut waits, mut stack) = (0, 0);
         if count || stops_at > 0 {
-            // The machine stops whenever the processor is about to wait.
-            port.ask(&format!("Z1,{:x},2", self.idle))?;
+            port.ask(&format!("Z1,{place:x},2"))?;
             while count || waits < stops_at {
                 match port.resume()? {
                     Stop::Breakpoint => waits = waits.saturating_add(1),
@@ -443,9 +505,15 @@ impl System<'_> {
                     stack = stack.max(self.used(&mut port)?);
                 }
             }
-            port.ask(&format!("z1,{:x},2", self.idle))?;
+            port.ask(&format!("z1,{place:x},2"))?;
         }
-        if let Some(Flip { address, bit, .. }) = flip {
+        if let Some(Fault::Failure(_)) = fault {
+            let answer = port.ask(INTERRUPT)?;
+            if answer != "OK" {
+                return Err(format!("cannot make the interrupt come: {answer}").into());
+            }
+        }
+        if let Some(Fault::Bit(Flip { address, bit, .. })) = fault {
             let held = port.ask(&format!("m{address:x},1"))?;
             let held = u8::from_str_radix(&held, 16)
                 .map_err(|_| format!("cannot read the byte at {address:#x}: {held}"))?;

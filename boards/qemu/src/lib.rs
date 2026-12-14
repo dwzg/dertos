@@ -156,6 +156,13 @@ macro_rules! scenario {
             // requires.
             unsafe { SYSTEM.trap(code, context) }
         }
+
+        /// The hardware reports a failure, whatever runs.
+        #[cfg(target_arch = "arm")]
+        #[unsafe(no_mangle)]
+        extern "C" fn dertos_nmi() {
+            $crate::failed()
+        }
     };
 }
 
@@ -252,7 +259,10 @@ impl<const N: usize> System<N> {
             )
         };
         #[cfg(nucleo)]
-        nucleo::awake();
+        {
+            nucleo::awake();
+            nucleo::report_again();
+        }
         let stack = context.stack();
         let Some(tid) = kernel.enter(trap::decode(code), context, stack) else {
             return 0;
@@ -284,6 +294,15 @@ fn start(regions: &[Region], tid: usize, stack: Region) -> Option<Context> {
     // run: it has not started yet, or it has faulted.
     let stack = unsafe { slice::from_raw_parts_mut(base, bytes / 4) };
     Context::new(stack, entry_of(regions, tid)?)
+}
+
+/// Halts because the hardware reports a failure: the Arm processors have
+/// an interrupt for that, which nothing holds back. It may have come in the
+/// middle of a kernel entry, so nothing that the kernel or the board keeps
+/// is used (ADR 0038).
+// IMPLEMENTS: REQ-FLT-003
+pub fn failed() -> ! {
+    stop(Halt::HardwareFailure, None)
 }
 
 /// What the board keeps, each value twice (ADR 0024).
@@ -349,6 +368,7 @@ fn stop(reason: Halt, entries: Option<u32>) -> ! {
         (Halt::KernelFault, _) => Console.text("kernel fault\n"),
         (Halt::BadConfig, _) => Console.text("bad configuration\n"),
         (Halt::BadImage, _) => Console.text("bad image\n"),
+        (Halt::HardwareFailure, _) => Console.text("hardware failure\n"),
         (Halt::NothingToRun, Some(entries)) => after("done after ", entries),
         (Halt::TaskFault, Some(entries)) => after("safe state after ", entries),
         (Halt::StateCorrupt, _) | (_, None) => Console.text("kernel state corrupt\n"),

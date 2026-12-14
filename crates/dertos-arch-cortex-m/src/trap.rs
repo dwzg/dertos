@@ -149,8 +149,9 @@ pub fn decode(code: u32) -> Trap {
 // The board must provide:
 //   __stack_top, __sbss, __ebss, __sdata, __edata, __sidata   (linker script)
 //   dertos_init()                 called once from reset, to set up the kernel
-//   dertos_nmi()                  may be left out; called on an NMI, which is
-//                                 otherwise taken as a fault
+//   dertos_nmi()                  called on an NMI, whatever ran: a kernel that
+//                                 was interrupted is not entered again. May be
+//                                 left out; an NMI is then taken as a fault
 //   dertos_trap(code, context)    called on every trap with the `Context` of
 //                                 what was interrupted; returns whether to
 //                                 resume a task, whose context is then there

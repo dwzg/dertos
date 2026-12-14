@@ -32,6 +32,10 @@ const BUDGET: u64 = 5 * 1024;
 const INIT: &str = "dertos_init";
 const TRAP: &str = "dertos_trap";
 
+/// The function that a Cortex-M processor may call on top of either, at any
+/// time: what an image does when the hardware reports a failure (ADR 0038).
+const NMI: &str = "dertos_nmi";
+
 /// The function with which a first stage leaves for the kernel that it has
 /// checked (ADR 0029). Its stack ends there: the kernel sets the stack
 /// pointer anew, and has a bound of its own.
@@ -78,10 +82,10 @@ impl Arch {
 
     /// The bytes that the processor can add when the kernel itself fails.
     ///
-    /// Cortex-M: what it saves for the fault, and for an interrupt that
-    /// cannot be held back during it; both end in a loop that uses no
-    /// stack. RISC-V: nothing, the trap entry stops before it uses the
-    /// stack.
+    /// Cortex-M: what it saves for the fault, which ends in a loop that
+    /// uses no stack, and for an interrupt that cannot be held back, before
+    /// its handler (`NMI`) runs. RISC-V: nothing, the trap entry stops
+    /// before it uses the stack.
     const fn failure(self) -> u64 {
         match self {
             Self::CortexM => 2 * EXCEPTION,
@@ -337,13 +341,12 @@ fn deepest<'a>(
 fn bound(arch: Arch, listing: &str) -> Result<(u64, u64, Vec<String>), String> {
     let functions = functions(arch, listing)?;
     let mut known = BTreeMap::new();
+    let (nmi, _) = deepest(&functions, NMI, &mut Vec::new(), &mut known)?;
+    let failure = arch.failure().saturating_add(nmi);
     let mut from = |entry, before: u64| {
         if functions.contains_key(entry) {
             let (bytes, chain) = deepest(&functions, entry, &mut Vec::new(), &mut known)?;
-            Ok((
-                bytes.saturating_add(before).saturating_add(arch.failure()),
-                chain,
-            ))
+            Ok((bytes.saturating_add(before).saturating_add(failure), chain))
         } else {
             Err(format!("the image has no {entry}"))
         }

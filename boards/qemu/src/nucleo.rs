@@ -79,6 +79,7 @@ const PWR_CR1: usize = 0x4602_0800;
 const PWR_VOSR: usize = 0x4602_080C;
 const PWR_DBPR: usize = 0x4602_0828;
 const FLASH_ACR: usize = 0x4002_2000;
+const FLASH_ECCR: usize = 0x4002_2030;
 const ICACHE_CR: usize = 0x4003_0400;
 const GPIOA_MODER: usize = 0x4202_0000;
 const GPIOA_AFRH: usize = 0x4202_0024;
@@ -222,6 +223,8 @@ const LPMS: u32 = 0b111;
 const LPMS_STOP_1: u32 = 0b001;
 /// The flash is powered down while the processor sleeps.
 const SLEEP_PD: u32 = 1 << 14;
+/// The flash has corrected a bit; cleared by writing it.
+const CORRECTED: u32 = 1 << 30;
 /// The two bits that say which clock the processor has.
 const SWS: u32 = 0b11 << 2;
 
@@ -387,4 +390,12 @@ pub fn awake() {
     if unsafe { core::ptr::read_volatile(RCC_CFGR1 as *const u32) } & SWS != SWS_PLL1 {
         fast();
     }
+}
+
+/// Takes back the report that the flash has corrected a bit, if there is
+/// one: as long as it stands, the flash reports no place that it cannot
+/// read (ADR 0037).
+// IMPLEMENTS: REQ-FLT-003
+pub fn report_again() {
+    write(FLASH_ECCR, CORRECTED);
 }

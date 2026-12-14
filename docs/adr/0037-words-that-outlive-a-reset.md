@@ -162,8 +162,8 @@ memory; a running system can only ask it to.
    stage on it.** A program in the RAM of the device (`cut`) writes a
    record with the driver of the first stage while a timer runs, which
    resets the chip. It tries again, a little later each time, until the
-   flash reports the first place of the pages as unreadable. Then the
-   scenario `schedule` must run as ever.
+   flash reports the first place of the pages as unreadable, a thousand
+   times in a row (ADR 0038). Then the scenario `schedule` must run as ever.
 11. **`cargo xtask board` starts every run from a new device's flash.**
    The hex file covers the pages where the first stage keeps its words
    and the whole head of the second place with 0xFF, which the probe
@@ -194,9 +194,13 @@ memory; a running system can only ask it to.
   the newest record not whole, and the record before counts: an older
   pair of numbers, which can let the system of the version before start
   again. Nothing notices. The emulated boards correct nothing.
-- A system has no handler of its own: a place that cannot be read in its
-  images is a fault of the task that ran, or stops the kernel. This was
-  read in the code and not tried.
+- A place that cannot be read while a system runs halts that system
+  (ADR 0038).
+- A place whose writing was cut off can be reported at one read and be
+  corrected at the next (ADR 0038). So a record that was cut off at the
+  very end of its writing might read as whole at one start and not at the
+  next, and the numbers would go back to the older ones. This was not
+  seen. Writing the newest record again after a loss of power would help.
 - Nothing but the first stage is meant to write flash, and on the device
   nothing but memory protection enforces it: the kernel image could, and
   the debug port is open. Write protection is an option byte of the chip

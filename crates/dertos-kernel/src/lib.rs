@@ -121,6 +121,11 @@ pub enum Halt {
     StateCorrupt,
     /// A task has faulted whose fault means the safe state of the system.
     TaskFault,
+    /// The hardware says that it has failed, whatever ran at the time: its
+    /// flash cannot read a place, for one. Not the kernel but the board
+    /// learns of it, by a trap that nothing holds back, which may come in
+    /// the middle of a kernel entry.
+    HardwareFailure,
 }
 
 /// The registers with which task `tid` starts.

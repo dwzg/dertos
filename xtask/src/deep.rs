@@ -618,6 +618,15 @@ const SHELL_FAULTS: &[(Fault, &str)] = &[
 const INJECTED_FAULTS: &[(Fault, &str)] = &[
     (
         Fault {
+            about: "A failure that the hardware reports is taken for a fault of the task that runs",
+            file: "boards/qemu/src/lib.rs",
+            original: "        #[unsafe(no_mangle)]\n        extern \"C\" fn dertos_nmi() {",
+            seeded: "        extern \"C\" fn dertos_nmi() {",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
             about: "The two copies of what the kernel keeps are not compared",
             file: TWICE,
             original: "(self.not == self.is.mirror()).then_some(self.is)",

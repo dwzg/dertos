@@ -946,6 +946,7 @@ TESTS = "boards/qemu/src/bin/selftest.rs: fn dertos_init"
 TESTS = "boards/qemu/tasks/src/bin/faults-tampers.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/isolation-reads.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/schedule-fast.rs: fn main"
+TESTS = "xtask/src/constructs.rs: fn check"
 
 [REQ-PORT-002]
 requirement = "5aecfe4efe81e6dd"
@@ -1003,6 +1004,12 @@ requirement = "1451686158f84804"
 IMPLEMENTS = "crates/dertos-arch-cortex-m/src/trap.rs: fn decode"
 IMPLEMENTS = "crates/dertos-arch-riscv32/src/trap.rs: fn decode"
 TESTS = "boards/qemu/tasks/src/bin/faults-tampers.rs: fn main"
+
+[REQ-FLT-003]
+requirement = "606e41a26a7031fa"
+IMPLEMENTS = "boards/qemu/src/lib.rs: fn failed"
+IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn report_again"
+TESTS = "xtask/src/inject.rs: fn campaign"
 
 [REQ-CFG-001]
 requirement = "b28ef8767be4d9c0"

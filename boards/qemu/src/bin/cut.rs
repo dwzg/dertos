@@ -48,6 +48,11 @@ const COUNTS_AND_INTERRUPTS: u32 = 0b111;
 const RESET: *mut u32 = 0xE000_ED0C as *mut u32;
 const RESET_REQUEST: u32 = 0x05FA_0004;
 
+/// How many reads in a row must be reported. Bits that are written by half
+/// read one way and the other, so a place may be reported at one time and
+/// be corrected at the next.
+const READS: u32 = 1000;
+
 /// Whether the flash has reported a place that the first stage passes over.
 static REPORTED: AtomicBool = AtomicBool::new(false);
 
@@ -55,9 +60,7 @@ static REPORTED: AtomicBool = AtomicBool::new(false);
 #[unsafe(no_mangle)]
 extern "C" fn dertos_init() {
     backup();
-    report_again();
-    record(0, 0);
-    if REPORTED.load(Ordering::Relaxed) {
+    if (0..READS).all(|_| unreadable()) {
         exit(true);
     }
     erase_page(0);
@@ -77,6 +80,17 @@ extern "C" fn dertos_init() {
     loop {
         core::hint::spin_loop();
     }
+}
+
+/// Whether the flash reports now that it cannot read the first record. The
+/// flash gives the sixteen bytes that it has read last again without a
+/// look at them, so it is made to read others before.
+fn unreadable() -> bool {
+    record(1, 0);
+    REPORTED.store(false, Ordering::Relaxed);
+    report_again();
+    record(0, 0);
+    REPORTED.load(Ordering::Relaxed)
 }
 
 /// The timer: the write that is under way is cut off.

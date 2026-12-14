@@ -5,7 +5,8 @@
 //!
 //! ```text
 //! // IMPLEMENTS: REQ-SCHED-001      on a Rust item that implements it
-//! // TESTS: REQ-SCHED-001           on a `#[test]` function, or a scenario
+//! // TESTS: REQ-SCHED-001           on a `#[test]` function, a scenario, or
+//!                                   a check of this tool
 //! // MODEL-CHECKS: REQ-MPU-001      on a `#[kani::proof]` function
 //! -- PROVES: REQ-SCHED-001          on a theorem in `proofs/DeRTOS/Proofs`
 //! ```
@@ -49,6 +50,7 @@ const SPEC_DIR: &str = "proofs/DeRTOS/Spec";
 const SOURCES: &[(&str, &str)] = &[
     ("crates", "rs"),
     ("boards", "rs"),
+    ("xtask", "rs"),
     ("proofs/DeRTOS", "lean"),
 ];
 
@@ -59,6 +61,10 @@ const NO_RUNTIME_ERRORS: &str = "REQ-KRN-001";
 
 /// Where scenarios live: a `TESTS` tag there is on a task, not a `#[test]`.
 const SCENARIOS_DIR: &str = "boards/";
+
+/// Where the checks of this tool live, some of which test what runs on a
+/// board, such as `cargo xtask inject`.
+const CHECKS_DIR: &str = "xtask/";
 
 /// The analyses whose table rows must point at requirements, with the prefix
 /// of their row IDs.
@@ -119,7 +125,9 @@ impl Kind {
             Kind::Implements => "a Rust item",
             Kind::Proves => "a theorem in proofs/DeRTOS/Proofs",
             Kind::ModelChecks => "a `#[kani::proof]` function",
-            Kind::Tests => "a `#[test]` function or a task of a scenario in boards/",
+            Kind::Tests => {
+                "a `#[test]` function, a task of a scenario in boards/ or a check in xtask/"
+            }
         }
     }
 }
@@ -384,7 +392,9 @@ fn fits(kind: Kind, file: &str, keyword: &str, attributes: &str) -> bool {
         Kind::Proves => lean && file.starts_with(PROOFS_DIR) && keyword == "theorem",
         Kind::ModelChecks => keyword == "fn" && attributes.contains("#[kani::proof]"),
         Kind::Tests => {
-            keyword == "fn" && (attributes.contains("#[test]") || file.starts_with(SCENARIOS_DIR))
+            let elsewhere = [SCENARIOS_DIR, CHECKS_DIR];
+            let elsewhere = elsewhere.iter().any(|dir| file.starts_with(dir));
+            keyword == "fn" && (attributes.contains("#[test]") || elsewhere)
         }
     }
 }
@@ -642,10 +652,11 @@ mod tests {
     }
 
     #[test]
-    fn a_test_tag_needs_a_test_or_a_scenario() {
+    fn a_test_tag_needs_a_test_a_scenario_or_a_check() {
         let plain = "// TESTS: REQ-A-001\nfn helper() {}\n";
         assert_eq!(scan("crates/x/src/lib.rs", plain).1.len(), 1);
         assert!(scan("boards/qemu/src/bin/s.rs", plain).1.is_empty());
+        assert!(scan("xtask/src/inject.rs", plain).1.is_empty());
     }
 
     #[test]
