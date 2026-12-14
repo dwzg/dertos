@@ -72,7 +72,8 @@ report says that it was the building.
   and corrected it at the next. And it gives the 16 bytes that it read
   last again without a new look. `cargo xtask board cut` therefore asks
   for a place that is reported a thousand times in a row, with another
-  read between every two (ADR 0037).
+  read between every two. What the first stage keeps is therefore written
+  twice (ADR 0037).
 - The instruction cache of the device holds code that it has read. A place
   that decays is noticed when it is read from the flash again.
 - A count of corrected bits would say early that a flash wears out. It

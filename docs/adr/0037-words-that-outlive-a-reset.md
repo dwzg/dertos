@@ -1,17 +1,18 @@
 # ADR 0037: Words that outlive a reset and a loss of power
 
-Date: 2026-12-13. Status: accepted. Built on every board, tested on the
+Date: 2026-12-13, decisions 1 and 2 changed on 2026-12-14. Status: accepted. Built on every board, tested on the
 emulators and on the NUCLEO-U575ZI-Q.
 
 ## TL;DR
 
 The first stage keeps two numbers: the oldest version that may start and
 the version on trial (ADR 0030). It now keeps them in flash as a log of
-records in two pages. Each record holds the two numbers, a number one
-higher than the record before, and a checksum. The newest whole record
-counts, a new one is written only when the numbers change, and a page is
-erased only while the other holds the newest record. So a loss of power
-at any moment leaves the old numbers or the new (REQ-BOOT-006). On the
+records in two pages. Each record holds the two numbers, a number that
+grows, and a checksum, and is written twice. The newest record counts; a
+new one is written only when the numbers change or when the writing of the
+newest may have been cut off, and a page is erased only while the other
+holds the newest record. So a loss of power at any moment leaves the old
+numbers or the new, the same ones from then on (REQ-BOOT-006). On the
 device a flash driver writes the records. The words that a system leaves
 for the first stage are now in the chip's backup registers, which keep
 their contents through a reset. They lose them with the power, and then
@@ -30,8 +31,11 @@ else.
 The device's first program has to remember two numbers even if the power
 goes off while it is writing them down. So it never rubs out what it
 wrote last: it writes the new numbers on the next free line with a check
-mark that only fits them, and next time it reads the newest line whose
-check mark fits. When the sheet is full it starts a fresh sheet, but
+mark that only fits them, and then once more on the line below. Next time
+it reads the newest line whose check mark fits. If the second copy is
+missing it was interrupted, and the ink of the first may be so thin that
+it can be read today and not tomorrow: so it writes both lines again
+before it trusts them. When the sheet is full it starts a fresh sheet, but
 only after the last good line is safely on the old sheet. The notes that
 a running system leaves for the first program go on a little whiteboard
 that survives a restart but not a power cut. Losing those notes is
@@ -95,25 +99,42 @@ memory; a running system can only ask it to.
 
 1. **What the first stage keeps is a log of records in two pages**
    (`dertos_boot::pages`, REQ-BOOT-006). A record is four words: the two
-   numbers, a number one higher than that of the record before, and the
-   CRC-32C of the three (the checksum of the proven core). The newest
-   whole record counts; with none, both numbers are zero, as on a new
-   device. A record goes into the first place after the newest that
-   reads as erased; when the page has no room left, the other page is
-   erased and the record is the first in it. Until then the newest record
-   is in the full page, so an erase that is cut off loses nothing.
-2. **A record is written only when what is kept changes.** A start that
-   changes nothing writes nothing. A page holds 512 records on the
-   device; with the flash's 10 000 erase cycles a page outlasts five
-   million changes, and a change comes with an update.
+   numbers, a number that grows, and the CRC-32C of the three (the
+   checksum of the proven core). Every record is written twice, the
+   second when the first is complete. The newest pair with a whole record
+   counts; with none, both numbers are zero, as on a new device. A pair
+   goes into the first two places after the newest that read as erased;
+   when the page has no room left, the other page is erased and the pair
+   is the first in it. Until then the newest pair is in the full page, so
+   an erase that is cut off loses nothing.
+
+   Why twice: a record whose writing was cut off near its end can have
+   bits that are written by half. It may read as whole at one start, which
+   then acts on it, and as broken at the next, which would go back to the
+   older numbers: a way back for an old system (REQ-UPD-002). The record
+   does not show it, and no register says that the power failed during a
+   write. The second copy shows it: it is begun only when the first is
+   complete. So a start relies on a pair only if both copies are whole
+   and nothing broken follows; otherwise it first writes what it has read
+   again, as a new pair. Writing it once more only, without a mark that
+   the copy is complete, would move the question to the copy. The number
+   grows by one for every pair of places, also those passed over, so that
+   the new pair has a higher number than a broken one that shows itself
+   later.
+2. **A record is written only when what is kept changes, or when it may
+   have been cut off.** Any other start writes nothing, except the first
+   of a new device, which writes a pair of zeros. A page holds 256 pairs
+   on the device; with the flash's 10 000 erase cycles the two pages last
+   for five million changes, and a change comes with an update.
 3. **Every record is read back.** One that does not read as written is
    passed over and the next place is tried; with none left, the other
    page is erased. This covers the places that the probe has written with
    0xFF, and flash that wears out. A test cuts the power in every write
-   and every erase of a long series, in four ways each (nothing written,
-   part of the record, all but the checksum, anything), also on pages
-   that take nothing until erased: the next start reads the old numbers
-   or the new, and keeping goes on.
+   and every erase of a long series, in six ways each, among them places
+   that read as one thing or another at every reading, also on pages that
+   take nothing until erased, and cuts it again in the next start, at
+   every write of that. The first start that goes through reads the old
+   numbers or the new, every later one the same, and keeping goes on.
 4. **The same code on every board.** The first stage of the emulated
    boards keeps its words the same way, in plain memory (two pages of
    2 KiB; the emulators erase by writing ones). The first stage has 8 KiB
@@ -191,16 +212,30 @@ memory; a running system can only ask it to.
   falling supply does to the flash is not shown, and neither is an erase
   that is cut off.
 - On the device one bit that changes in a record is corrected. Two make
-  the newest record not whole, and the record before counts: an older
-  pair of numbers, which can let the system of the version before start
-  again. Nothing notices. The emulated boards correct nothing.
+  the record not whole; the other of its pair counts, and the next start
+  writes both again. Only if both change between two starts do older
+  numbers count, which can let the system of the version before start
+  again.
 - A place that cannot be read while a system runs halts that system
   (ADR 0038).
-- A place whose writing was cut off can be reported at one read and be
-  corrected at the next (ADR 0038). So a record that was cut off at the
-  very end of its writing might read as whole at one start and not at the
-  next, and the numbers would go back to the older ones. This was not
-  seen. Writing the newest record again after a loss of power would help.
+- Half-written places that the flash reports at one read and corrects at
+  the next were seen on the device (ADR 0038). A whole record that does
+  so was looked for and not seen: of some 700 writes of one that were cut
+  off, 250 of them in steps of 42 ns around the moment at which the record
+  becomes whole, each read as whole a thousand times of a thousand, or
+  never. So decision 1 guards against something that the flash's manual
+  does not rule out, not against something that happened.
+- On the device the pages were read after the run `cut`: the first start
+  passes over the pair whose writing was cut off and writes a new one, and
+  the next start writes nothing.
+- A place that reads as erased at one time and as a whole record at
+  another would not be noticed. Nothing suggests that there is one.
+- The same can happen to the list that the first stage installs (decision
+  7): with the power the request to try that system is lost too, so the
+  system that runs has to ask for both again, and the list is then
+  written anew. A system that only asks for the trial would rely on a
+  list that may have been cut off.
+- The first stage is 300 bytes larger: 6.2 KiB on the Cortex-M33, of 8.
 - Nothing but the first stage is meant to write flash, and on the device
   nothing but memory protection enforces it: the kernel image could, and
   the debug port is open. Write protection is an option byte of the chip

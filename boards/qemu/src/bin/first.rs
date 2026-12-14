@@ -87,7 +87,7 @@ impl Pages for Memory {
 }
 
 impl Words for Memory {
-    fn kept(&self) -> Kept {
+    fn kept(&mut self) -> Kept {
         pages::kept(self)
     }
 

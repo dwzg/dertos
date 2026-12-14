@@ -751,16 +751,22 @@ id = "REQ-BOOT-006"
 title = "What the first stage keeps survives a loss of power at any moment"
 text = """
 The first stage keeps its two words (REQ-BOOT-005) in records of four \
-words in two pages of flash: the two words, a number one higher than that \
-of the record before, and the CRC-32C of the three. At a start it reads \
-the whole record with the highest number, or zero for both words if there \
-is none. It writes a record only when what it keeps changes: into the \
-first place after the newest record that reads as erased; if the record \
-does not read back as written there, into the next such place; and if no \
-place is left, into the first place of the other page, which it erases \
-first. So a loss of power while it writes or erases, at any moment, and a \
-record that the flash does not take, leave what it kept before or what it \
-was keeping."""
+words in two pages of flash: the two words, a number and the CRC-32C of \
+the three. It writes every record twice, into the two places of a pair, \
+the second when the first reads back as written. At a start it reads the \
+pair with the highest number of which a record is whole, or zero for both \
+words if there is none. If not both its records are whole, or the place \
+after the pair holds something that is neither a whole record nor erased, \
+it writes what it has read again, as a new pair, before it uses it. \
+Otherwise it writes only when what it keeps changes. A new pair goes into \
+the first pair of places after the newest that reads as erased and takes \
+it, and if there is none into the first of the other page, which it \
+erases first; its number is higher by one for every pair of places from \
+the newest on. So after a loss of power while it writes or erases, at any \
+moment, the first start that goes through reads what it kept before or \
+what it was keeping, and every later start reads the same until something \
+else is kept, also if a place whose writing was cut off reads as whole at \
+one time and as broken at another."""
 verification = ["test"]
 
 [[requirement]]

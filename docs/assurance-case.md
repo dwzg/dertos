@@ -116,7 +116,7 @@ about a real device.
 | Evidence | REQ-SHA-001, REQ-LMS-001, REQ-BOOT-001 to REQ-BOOT-008, REQ-UPD-001 to REQ-UPD-004; scenario `update` and the tampered runs `forged`, `relisted`, `misplaced`; bits changed in images, list and signature: all refused (ADR 0029) |
 | Check | `cargo xtask lean`, `cargo xtask qemu`, `cargo xtask inject`, `cargo xtask deep` |
 | Rests on | The strength of SHA-256 and LMS; a key that is kept as SM-R5 says; the conditions on the first stage and its words (SM-B16, SM-B17) |
-| Open | Nothing protects or checks the first stage or the words it keeps (a log of records with a checksum, ADR 0037); nothing installs a whole system; no place for secrets (SM-P7, SM-P8). THR-06 is partly open, THR-07 open |
+| Open | Nothing protects or checks the first stage or the words it keeps (a log of records with a checksum, each written twice, ADR 0037); nothing installs a whole system; no place for secrets (SM-P7, SM-P8). THR-06 is partly open, THR-07 open |
 
 ### C9. The processor sleeps as deep as allowed and wakes in time
 

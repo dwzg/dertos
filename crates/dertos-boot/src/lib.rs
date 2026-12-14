@@ -149,8 +149,9 @@ pub fn check<'a>(
 /// it starts tell each other of updates, and in which the first stage
 /// keeps what it must not forget.
 pub trait Words {
-    /// What the first stage keeps. Nothing else can write it.
-    fn kept(&self) -> Kept;
+    /// What the first stage keeps, the same at every start until it keeps
+    /// something else. Nothing else can write it.
+    fn kept(&mut self) -> Kept;
 
     /// What the system that ran has left.
     fn said(&self) -> Said;
@@ -366,7 +367,7 @@ mod tests {
     }
 
     impl Words for Device {
-        fn kept(&self) -> Kept {
+        fn kept(&mut self) -> Kept {
             let (least, trial) = self.kept;
             Kept { least, trial }
         }

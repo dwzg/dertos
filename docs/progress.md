@@ -376,7 +376,11 @@ its debug probe with probe-rs (ADR 0032).
   stop the task that happened to run, or hang the kernel. Injected on the
   emulated Arm boards, tried on the device with a place that its flash
   cannot read.
-- Open: an interrupt that finds its task waiting, Stop 2,
-  measured currents, starting the
-  watchdog at reset and the other monitors, write protection for the
-  first stage and for secrets. The run on the device is done by hand.
+- Done (ADR 0037, 2026-12-14): the first stage writes every record twice,
+  and writes both again if a start does not find them whole. A record
+  whose writing was cut off could otherwise be read at one start and not
+  at the next, and an older one would count again. Such a record was not
+  seen on the device; the test on the development machine has them.
+- Open: an interrupt that finds its task waiting, Stop 2, measured
+  currents, starting the watchdog at reset and the other monitors, write
+  protection for the first stage and for secrets. The run on the device is done by hand.
