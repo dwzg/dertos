@@ -592,7 +592,7 @@ TESTS = "crates/dertos-kernel/src/lib.rs: fn the_kernel_waits_without_a_timer_wh
 TESTS = "crates/dertos-model/tests/random.rs: fn kernel_glue_carries_out_what_the_model_decides"
 
 [REQ-SLP-005]
-requirement = "911fa98375994485"
+requirement = "e12e998a89430041"
 IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn awake"
 IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn sleep"
 IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn start"

@@ -210,7 +210,7 @@ const BOARDS: &[Board] = &[
     // clock is the real-time clock, which counts the board's crystal of
     // 32 768 Hz and runs on in Stop. Its two sleep states, with the waking
     // times of the emulated boards, which the chip beats, are the Sleep
-    // mode with the flash powered down and Stop 1 (ADR 0036). Its flash
+    // mode with the flash powered down and Stop 2 (ADR 0036). Its flash
     // erases 8 KiB at once, and the first stage keeps its words there
     // with a driver of its own (ADR 0037). The words that a system leaves
     // for the first stage are in the backup registers of the chip, which

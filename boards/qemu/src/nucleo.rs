@@ -23,19 +23,20 @@
 //!
 //! 1. Sleep with the flash powered down: the processor waits, the devices
 //!    run on.
-//! 2. Stop 1: every clock but the slow ones stops, and memory and the
+//! 2. Stop 2: every clock but the slow ones stops, and memory and the
 //!    registers of the devices keep what they hold. The chip wakes on the
 //!    oscillator of 4 MHz that it started on, and the board gives the
-//!    processor its 160 MHz again before the kernel goes on. Stop 2 would
-//!    use less, and works, but after it the chip's debug port answers only
-//!    after a reset, which clears the flag that says the chip was in Stop
-//!    (ADR 0036).
+//!    processor its 160 MHz again before the kernel goes on. The power
+//!    controller is told of Stop 2 for the sleep only: a chip that has been
+//!    in it and is still told of it answers no new connection of the debug
+//!    probe until it is reset (ADR 0036).
 //!
 //! The waking times declared for them (`layout.rs`) are those of the
 //! emulated boards, so that the kernel decides as it does there; the chip
-//! wakes faster than declared, which is the safe side. The debug probe is
-//! told to keep its connection in Stop, which keeps some clocks on; a chip
-//! without a probe is not affected.
+//! wakes faster than declared, which is the safe side. The chip can be told
+//! to keep clocks on in Stop for the debug probe. The probe does so itself
+//! when it connects, and the board must not: a chip that is told never gets
+//! into Stop 2, with a probe or without (ADR 0036).
 //!
 //! The first UART of the chip sends on pin 9 of port A, which the board
 //! wires to the debug probe; the probe passes the bytes on as a serial
@@ -93,7 +94,6 @@ const USART1_CR1: usize = 0x4001_3800;
 const USART1_BRR: usize = 0x4001_380C;
 const USART1_ISR: usize = 0x4001_381C;
 const USART1_TDR: usize = 0x4001_3828;
-const DBGMCU_CR: usize = 0xE004_4004;
 const DBGMCU_APB1FZR1: usize = 0xE004_4008;
 const DBGMCU_APB3FZR: usize = 0xE004_4014;
 const SCB_SCR: usize = 0xE000_ED10;
@@ -217,14 +217,13 @@ const RTC_NO_TIME_OF_DAY: u32 = 0x8080_8080;
 const RTC_ALL_32_BITS: u32 = 32 << 24;
 const RTC_ALARM_CAME: u32 = 1;
 /// The real-time clock waits while the processor is stopped for the debug
-/// probe, and the probe keeps its connection while the chip is in Stop.
+/// probe.
 const DBG_RTC_STOP: u32 = 1 << 30;
-const DBG_STOP: u32 = 1 << 1;
 /// What the processor does on `wfi`: sleep, or with this bit the deep sleep
-/// that the power controller says, which is Stop 1.
+/// that the power controller says: Stop 2, or Stop 0 if it says none.
 const SLEEPDEEP: u32 = 1 << 2;
 const LPMS: u32 = 0b111;
-const LPMS_STOP_1: u32 = 0b001;
+const LPMS_STOP_2: u32 = 0b010;
 /// The flash is powered down while the processor sleeps.
 const SLEEP_PD: u32 = 1 << 14;
 /// The flash has corrected a bit; cleared by writing it.
@@ -338,11 +337,9 @@ fn clock() {
     write(RTC_ALRMASSR, RTC_ALL_32_BITS);
     write(RTC_SCR, RTC_ALARM_CAME);
     set(NVIC_ISER, 1 << RTC_LINE, 0);
-    // Not waited for: what a chip without a probe does with them is of no
+    // Not waited for: what a chip without a probe does with it is of no
     // matter.
     set(DBGMCU_APB3FZR, DBG_RTC_STOP, 0);
-    set(DBGMCU_CR, DBG_STOP, 0);
-    change(PWR_CR1, LPMS, LPMS_STOP_1);
 }
 
 /// Lets the backup domain be written: the real-time clock, and the backup
@@ -375,25 +372,27 @@ pub fn start() {
 
 /// Tells the processor how deep to sleep at its next `wfi`: at depth 0 it
 /// only waits, at depth 1 the flash is powered down meanwhile, at depth 2
-/// and more the chip goes into Stop 1.
+/// and more the chip goes into Stop 2.
 // IMPLEMENTS: REQ-SLP-005
 pub fn sleep(depth: usize) {
-    let (deep, flash) = match depth {
-        0 => (0, 0),
-        1 => (0, SLEEP_PD),
-        _ => (SLEEPDEEP, 0),
+    let (deep, stop, flash) = match depth {
+        0 => (0, 0, 0),
+        1 => (0, 0, SLEEP_PD),
+        _ => (SLEEPDEEP, LPMS_STOP_2, 0),
     };
     change(SCB_SCR, SLEEPDEEP, deep);
+    change(PWR_CR1, LPMS, stop);
     change(FLASH_ACR, SLEEP_PD, flash);
 }
 
 /// Gives the processor its 160 MHz again if it has woken from Stop on the
-/// oscillator that it started on.
+/// oscillator that it started on, and takes Stop 2 back.
 // IMPLEMENTS: REQ-SLP-005
 pub fn awake() {
     // SAFETY: as in `set`.
     if unsafe { core::ptr::read_volatile(RCC_CFGR1 as *const u32) } & SWS != SWS_PLL1 {
         fast();
+        change(PWR_CR1, LPMS, 0);
     }
 }
 

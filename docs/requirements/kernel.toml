@@ -497,8 +497,9 @@ text = """
 On the NUCLEO-U575ZI-Q the kernel's clock counts the board's crystal in \
 every sleep state of the board, and its alarm wakes the chip from each. At \
 depth 0 the processor waits; at depth 1 it waits with the flash powered \
-down; at depth 2 the chip goes into Stop 1, and has its full rate again \
-before the kernel goes on. A scenario on the device that the watchdog does \
+down; at depth 2 the chip goes into Stop 2, and has its full rate again \
+before the kernel goes on. The board does not tell the chip to keep its \
+clocks on in Stop: that is the debug probe's to do. A scenario on the device that the watchdog does \
 not end has been in Stop exactly when it prints that the kernel let it \
 sleep at depth 2."""
 verification = ["test"]

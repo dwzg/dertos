@@ -68,9 +68,10 @@ is said, it waits for the phase with real hardware.
   choice; they save nothing.
 - Done on the board (ADR 0036, 2026-12-13): the kernel's clock is the
   chip's real-time clock on the crystal, which counts in Stop, and the
-  board sleeps as deep as the kernel decides, down to Stop 1.
-- Open: measured currents (there is no instrument), Stop 2, the chip's
-  real waking time.
+  board sleeps as deep as the kernel decides, down to Stop 2 (since
+  2026-12-14).
+- Open: measured currents (there is no instrument), the chip's real
+  waking time.
 
 ## Phase 5: safety mechanisms (done as far as an emulator allows, 2026-12-07)
 
@@ -347,7 +348,7 @@ its debug probe with probe-rs (ADR 0032).
   the chip's real-time clock in binary mode, 32 bits on the crystal of
   32 768 Hz, whose alarm wakes the chip; it no longer shares an
   oscillator with the watchdog. When the kernel lets it, the chip waits
-  with the flash powered down, or goes into Stop 1 and gets its 160 MHz
+  with the flash powered down, or goes into Stop and gets its 160 MHz
   back on waking. `cargo xtask board` reads from the chip whether it was
   in Stop: exactly in the scenarios that print a sleep at depth 2. The
   exact crystal showed that the first line of `irq` took more than a
@@ -385,6 +386,11 @@ its debug probe with probe-rs (ADR 0032).
   waiting, while the processor sleeps and while another task computes. The
   scenario `timer` uses one of the chip's timers for it, as a device for a
   task; seventeen scenarios run there.
-- Open: Stop 2, measured currents, starting the watchdog at reset and the
+- Done (ADR 0036, 2026-12-14): Stop 2 in place of Stop 1. A trial without
+  the debug probe showed that the chip really stops its clocks and wakes
+  in time, which no run with the probe can show. It also showed that the
+  board had told the chip to keep its clocks on for the probe, which would
+  have kept every device out of Stop 2; the board no longer does.
+- Open: measured currents, starting the watchdog at reset and the
   other monitors, write protection for the first stage and for secrets.
   The run on the device is done by hand.
