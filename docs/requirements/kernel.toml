@@ -978,6 +978,19 @@ first stage does not start the watchdog."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-SET-001"
+title = "On Cortex-M, the kernel notices when a setting that never changes has changed"
+text = """
+When the kernel starts, a board for a Cortex-M processor keeps one number \
+for these settings: the grouping of priorities, the priorities of the \
+exceptions and of all interrupt lines, what counts as a fault, which faults \
+have a handler of their own, and the registers that the board names, each \
+without the bits that may change. A change of one bit changes the number. \
+At every kernel entry the number is taken again, and the system halts with \
+the reason `StateCorrupt` if it is another one."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-PWR-001"
 title = "On the device, a task is told when the supply falls"
 text = """

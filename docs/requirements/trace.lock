@@ -1001,6 +1001,15 @@ IMPLEMENTS = "boards/qemu/src/bin/first.rs: fn dertos_init"
 IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn watched"
 TESTS = "xtask/src/device.rs: fn watched"
 
+[REQ-SET-001]
+requirement = "4fb73adeda7cacb6"
+IMPLEMENTS = "boards/qemu/src/lib.rs: fn now"
+IMPLEMENTS = "boards/qemu/src/lib.rs: fn settings"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/settings.rs: fn settings"
+TESTS = "crates/dertos-arch-cortex-m/src/settings.rs: fn a_change_of_any_bit_changes_the_number"
+TESTS = "crates/dertos-arch-cortex-m/src/settings.rs: fn each_word_is_turned_by_its_place"
+TESTS = "xtask/src/inject.rs: fn campaign"
+
 [REQ-PWR-001]
 requirement = "db786166c0045c19"
 IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn supply"

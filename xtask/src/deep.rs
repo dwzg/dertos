@@ -645,6 +645,15 @@ const INJECTED_FAULTS: &[(Fault, &str)] = &[
     ),
     (
         Fault {
+            about: "Cortex-M: a changed priority of an interrupt line goes unnoticed",
+            file: "crates/dertos-arch-cortex-m/src/settings.rs",
+            original: "sum(registers.chain(priorities))",
+            seeded: "sum(registers.chain(priorities.take(0)))",
+        },
+        "mps2-an386",
+    ),
+    (
+        Fault {
             about: "RISC-V: the regions that the protection unit holds are not compared",
             file: "crates/dertos-arch-riscv32/src/pmp/csr.rs",
             original: "*self == Self { config, addresses } && others == 0",

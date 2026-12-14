@@ -13,17 +13,17 @@ dertos_user::task!(main);
 // TESTS: REQ-IRQ-001
 /// Has the driver print two lines, and is told how many bytes each had.
 ///
-/// The lines are short, and the second comes ten milliseconds after the
-/// first. On a real machine a byte takes its time on the wire and three
-/// kernel entries: on the first device, at 160 MHz, about 160 microseconds
-/// (measured 2026-12-13), and the first line also waits for the entries
-/// that start the system. So each line is out well within a millisecond
-/// on every machine (the first in about 0.8 ms), and the times that are
-/// printed are the same.
+/// The lines are short, and each begins with a millisecond, when the system
+/// has started and nothing else runs. On a real machine a byte takes its
+/// time on the wire and three kernel entries: on the first device, at 160
+/// MHz, about 180 microseconds (measured 2026-12-15). So a line of two
+/// bytes is out well within its millisecond on every machine, and the times
+/// that are printed are the same.
 fn main() -> ! {
-    print(*b"i\n\0\0", 2);
-    sleep_until_ms(10);
-    print(*b"ok\n\0", 3);
+    for (begins_at, text) in [(5, *b"i\n\0\0"), (15, *b"k\n\0\0")] {
+        sleep_until_ms(begins_at);
+        print(text, 2);
+    }
     stop()
 }
 

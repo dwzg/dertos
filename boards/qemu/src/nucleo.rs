@@ -296,6 +296,36 @@ fn change(address: usize, mask: u32, value: u32) {
     write(address, old & !mask | value);
 }
 
+/// What this module sets once for as long as the system runs, each with the
+/// bits that nothing else changes: not the chip, not the kernel, not a task
+/// that has a device (ADR 0044). The clock and the voltage of the processor
+/// are set again after Stop, before they are looked at.
+pub const SETTINGS: &[(usize, u32)] = &[
+    (RCC_CFGR1, u32::MAX),
+    (RCC_PLL1CFGR, u32::MAX),
+    (RCC_PLL1DIVR, u32::MAX),
+    (RCC_AHB2ENR1, u32::MAX),
+    (RCC_AHB3ENR, u32::MAX),
+    (RCC_APB1ENR1, u32::MAX),
+    (RCC_APB2ENR, u32::MAX),
+    (RCC_APB3ENR, u32::MAX),
+    (RCC_SRDAMR, u32::MAX),
+    (RCC_CCIPR1, u32::MAX),
+    (RCC_CCIPR3, u32::MAX),
+    (RCC_BDCR, LSEON | RTCSEL | RTCEN | LSION),
+    (PWR_VOSR, VOS_RANGE_1 | BOOSTEN),
+    (PWR_SVMCR, u32::MAX),
+    (EXTI_IMR1, u32::MAX),
+    (FLASH_ACR, !SLEEP_PD),
+    (GPIOA_MODER, u32::MAX),
+    (GPIOA_AFRH, u32::MAX),
+    (GPIOB_MODER, u32::MAX),
+    (GPIOB_OTYPER, u32::MAX),
+    (GPIOB_PUPDR, u32::MAX),
+    (GPIOB_AFRH, u32::MAX),
+    (RTC_PRER, u32::MAX),
+];
+
 /// Gives the first I2C bus its clock, its pins and its rate, and turns it
 /// on.
 fn bus() {

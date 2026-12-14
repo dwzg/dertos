@@ -419,7 +419,10 @@ its debug probe with probe-rs (ADR 0032).
   alone, the twentieth.
 - Done (ADR 0043, 2026-12-14): every kernel entry reads the protection unit
   back, with the regions that no task uses, and halts if it has changed.
-- Open: measured currents, tests of the memory, reading other registers back,
+- Done (ADR 0044, 2026-12-15): on Cortex-M every kernel entry compares the
+  settings that never change with what they were at the start: priorities,
+  clocks, the supply monitor, pins.
+- Open: measured currents, tests of the memory,
   protection of the words that the first stage keeps and
   of secrets.
   The run on the device is done by hand.

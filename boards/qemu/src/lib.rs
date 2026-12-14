@@ -118,6 +118,22 @@ pub fn prepare() {
     nucleo::start();
 }
 
+/// One number for the settings of the machine that do not change while the
+/// system runs (ADR 0044). On RISC-V none is looked at.
+// IMPLEMENTS: REQ-SET-001
+fn settings() -> u32 {
+    #[cfg(all(target_arch = "arm", not(nucleo)))]
+    const CHIP: &[(usize, u32)] = &[];
+    #[cfg(nucleo)]
+    const CHIP: &[(usize, u32)] = nucleo::SETTINGS;
+    // SAFETY: the kernel runs privileged, and the list names registers of
+    // the chip that reading does not change.
+    #[cfg(target_arch = "arm")]
+    return unsafe { dertos_arch_cortex_m::settings::settings(CHIP) };
+    #[cfg(target_arch = "riscv32")]
+    return 0;
+}
+
 #[cfg(nucleo)]
 pub use nucleo::{awake, backup, quick, sleep, watched};
 
@@ -223,6 +239,7 @@ impl<const N: usize> System<N> {
             lines: Twice::new(LINES),
             entries: Twice::new(0),
             time: Twice::new(0),
+            settings: Twice::new(settings()),
         };
         // A system with a task whose regions the protection unit cannot
         // hold exactly does not start.
@@ -330,6 +347,8 @@ struct Qemu {
     entries: Twice<u32>,
     /// The time of the entry at hand.
     time: Twice<u64>,
+    /// The settings of the machine when the kernel started.
+    settings: Twice<u32>,
 }
 
 /// What `kept` holds. Halts if its two copies do not fit each other any
@@ -408,8 +427,13 @@ impl Board for Qemu {
 
     /// The kernel asks for the time once per entry, so this also counts the
     /// entries. A tickless kernel is entered only when there is something to
-    /// do; a wake-up too many shows up in the count.
+    /// do; a wake-up too many shows up in the count. And it looks at the
+    /// settings of the machine: halts if one is not as it was at the start.
+    // IMPLEMENTS: REQ-SET-001
     fn now(&mut self) -> u64 {
+        if settings() != read(self.settings) {
+            stop(Halt::StateCorrupt, None);
+        }
         let mut clock = read(self.clock);
         let now = clock.now();
         self.clock.set(clock);

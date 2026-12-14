@@ -14,7 +14,8 @@
 //! clock goes to the next alarm in any case, and a stop changes nothing.
 //!
 //! The registers of the memory protection unit are changed in the same way,
-//! while the processor waits (ADR 0043).
+//! while the processor waits (ADR 0043), and so are, on the Arm boards,
+//! other settings of the processor (ADR 0044).
 //!
 //! On the Arm boards the interrupt with which hardware reports its own
 //! failure is made to come as well (ADR 0038). The system has to halt
@@ -85,6 +86,25 @@ const MPU_REGION: [u32; 2] = [0xE000_ED9C, 0xE000_EDA0];
 /// them the kernel gives to tasks: the first ones.
 const REGIONS: u32 = 8;
 const USED: u32 = 4;
+
+/// Other settings of a Cortex-M processor that never change while a system
+/// runs, each with a bit of it and what the change does.
+const PROCESSOR: &[(&str, u32, u32)] = &[
+    ("a division by zero is a fault or none", 0xE000_ED14, 4),
+    (
+        "a fault of a task has a handler of its own",
+        0xE000_ED24,
+        16,
+    ),
+    (
+        "system calls have another priority than the rest",
+        0xE000_ED1C,
+        31,
+    ),
+    ("the timer has another priority", 0xE000_ED20, 31),
+    ("the first line has another priority", 0xE000_E400, 7),
+    ("the sixth line has another priority", 0xE000_E404, 15),
+];
 
 /// The number that the debug port gives to the first of the control
 /// registers of a RISC-V processor, and the numbers of those of its
@@ -165,7 +185,7 @@ impl fmt::Display for Flip {
     }
 }
 
-/// A register of the protection unit, by what reads and what writes it
+/// A register with settings, by what reads and what writes it
 /// through the debug port, and the region to select before, if it is one of
 /// those that every region has.
 struct Setting {
@@ -195,9 +215,10 @@ impl Setting {
     }
 }
 
-/// The bits of the protection unit that are changed, each with what its
-/// change does: the whole unit, each region that tasks use, and each that
-/// none uses and that was turned off at reset.
+/// The bits of settings that are changed, each with what its change does: of
+/// the protection unit the whole unit, each region that tasks use, and each
+/// that none uses and that was turned off at reset; and of a Cortex-M
+/// processor those of [`PROCESSOR`].
 fn settings(target: &str) -> Vec<(String, Setting, u32)> {
     let mut settings = Vec::new();
     if target.starts_with("thumb") {
@@ -210,6 +231,9 @@ fn settings(target: &str) -> Vec<(String, Setting, u32)> {
         for region in 0..USED {
             let setting = Setting::word(Some(region), base);
             settings.push((format!("region {region} is elsewhere"), setting, 12));
+        }
+        for (what, address, bit) in PROCESSOR {
+            settings.push(((*what).into(), Setting::word(None, *address), *bit));
         }
     } else {
         for entry in 0..USED {
@@ -233,7 +257,7 @@ fn settings(target: &str) -> Vec<(String, Setting, u32)> {
 enum Fault<'a> {
     /// A bit is changed.
     Bit(Flip),
-    /// A bit of a register of the protection unit is changed, at a wait.
+    /// A bit of a setting is changed, at a wait.
     Setting(&'a Setting, u32, usize),
     /// The hardware reports a failure when the processor first comes to
     /// this address.
@@ -263,13 +287,14 @@ type Allowed = fn(Verdict, &str) -> bool;
 
 // TESTS: REQ-FLT-003
 // TESTS: REQ-MPU-006
+// TESTS: REQ-SET-001
 /// Makes the hardware report a failure, and changes bits in the registers of
-/// the protection unit, in the memory of the kernel, in its image, in the images of the tasks, in the list of the
+/// the protection unit and other settings, in the memory of the kernel, in its image, in the images of the tasks, in the list of the
 /// images with its signature and in the first stage of `scenario` on
 /// `board`. Prints what became of them, and returns what had an outcome
 /// that is not allowed: for a failure of the hardware, anything but the
-/// halt for it (ADR 0038); in the protection unit, anything but a halt (ADR
-/// 0043); in the memory of the kernel, anything but a halt
+/// halt for it (ADR 0038); in a setting, anything but a halt (ADR 0043,
+/// ADR 0044); in the memory of the kernel, anything but a halt
 /// or no difference (ADR 0024); in the image of the kernel or of a task,
 /// anything but the refusal of a bad image before anything else is printed,
 /// by the first stage or, for the trailer of a region, by the kernel (ADR
@@ -361,15 +386,10 @@ fn campaign(board: &Board, scenario: &str, worker: usize) -> Result<Vec<String>>
             halted = halted.saturating_add(1);
         } else {
             let printed = difference(&expected, &run.printed);
-            failures.push(format!(
-                "{name}: protection unit: wait {wait}, {what}: {printed}"
-            ));
+            failures.push(format!("{name}: settings: wait {wait}, {what}: {printed}"));
         }
     }
-    println!(
-        "{name}: registers of the protection unit, {} bits: {halted} halted",
-        settings.len()
-    );
+    println!("{name}: settings, {} bits: {halted} halted", settings.len());
     let mut report = |what: &str, spans: &[Span], waits: usize, allowed: Allowed| -> Result {
         let mut counts = [0_usize; 4];
         let mut unnoticed = Vec::new();
@@ -732,7 +752,7 @@ impl Port {
         answer.ok_or_else(|| format!("the debug port does not answer `{request}`").into())
     }
 
-    /// Changes a bit of a register of the protection unit. Fails if the
+    /// Changes a bit of a setting. Fails if the
     /// register does not hold the change.
     fn change(&mut self, setting: &Setting, bit: u32) -> Result {
         let Setting {
