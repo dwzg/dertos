@@ -106,6 +106,17 @@ never started: the system halts at boot."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-MPU-006"
+title = "The kernel notices when the protection unit no longer holds what it was given"
+text = """
+At every kernel entry, before anything is decided, the registers of the \
+memory protection unit are read back. The unit must be on, its regions must \
+be those that were loaded for the task that was resumed last (none before \
+the first), and no region that the kernel does not use may be on. \
+Otherwise the system halts with the reason `StateCorrupt`."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-KRN-002"
 title = "Every kernel entry applies the event, wakes the tasks that are due and decides"
 text = """

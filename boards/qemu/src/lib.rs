@@ -166,9 +166,10 @@ macro_rules! scenario {
     };
 }
 
-/// A kernel with `N` tasks, and what the memory protection unit holds
-/// while each of them runs, which is kept twice as the kernel keeps its
-/// own values (ADR 0024).
+/// A kernel with `N` tasks, what the memory protection unit holds while
+/// each of them runs, and whose regions it holds now (`N` before the first
+/// task runs: none), which are kept twice as the kernel keeps its own
+/// values (ADR 0024).
 ///
 /// The reset code sets it up and only the trap handler uses it afterwards.
 /// Traps do not nest, so there is never more than one user.
@@ -177,6 +178,7 @@ macro_rules! scenario {
 pub struct System<const N: usize> {
     kernel: UnsafeCell<MaybeUninit<Kernel<'static, Qemu, N>>>,
     protection: UnsafeCell<MaybeUninit<[Twice<Protection>; N]>>,
+    loaded: UnsafeCell<MaybeUninit<Twice<usize>>>,
 }
 
 // SAFETY: see above; the processor has a single core.
@@ -189,6 +191,7 @@ impl<const N: usize> System<N> {
         Self {
             kernel: UnsafeCell::new(MaybeUninit::uninit()),
             protection: UnsafeCell::new(MaybeUninit::uninit()),
+            loaded: UnsafeCell::new(MaybeUninit::uninit()),
         }
     }
 
@@ -208,9 +211,13 @@ impl<const N: usize> System<N> {
             unsafe { core::ptr::write_volatile(register as *mut u32, bits) };
         }
         // SAFETY: the caller guarantees that nothing else refers to the
-        // kernel or to the protection table yet.
-        let (kernel, protection) =
-            unsafe { (&mut *self.kernel.get(), &mut *self.protection.get()) };
+        // kernel or to what is kept of the protection unit yet, and no task
+        // runs, so that none loses its regions.
+        let (kernel, protection) = unsafe {
+            Protection::NONE.load();
+            (*self.loaded.get()).write(Twice::new(N));
+            (&mut *self.kernel.get(), &mut *self.protection.get())
+        };
         let board = Qemu {
             clock: Twice::new(CLOCK),
             lines: Twice::new(LINES),
@@ -239,22 +246,25 @@ impl<const N: usize> System<N> {
     /// interrupted. Returns 1 if a task is to be resumed: its registers are
     /// then in `context`, and its regions are the only memory that a task
     /// can reach. Returns 0 to idle. Halts if what is kept for the
-    /// protection unit has changed since it was written.
+    /// protection unit has changed since it was written, or if the unit
+    /// does not hold any more what it was given last.
     ///
     /// # Safety
     ///
     /// Must only be called by the trap handler, after `init`, with the
     /// context that the handler saved.
     // IMPLEMENTS: REQ-MPU-005
+    // IMPLEMENTS: REQ-MPU-006
     pub unsafe fn trap(&self, code: u32, context: *mut Context) -> u32 {
-        // SAFETY: `init` has written the kernel and the protection table.
-        // Only this function uses them afterwards, and traps do not nest,
-        // so these are the only references to them, and to the context on
-        // the kernel's stack.
-        let (kernel, protection, context) = unsafe {
+        // SAFETY: `init` has written all that the system keeps. Only this
+        // function uses it afterwards, and traps do not nest, so these are
+        // the only references to it, and to the context on the kernel's
+        // stack.
+        let (kernel, protection, loaded, context) = unsafe {
             (
                 (*self.kernel.get()).assume_init_mut(),
                 (*self.protection.get()).assume_init_ref(),
+                (*self.loaded.get()).assume_init_mut(),
                 &mut *context,
             )
         };
@@ -262,6 +272,12 @@ impl<const N: usize> System<N> {
         {
             nucleo::awake();
             nucleo::report_again();
+        }
+        let now = protection.get(read(*loaded));
+        let now = now.map_or(Protection::NONE, |regions| read(*regions));
+        // SAFETY: the kernel runs privileged.
+        if !unsafe { now.held() } {
+            stop(Halt::StateCorrupt, None);
         }
         let stack = context.stack();
         let Some(tid) = kernel.enter(trap::decode(code), context, stack) else {
@@ -273,6 +289,7 @@ impl<const N: usize> System<N> {
         // SAFETY: the kernel runs privileged, and these are the regions of
         // the task that it resumes.
         unsafe { regions.load() };
+        loaded.set(tid);
         1
     }
 }

@@ -167,6 +167,13 @@ TESTS = "crates/dertos-arch-riscv32/src/pmp.rs: fn a_task_gets_its_own_regions_a
 TESTS = "crates/dertos-arch-riscv32/src/pmp.rs: fn regions_that_the_entries_cannot_hold_are_refused"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn the_regions_of_a_task_are_those_it_owns"
 
+[REQ-MPU-006]
+requirement = "797aaf57ddbabec2"
+IMPLEMENTS = "boards/qemu/src/lib.rs: fn trap"
+IMPLEMENTS = "crates/dertos-arch-cortex-m/src/mpu/registers.rs: fn held"
+IMPLEMENTS = "crates/dertos-arch-riscv32/src/pmp/csr.rs: fn held"
+TESTS = "xtask/src/inject.rs: fn campaign"
+
 [REQ-KRN-002]
 requirement = "f643e4f078a57d5f"
 IMPLEMENTS = "crates/dertos-core/src/kernel.rs: fn decide"

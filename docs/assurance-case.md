@@ -73,7 +73,7 @@ about a real device.
 | | |
 |---|---|
 | Argument | The shell is small, makes no decision, and is the only unsafe code besides the board. It is tested: one expected output for every scenario on three processors of two architectures, the pure parts model-checked, and faults planted in it must make a scenario fail |
-| Evidence | REQ-SHL-001, REQ-CTX-001, REQ-CTX-002, REQ-TSK-001, REQ-TSK-002, REQ-CLK-001, REQ-IRQ-004, REQ-MPU-001 to REQ-MPU-005, REQ-SLP-004, REQ-BUD-005; the planted faults of `xtask/src/deep.rs` |
+| Evidence | REQ-SHL-001, REQ-CTX-001, REQ-CTX-002, REQ-TSK-001, REQ-TSK-002, REQ-CLK-001, REQ-IRQ-004, REQ-MPU-001 to REQ-MPU-006, REQ-SLP-004, REQ-BUD-005; the planted faults of `xtask/src/deep.rs` |
 | Check | `cargo xtask qemu`, `cargo xtask kani`, `cargo xtask miri`, `cargo xtask stack`, `cargo xtask deep` |
 | Rests on | QEMU as a model of three processors, their timers, interrupt controllers and protection units; the manuals |
 | Open | Not proven. On the real board the interrupt of a timer wakes the task that waits for it, from sleep and from under a task that computes (scenario `timer`, ADR 0032); the emulated boards show an interrupt only while its task runs |
@@ -106,7 +106,7 @@ about a real device.
 | Evidence | REQ-KRN-003, REQ-KRN-004, REQ-IMG-001 to REQ-IMG-004, REQ-CHK-001, REQ-CHK-002; bits changed in running systems: none in the kernel's memory went unnoticed and changed what the system did (ADR 0024, ADR 0026) |
 | Check | `cargo xtask inject`, `cargo xtask qemu` (scenarios `image`, `check`), `cargo xtask deep` |
 | Rests on | A board that keeps its own values the same way (SM-B10) and whose `halt` reaches the safe state (SM-B3) |
-| Open | Small samples of single bits, changed while the processor waits. Not found: the same change in both copies, the kernel's stack, the memory of tasks. A watchdog on the device that a task feeds, tested there (ADR 0034); which the chip can start at reset (ADR 0041); a task there can compare the watchdog's clock with the kernel's (ADR 0039); a task there is told when the supply falls (ADR 0042); no memory test, no read-back of registers (SM-P4, SM-P5): HAZ-14 is open, and HAZ-12, HAZ-13 and HAZ-15 in part |
+| Open | Small samples of single bits, changed while the processor waits. Not found: the same change in both copies, the kernel's stack, the memory of tasks. A watchdog on the device that a task feeds, tested there (ADR 0034); which the chip can start at reset (ADR 0041); a task there can compare the watchdog's clock with the kernel's (ADR 0039); a task there is told when the supply falls (ADR 0042); the registers of the protection unit are read back at every entry (ADR 0043), no others; no memory test (SM-P4, SM-P5): HAZ-12 to HAZ-15 are open in part |
 
 ### C8. Only a released system starts, and an update does no harm
 
@@ -167,8 +167,8 @@ In the order in which it weakens the claim:
    0035, REQ-SNS-001). Nothing is measured, of the chip's devices only
    the UART, the watchdog and the I2C bus have drivers, and the board
    code of a product does not exist.
-2. **The mechanisms that need hardware**: memory tests, register
-   read-back, protection of what the first stage keeps. The watchdog, the
+2. **The mechanisms that need hardware**: memory tests, read-back of
+   registers other than those of the protection unit, protection of what the first stage keeps. The watchdog, the
    second clock, the supply monitor and the protection of the first stage
    are there on one chip, and a product has to use them.
 3. **No independent review**, of the requirements, of the statements, or

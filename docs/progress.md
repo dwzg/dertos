@@ -417,7 +417,9 @@ its debug probe with probe-rs (ADR 0032).
   its system goes to its safe state. Tried with the chip's own monitor; the
   supply itself was not lowered. The scenario `supply` runs on the device
   alone, the twentieth.
-- Open: measured currents, tests of the memory, reading registers back,
+- Done (ADR 0043, 2026-12-14): every kernel entry reads the protection unit
+  back, with the regions that no task uses, and halts if it has changed.
+- Open: measured currents, tests of the memory, reading other registers back,
   protection of the words that the first stage keeps and
   of secrets.
   The run on the device is done by hand.

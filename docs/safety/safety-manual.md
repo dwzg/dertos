@@ -113,7 +113,7 @@ DeRTOS does not have these. Most wait for the hardware phase.
 | SM-P2 | A comparison of two independent clocks, by a task whose fault means the safe state: not feeding the watchdog is no answer to a watchdog whose own clock has stopped. On the STM32U575 DeRTOS gives a task a counter of the watchdog's oscillator as a device (ADR 0039); which task, how often, and how far the two may be apart are the product's. The time between two comparisons is long against the time by which the task can wake late [HAZ-13] |
 | SM-P3 | A supply monitor that leads to the safe state, by the most urgent task, whose fault means the safe state. On the STM32U575 DeRTOS gives a task the interrupt of the chip's monitor as a device (ADR 0042). The product chooses the voltage, and measures that its supply, once it has fallen below that, lasts longer than the longest kernel entry, the wake-up and that task together [HAZ-15] |
 | SM-P4 | Tests of the memory that is not kept twice: the memory of tasks and the kernel's stack [HAZ-08] |
-| SM-P5 | Reading back the registers of the protection unit, the interrupt controller and the devices [HAZ-14] |
+| SM-P5 | Reading back the registers of the interrupt controller, the clocks and the devices. DeRTOS reads back those of the protection unit, at every kernel entry (ADR 0043) [HAZ-14] |
 | SM-P6 | The safe state itself (SM-B3), and what the device does when no system starts [ADR 0026, ADR 0029] |
 | SM-P7 | A way to receive a whole system and write it into a place: a protocol and a flash driver [ADR 0030] |
 | SM-P8 | A place for secrets. Until there is one, no task holds a secret [THR-01, THR-07] |

@@ -636,6 +636,24 @@ const INJECTED_FAULTS: &[(Fault, &str)] = &[
     ),
     (
         Fault {
+            about: "Cortex-M: a region that no task uses may be on",
+            file: MPU_REGISTERS,
+            original: "None => second & ENABLED == 0,",
+            seeded: "None => second & ENABLED <= ENABLED,",
+        },
+        "mps2-an505",
+    ),
+    (
+        Fault {
+            about: "RISC-V: the regions that the protection unit holds are not compared",
+            file: "crates/dertos-arch-riscv32/src/pmp/csr.rs",
+            original: "*self == Self { config, addresses } && others == 0",
+            seeded: "(*self == Self { config, addresses } || others == 0) && others == 0",
+        },
+        "riscv32-virt",
+    ),
+    (
+        Fault {
             about: "A changed image that is found while the system runs halts nothing",
             file: KERNEL,
             original: "Part::Changed => self.board.halt(Halt::BadImage),",

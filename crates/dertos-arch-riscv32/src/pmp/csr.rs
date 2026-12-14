@@ -37,4 +37,42 @@ impl Protection {
             );
         }
     }
+
+    /// Whether the registers still hold these regions, as
+    /// [`Protection::load`] left them, and no entry besides is on: those
+    /// that no task uses were turned off at reset and are never written
+    /// again.
+    ///
+    /// # Safety
+    ///
+    /// Must be called in machine mode, by the kernel.
+    // IMPLEMENTS: REQ-MPU-006
+    pub unsafe fn held(&self) -> bool {
+        let (config, first, second, third, fourth, others): (u32, u32, u32, u32, u32, u32);
+        // SAFETY: reading these registers changes nothing.
+        unsafe {
+            asm!(
+                "csrr {config}, pmpcfg0",
+                "csrr {first}, pmpaddr0",
+                "csrr {second}, pmpaddr1",
+                "csrr {third}, pmpaddr2",
+                "csrr {fourth}, pmpaddr3",
+                "csrr {others}, pmpcfg1",
+                "csrr {next}, pmpcfg2",
+                "or {others}, {others}, {next}",
+                "csrr {next}, pmpcfg3",
+                "or {others}, {others}, {next}",
+                config = out(reg) config,
+                first = out(reg) first,
+                second = out(reg) second,
+                third = out(reg) third,
+                fourth = out(reg) fourth,
+                others = out(reg) others,
+                next = out(reg) _,
+                options(nomem, nostack),
+            );
+        }
+        let addresses = [first, second, third, fourth];
+        *self == Self { config, addresses } && others == 0
+    }
 }

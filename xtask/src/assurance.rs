@@ -14,7 +14,7 @@ use crate::{
 /// The most flash (code and constant data) the kernel image of a scenario
 /// or the first stage may take, in bytes. The limit catches a step change,
 /// such as zeroed memory ending up in the image. The first stage takes
-/// some 6 KiB, most of it SHA-256 and signatures. A kernel with tasks takes up to 12 KiB;
+/// some 6 KiB, most of it SHA-256 and signatures. A kernel with tasks takes some 13 KiB;
 /// the self-test carries the reference model as well, which grows with the
 /// core, and all of the core, of which a kernel has only what it calls:
 /// 28 KiB with SHA-256 and signatures, and 10 KiB more for the tests of the
@@ -25,7 +25,7 @@ fn flash_budget(program: &str) -> u64 {
     match program {
         "selftest" => 44 * 1024,
         FIRST => 7 * 1024,
-        _ => 13 * 1024,
+        _ => 14 * 1024,
     }
 }
 

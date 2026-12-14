@@ -13,6 +13,9 @@
 //! would change what the scenario does. While the processor waits, the
 //! clock goes to the next alarm in any case, and a stop changes nothing.
 //!
+//! The registers of the memory protection unit are changed in the same way,
+//! while the processor waits (ADR 0043).
+//!
 //! On the Arm boards the interrupt with which hardware reports its own
 //! failure is made to come as well (ADR 0038). The system has to halt
 //! there, so a changed clock does not matter.
@@ -71,6 +74,24 @@ const FAILED: &str = "hardware failure";
 /// the bytes of a word. An emulator has no hardware that fails. The debug
 /// port has the rights of what runs, and a task has none to this register.
 const INTERRUPT: &str = "Me000ed04,4:00000080";
+
+/// The registers of the protection unit of a Cortex-M processor: what turns
+/// it on, which region is selected, and the two of the selected region.
+const MPU_CTRL: u32 = 0xE000_ED94;
+const MPU_RNR: u32 = 0xE000_ED98;
+const MPU_REGION: [u32; 2] = [0xE000_ED9C, 0xE000_EDA0];
+
+/// How many regions the unit has on the emulated machines, and how many of
+/// them the kernel gives to tasks: the first ones.
+const REGIONS: u32 = 8;
+const USED: u32 = 4;
+
+/// The number that the debug port gives to the first of the control
+/// registers of a RISC-V processor, and the numbers of those of its
+/// protection unit among them.
+const CSRS: u32 = 66;
+const PMPCFG0: u32 = 0x3A0;
+const PMPADDR0: u32 = 0x3B0;
 
 /// What the first stage prints when an image of the system is not the one
 /// listed, and when the list is not signed. The scenarios have no system
@@ -144,11 +165,76 @@ impl fmt::Display for Flip {
     }
 }
 
+/// A register of the protection unit, by what reads and what writes it
+/// through the debug port, and the region to select before, if it is one of
+/// those that every region has.
+struct Setting {
+    region: Option<u32>,
+    read: String,
+    write: String,
+}
+
+impl Setting {
+    /// A register of a Cortex-M processor.
+    fn word(region: Option<u32>, address: u32) -> Self {
+        Self {
+            region,
+            read: format!("m{address:x},4"),
+            write: format!("M{address:x},4:"),
+        }
+    }
+
+    /// A control register of a RISC-V processor.
+    fn csr(number: u32) -> Self {
+        let number = CSRS.saturating_add(number);
+        Self {
+            region: None,
+            read: format!("p{number:x}"),
+            write: format!("P{number:x}="),
+        }
+    }
+}
+
+/// The bits of the protection unit that are changed, each with what its
+/// change does: the whole unit, each region that tasks use, and each that
+/// none uses and that was turned off at reset.
+fn settings(target: &str) -> Vec<(String, Setting, u32)> {
+    let mut settings = Vec::new();
+    if target.starts_with("thumb") {
+        let [base, limits] = MPU_REGION;
+        settings.push(("the unit is off".into(), Setting::word(None, MPU_CTRL), 0));
+        for region in 0..REGIONS {
+            let setting = Setting::word(Some(region), limits);
+            settings.push((format!("region {region} is on or off"), setting, 0));
+        }
+        for region in 0..USED {
+            let setting = Setting::word(Some(region), base);
+            settings.push((format!("region {region} is elsewhere"), setting, 12));
+        }
+    } else {
+        for entry in 0..USED {
+            let what = format!("entry {entry} permits something else");
+            let bit = entry.saturating_mul(8);
+            settings.push((what, Setting::csr(PMPCFG0), bit));
+            let setting = Setting::csr(PMPADDR0.saturating_add(entry));
+            settings.push((format!("entry {entry} is elsewhere"), setting, 10));
+        }
+        for others in 1..4_u32 {
+            let what = format!("entry {} is on", others.saturating_mul(USED));
+            let setting = Setting::csr(PMPCFG0.saturating_add(others));
+            settings.push((what, setting, 3));
+        }
+    }
+    settings
+}
+
 /// What is done to a running system.
 #[derive(Clone, Copy)]
-enum Fault {
+enum Fault<'a> {
     /// A bit is changed.
     Bit(Flip),
+    /// A bit of a register of the protection unit is changed, at a wait.
+    Setting(&'a Setting, u32, usize),
     /// The hardware reports a failure when the processor first comes to
     /// this address.
     Failure(u32),
@@ -176,12 +262,14 @@ struct Span {
 type Allowed = fn(Verdict, &str) -> bool;
 
 // TESTS: REQ-FLT-003
-/// Makes the hardware report a failure, and changes bits in the memory of
-/// the kernel, in its image, in the images of the tasks, in the list of the
+// TESTS: REQ-MPU-006
+/// Makes the hardware report a failure, and changes bits in the registers of
+/// the protection unit, in the memory of the kernel, in its image, in the images of the tasks, in the list of the
 /// images with its signature and in the first stage of `scenario` on
 /// `board`. Prints what became of them, and returns what had an outcome
 /// that is not allowed: for a failure of the hardware, anything but the
-/// halt for it (ADR 0038); in the memory of the kernel, anything but a halt
+/// halt for it (ADR 0038); in the protection unit, anything but a halt (ADR
+/// 0043); in the memory of the kernel, anything but a halt
 /// or no difference (ADR 0024); in the image of the kernel or of a task,
 /// anything but the refusal of a bad image before anything else is printed,
 /// by the first stage or, for the trailer of a region, by the kernel (ADR
@@ -263,6 +351,25 @@ fn campaign(board: &Board, scenario: &str, worker: usize) -> Result<Vec<String>>
             }
         }
     }
+    let settings = settings(board.target);
+    let mut dice_of_settings = Dice::new(&format!("{name} settings"));
+    let mut halted = 0_usize;
+    for (what, setting, bit) in &settings {
+        let wait = dice_of_settings.wait(clean.waits);
+        let run = system.run(Some(Fault::Setting(setting, *bit, wait)), false)?;
+        if verdict(&expected, &run) == Verdict::Halted {
+            halted = halted.saturating_add(1);
+        } else {
+            let printed = difference(&expected, &run.printed);
+            failures.push(format!(
+                "{name}: protection unit: wait {wait}, {what}: {printed}"
+            ));
+        }
+    }
+    println!(
+        "{name}: registers of the protection unit, {} bits: {halted} halted",
+        settings.len()
+    );
     let mut report = |what: &str, spans: &[Span], waits: usize, allowed: Allowed| -> Result {
         let mut counts = [0_usize; 4];
         let mut unnoticed = Vec::new();
@@ -493,6 +600,7 @@ impl System<'_> {
         let (place, stops_at) = match fault {
             None => (self.idle, 0),
             Some(Fault::Bit(flip)) => (self.idle, flip.wait),
+            Some(Fault::Setting(_, _, wait)) => (self.idle, wait),
             Some(Fault::Failure(place)) => (place, 1),
         };
         let (mut waits, mut stack) = (0, 0);
@@ -515,6 +623,9 @@ impl System<'_> {
             if answer != "OK" {
                 return Err(format!("cannot make the interrupt come: {answer}").into());
             }
+        }
+        if let Some(Fault::Setting(setting, bit, _)) = fault {
+            port.change(setting, bit)?;
         }
         if let Some(Fault::Bit(Flip { address, bit, .. })) = fault {
             let held = port.ask(&format!("m{address:x},1"))?;
@@ -621,6 +732,33 @@ impl Port {
         answer.ok_or_else(|| format!("the debug port does not answer `{request}`").into())
     }
 
+    /// Changes a bit of a register of the protection unit. Fails if the
+    /// register does not hold the change.
+    fn change(&mut self, setting: &Setting, bit: u32) -> Result {
+        let Setting {
+            region,
+            read,
+            write,
+        } = setting;
+        // The bytes of a word, the lowest first.
+        let bytes = |word: u32| format!("{:08x}", word.swap_bytes());
+        if let Some(region) = region {
+            self.ask(&format!("M{MPU_RNR:x},4:{}", bytes(*region)))?;
+        }
+        let held = self.ask(read)?;
+        let word = u32::from_str_radix(&held, 16)
+            .map_err(|_| format!("cannot read a register by `{read}`: {held}"))?
+            .swap_bytes();
+        let changed = bytes(word ^ 1_u32.checked_shl(bit).ok_or("a word has 32 bits")?);
+        self.ask(&format!("{write}{changed}"))?;
+        let held = self.ask(read)?;
+        if held == changed {
+            Ok(())
+        } else {
+            Err(format!("`{write}{changed}` left {held}").into())
+        }
+    }
+
     /// Lets the machine run until it stops.
     fn resume(&mut self) -> Result<Stop> {
         Ok(match self.exchange("c")? {
@@ -665,15 +803,16 @@ impl Dice {
             }
             offset = offset.saturating_sub(u64::from(span.bytes));
         }
-        let wait = usize::try_from(self.below(waits as u64)).unwrap_or(0);
         Flip {
-            wait: if waits == 0 {
-                0
-            } else {
-                wait.saturating_add(1)
-            },
+            wait: self.wait(waits),
             address,
             bit: u32::try_from(self.below(8)).unwrap_or(0),
         }
+    }
+
+    /// One of the waits 1 to `waits`, or 0 if there are none.
+    fn wait(&mut self, waits: usize) -> usize {
+        let wait = usize::try_from(self.below(waits as u64)).unwrap_or(0);
+        wait.saturating_add(usize::from(waits > 0))
     }
 }
