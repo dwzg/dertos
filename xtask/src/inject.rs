@@ -462,7 +462,9 @@ impl System<'_> {
         let (_, waits, stack) = driven?;
         // The emulator complains that nothing waits while its clock does
         // not; that is not what the scenario prints.
-        let printed = fs::read_to_string(&output)?;
+        // A changed first stage may print anything, also what is no text.
+        let printed = fs::read(&output)?;
+        let printed = String::from_utf8_lossy(&printed);
         let printed = printed
             .lines()
             .filter(|line| !line.starts_with("qemu-system"));
