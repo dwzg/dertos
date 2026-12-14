@@ -6,6 +6,7 @@ members = [
     "boards/qemu/uart",
     "boards/qemu/i2c",
     "boards/qemu/sht45",
+    "boards/qemu/timer",
     "boards/qemu/update",
     "boards/qemu/watchdog",
     "crates/dertos-arch-cortex-m",

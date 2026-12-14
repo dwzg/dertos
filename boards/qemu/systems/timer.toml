@@ -1,0 +1,18 @@
+# The tasks of the `timer` scenario (tasks/src/bin/timer-*.rs), which only
+# the device runs. `driver` has a timer of the chip, whose interrupt
+# notifies it; `worker` computes meanwhile.
+
+[[task]]
+name = "driver"
+priority = 0
+criticality = 0
+stack = 1024
+code = 4096
+devices = [{ device = "timer", bits = 0b1 }]
+
+[[task]]
+name = "worker"
+priority = 1
+criticality = 0
+stack = 1024
+code = 4096

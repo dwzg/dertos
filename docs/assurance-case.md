@@ -76,7 +76,7 @@ about a real device.
 | Evidence | REQ-SHL-001, REQ-CTX-001, REQ-CTX-002, REQ-TSK-001, REQ-TSK-002, REQ-CLK-001, REQ-IRQ-004, REQ-MPU-001 to REQ-MPU-005, REQ-SLP-004, REQ-BUD-005; the planted faults of `xtask/src/deep.rs` |
 | Check | `cargo xtask qemu`, `cargo xtask kani`, `cargo xtask miri`, `cargo xtask stack`, `cargo xtask deep` |
 | Rests on | QEMU as a model of three processors, their timers, interrupt controllers and protection units; the manuals |
-| Open | Not proven. On the real board the UART's interrupt reaches its driver through the real interrupt controller, but the driver waits the byte out, so that an interrupt wakes a waiting task is still tested on the development machine only (ADR 0032) |
+| Open | Not proven. On the real board the interrupt of a timer wakes the task that waits for it, from sleep and from under a task that computes (scenario `timer`, ADR 0032); the emulated boards show an interrupt only while its task runs |
 
 ### C5. A description that is accepted keeps tasks apart
 

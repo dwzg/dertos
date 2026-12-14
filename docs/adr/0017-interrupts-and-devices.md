@@ -114,7 +114,8 @@ is one more reason to enter the kernel, like a system call or the timer.
   none runs is proven for the core and tested for the shell on the
   development machine. The first device does not show it either: its
   driver waits until the byte is out, so that the scenario runs there as
-  in the emulators (ADR 0032). It needs a scenario of its own.
+  in the emulators (ADR 0032). Since 2026-12-14 a scenario of the device
+  alone shows both cases with a timer of the chip (`timer`, ADR 0032).
 - The vector table of the Cortex-M shell has entries for 96 interrupt
   lines, enough for the boards at hand. A machine with more needs a
   larger number there, and nothing else.

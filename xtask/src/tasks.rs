@@ -42,6 +42,10 @@ const EXCEPTIONS: &[(&str, &str)] = &[
         "the registers of the I2C bus, which a task that has it writes to",
     ),
     (
+        "boards/qemu/timer/src/lib.rs",
+        "the registers of a timer, which a task that has it writes to",
+    ),
+    (
         "boards/qemu/watchdog/src/lib.rs",
         "the registers of the watchdog, which a task that has it writes to",
     ),

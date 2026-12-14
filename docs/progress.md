@@ -56,9 +56,9 @@ is said, it waits for the phase with real hardware.
   (ADR 0017).
 - What a fault means is declared for each task: stop, safe state, or a
   supervisor that may restart it (ADR 0018).
-- Open: an interrupt that wakes a waiting task is tested on the development
-  machine only, because the emulated device answers at once. A restart
-  renews a task, not its device or shared memory.
+- An interrupt that wakes a waiting task is tested on the development
+  machine and on the device (`timer`), because the emulated device answers
+  at once. Open: a restart renews a task, not its device or shared memory.
 
 ## Phase 4: energy (the decision is done, 2026-12-07)
 
@@ -381,6 +381,10 @@ its debug probe with probe-rs (ADR 0032).
   whose writing was cut off could otherwise be read at one start and not
   at the next, and an older one would count again. Such a record was not
   seen on the device; the test on the development machine has them.
-- Open: an interrupt that finds its task waiting, Stop 2, measured
-  currents, starting the watchdog at reset and the other monitors, write
-  protection for the first stage and for secrets. The run on the device is done by hand.
+- Done (ADR 0032, 2026-12-14): on the device an interrupt finds its task
+  waiting, while the processor sleeps and while another task computes. The
+  scenario `timer` uses one of the chip's timers for it, as a device for a
+  task; seventeen scenarios run there.
+- Open: Stop 2, measured currents, starting the watchdog at reset and the
+  other monitors, write protection for the first stage and for secrets.
+  The run on the device is done by hand.

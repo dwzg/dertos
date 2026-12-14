@@ -42,6 +42,10 @@ name = "sensor"
 required-features = ["device"]
 
 [[bin]]
+name = "timer"
+required-features = ["device"]
+
+[[bin]]
 name = "cut"
 required-features = ["device"]
 

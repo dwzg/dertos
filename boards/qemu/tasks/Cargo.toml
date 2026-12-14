@@ -12,6 +12,7 @@ dertos-qemu-uart = { path = "../uart" }
 dertos-qemu-update = { path = "../update" }
 dertos-qemu-i2c = { path = "../i2c", optional = true }
 dertos-qemu-sht45 = { path = "../sht45", optional = true }
+dertos-qemu-timer = { path = "../timer", optional = true }
 dertos-qemu-watchdog = { path = "../watchdog", optional = true }
 dertos-user = { path = "../../../crates/dertos-user" }
 
@@ -21,7 +22,7 @@ dertos-config = { path = "../../../crates/dertos-config" }
 [features]
 # The tasks of the scenarios of the device alone (`../layout.rs`): `cargo
 # xtask` turns this on when it builds for the device, and only then.
-device = ["dep:dertos-qemu-i2c", "dep:dertos-qemu-sht45", "dep:dertos-qemu-watchdog"]
+device = ["dep:dertos-qemu-i2c", "dep:dertos-qemu-sht45", "dep:dertos-qemu-timer", "dep:dertos-qemu-watchdog"]
 
 [[bin]]
 name = "watchdog-feeder"
@@ -41,6 +42,14 @@ required-features = ["device"]
 
 [[bin]]
 name = "sensor-measurer"
+required-features = ["device"]
+
+[[bin]]
+name = "timer-driver"
+required-features = ["device"]
+
+[[bin]]
+name = "timer-worker"
 required-features = ["device"]
 
 [lints]

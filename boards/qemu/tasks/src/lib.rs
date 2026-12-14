@@ -112,6 +112,14 @@ pub mod watchdog {
     }
 }
 
+/// What the interrupt of the timer sets for the `driver` of the scenario
+/// `timer`.
+#[cfg(feature = "device")]
+pub mod timer {
+    /// The time is over.
+    pub const ELAPSED: u32 = 0b1;
+}
+
 /// The tasks of the scenario `window`, as its system numbers them.
 #[cfg(feature = "device")]
 pub mod window {

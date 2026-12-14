@@ -136,10 +136,18 @@ dependencies = [
  "dertos-config",
  "dertos-qemu-i2c",
  "dertos-qemu-sht45",
+ "dertos-qemu-timer",
  "dertos-qemu-uart",
  "dertos-qemu-update",
  "dertos-qemu-watchdog",
  "dertos-user",
+]
+
+[[package]]
+name = "dertos-qemu-timer"
+version = "0.0.0"
+dependencies = [
+ "dertos-config",
 ]
 
 [[package]]

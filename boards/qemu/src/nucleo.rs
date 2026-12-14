@@ -178,10 +178,14 @@ const PINS_8_9_OF_I2C1: u32 = 0x44;
 /// data, from data to the clock rising, and the clock high and low, as
 /// the reference manual gives them for that rate.
 const I2C_100_KHZ: u32 = 0x3042_0F13;
+/// The timer that a task may have has a clock, which is the processor's.
+const TIM6EN: u32 = 1 << 4;
 /// The bus is on.
 const I2C_ON: u32 = 1;
-/// The watchdog waits while the processor is stopped for the debug probe.
+/// The watchdog waits while the processor is stopped for the debug probe,
+/// and so does the timer.
 const DBG_IWDG_STOP: u32 = 1 << 12;
+const DBG_TIM6_STOP: u32 = 1 << 4;
 /// The crystal of 32 768 Hz is on, and it runs.
 const LSEON: u32 = 1;
 const LSERDY: u32 = 1 << 1;
@@ -351,7 +355,7 @@ pub fn backup() {
 }
 
 /// Gives the processor 160 MHz, the kernel its clock, the UART its pin and
-/// its rate, and the I2C bus its pins and its rate.
+/// its rate, the I2C bus its pins and its rate, and the timer its clock.
 // IMPLEMENTS: REQ-PORT-002
 // IMPLEMENTS: REQ-SLP-005
 pub fn start() {
@@ -363,7 +367,8 @@ pub fn start() {
     clock();
     // Not waited for: what a chip without a probe does with it is of no
     // matter.
-    set(DBGMCU_APB1FZR1, DBG_IWDG_STOP, 0);
+    set(DBGMCU_APB1FZR1, DBG_IWDG_STOP | DBG_TIM6_STOP, 0);
+    set(RCC_APB1ENR1, TIM6EN, TIM6EN);
     serial();
     bus();
 }

@@ -250,6 +250,14 @@ const BOARDS: &[Board] = &[
                     line: None,
                     depth: 1,
                 },
+                // One of the basic timers (TIM6), which the board only
+                // gives its clock. Stop stops that.
+                Device {
+                    name: "timer",
+                    registers: memory(0x4000_1000, 0x400),
+                    line: Some(49),
+                    depth: 1,
+                },
             ],
             sleeps: SLEEPS,
         },
@@ -316,8 +324,9 @@ pub const SCENARIOS: &[&str] = &[
 
 /// The scenarios of the device alone: in two its watchdog is fed too late
 /// and too early, and resets the chip (ADR 0034); in one a task reads the
-/// sensor on its I2C bus (ADR 0035).
-const NUCLEO: &[&str] = &[BITTEN[0], BITTEN[1], "sensor"];
+/// sensor on its I2C bus (ADR 0035); in one the interrupt of a timer finds
+/// its task waiting (ADR 0032).
+const NUCLEO: &[&str] = &[BITTEN[0], BITTEN[1], "sensor", "timer"];
 
 /// The scenarios that end when the watchdog resets the chip.
 pub const BITTEN: &[&str] = &["watchdog", "window"];
