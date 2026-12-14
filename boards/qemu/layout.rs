@@ -85,6 +85,17 @@ impl Board {
         }
     }
 
+    /// What the program `cut` is linked into, which the debug probe loads
+    /// into the RAM of the device: the first 64 KiB are its flash.
+    pub fn cut(&self) -> Link {
+        let ram = self.machine.ram;
+        let rest = ram.base.saturating_add(64 * KIB);
+        Link {
+            flash: memory(ram.base, 64 * KIB),
+            ram: memory(rest, ram.size.saturating_sub(64 * KIB)),
+        }
+    }
+
     /// Where the first stage keeps the oldest version that may start and
     /// the version on trial, and how many bytes it has for them: from
     /// after itself to the list of the first place, in two pages of records

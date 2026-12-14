@@ -122,7 +122,10 @@ extern "C" fn dertos_init() {
     dertos_board_qemu::backup();
     installed();
     let [first, second] = PLACES.map(found);
-    match start(&mut Memory, first, second) {
+    let started = start(&mut Memory, first, second);
+    #[cfg(nucleo)]
+    dertos_qemu_update::report_again();
+    match started {
         // SAFETY: the kernel of a signed system is linked where the list
         // says its image is, and it starts there or has its vector table
         // there, as the architecture has it.
@@ -142,6 +145,22 @@ extern "C" fn dertos_init() {
 /// The first stage takes no trap: any is a failure, and nothing is started.
 #[unsafe(no_mangle)]
 extern "C" fn dertos_trap(_code: u32, _context: *mut u32) -> u32 {
+    fault()
+}
+
+/// The flash of the device reports a place that it cannot read, as one is
+/// whose writing was cut off by a loss of power: the first stage goes on,
+/// unless the place is its own (ADR 0037).
+// IMPLEMENTS: REQ-BOOT-008
+#[cfg(nucleo)]
+#[unsafe(no_mangle)]
+extern "C" fn dertos_nmi() {
+    if !dertos_qemu_update::passed_over() {
+        fault();
+    }
+}
+
+fn fault() -> ! {
     Console.text("first stage fault\n");
     exit(false)
 }

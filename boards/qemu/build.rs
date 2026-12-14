@@ -54,6 +54,14 @@ fn main() {
     fs::write(dir.join("memory.x"), board.first().to_string())
         .expect("the memory layout can be written");
     println!("cargo:rustc-link-arg-bin=first=-L{}", dir.display());
+    // The program that cuts off writes of flash on the device.
+    if device {
+        let dir = out.join("cut");
+        fs::create_dir_all(&dir).expect("a directory can be created");
+        fs::write(dir.join("memory.x"), board.cut().to_string())
+            .expect("the memory layout can be written");
+        println!("cargo:rustc-link-arg-bin=cut=-L{}", dir.display());
+    }
     println!("cargo:rerun-if-changed={}", layout::KEY);
     let key = fs::read_to_string(layout::KEY).expect("the key can be read");
     let (key, signature) = dertos_config::release::public(&key).expect("the key is a key");

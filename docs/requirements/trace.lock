@@ -818,10 +818,18 @@ TESTS = "crates/dertos-boot/src/pages.rs: fn keeping_what_is_kept_writes_nothing
 TESTS = "crates/dertos-boot/src/pages.rs: fn what_is_kept_is_read_back"
 
 [REQ-BOOT-007]
-requirement = "5e29068ba6af26bc"
+requirement = "1c57ab36265e10a4"
 IMPLEMENTS = "boards/qemu/update/src/lib.rs: fn install"
 IMPLEMENTS = "boards/qemu/update/src/lib.rs: fn installed"
 TESTS = "boards/qemu/tasks/src/bin/update-installer.rs: fn main"
+
+[REQ-BOOT-008]
+requirement = "f110a38fbc64d04e"
+IMPLEMENTS = "boards/qemu/src/bin/first.rs: fn dertos_nmi"
+IMPLEMENTS = "boards/qemu/update/src/flash.rs: fn report_again"
+IMPLEMENTS = "boards/qemu/update/src/flash.rs: fn unreadable"
+IMPLEMENTS = "boards/qemu/update/src/lib.rs: fn passed_over"
+TESTS = "boards/qemu/src/bin/cut.rs: fn dertos_init"
 
 [REQ-UPD-001]
 requirement = "2fcdb3aba281624a"

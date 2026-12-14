@@ -366,8 +366,12 @@ its debug probe with probe-rs (ADR 0032).
   page it is told to, so a system now asks, and at the next start the
   first stage writes the list of the received system. The scenario
   `update`, six starts in one run, runs on the device; sixteen do.
-- Open: a record cut off while it was written, which can stop the first
-  stage on the device, an interrupt that finds its task waiting, Stop 2,
+- Done (ADR 0037, 2026-12-14): what a loss of power leaves half written
+  may be a place that the flash cannot read. The first stage stopped
+  there, at every start; now it goes on, and the checksum or the
+  signature decides. `cargo xtask board cut` cuts off a real write and
+  starts the first stage on what is left.
+- Open: an interrupt that finds its task waiting, Stop 2,
   measured currents, starting the
   watchdog at reset and the other monitors, write protection for the
   first stage and for secrets. The run on the device is done by hand.

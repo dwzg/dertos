@@ -771,10 +771,24 @@ A system that has received a new one asks the first stage to install it \
 through a word that outlives a reset. At the next start, before it checks \
 the places, the first stage writes the list of the received system and \
 its signature to where it looks for the list of the second place, and \
-then takes the request back. A start that is cut off leaves the request, \
-and the next start writes the list again; until it is whole, the second \
-place holds no system (REQ-BOOT-001). No task is given the flash or its \
-controller."""
+then takes the request back. A start that a reset cuts off leaves the \
+request, and the next start writes the list again; a loss of power may \
+take the request with it, and then a system has to ask again. Until the \
+list is whole, the second place holds no system (REQ-BOOT-001). No task \
+is given the flash or its controller."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-BOOT-008"
+title = "A place in flash that cannot be read does not stop the first stage"
+text = """
+On a device whose flash reports a place that it cannot read, as one may \
+be whose writing a loss of power has cut off, the first stage goes on with \
+whatever it has read there: a record counts only if its checksum fits \
+(REQ-BOOT-006), and a list or an image only if the signature and the \
+digest do (REQ-BOOT-001). If the place is in the first stage itself, \
+nothing starts. The system that the first stage starts gets a flash that \
+reports such places, whatever the first stage has read before."""
 verification = ["test"]
 
 [[requirement]]

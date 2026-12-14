@@ -600,6 +600,10 @@ pub(crate) enum Tampering {
     /// The signed list of a system that lies in the second place is put
     /// where the first stage looks for the list of the first place.
     Misplaced,
+    /// Nothing is done to the system, but the first stage finds a record
+    /// of its own that the flash cannot read, because its writing was cut
+    /// off. The system must start. Only the device can do it.
+    Cut,
 }
 
 /// Runs that must end with a refusal of the first stage: the name of the
@@ -855,9 +859,9 @@ pub(crate) fn emulator(board: &Board, system: &Loaded) -> Result<Command> {
 /// stage: the emulator with the system loaded, or the debug probe once
 /// the system is in the flash of the device. Where what it prints goes is
 /// for the caller to say.
-fn runner(board: &Board, scenario: &str, system: &Loaded) -> Result<Command> {
+fn runner(board: &Board, scenario: &str, system: &Loaded, tampering: Tampering) -> Result<Command> {
     if board.name == DEVICE.name {
-        device::probe(scenario, system)
+        device::probe(scenario, system, tampering)
     } else {
         emulator(board, system)
     }
@@ -869,11 +873,21 @@ fn runner(board: &Board, scenario: &str, system: &Loaded) -> Result<Command> {
 /// emulator's exit status; the scenario with the spoiled image and every
 /// system that was tampered with must report failure.
 fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering) -> Result {
-    let expected_path = root().join(EXPECTED_DIR).join(name).with_extension("txt");
+    // A record that was cut off changes nothing of what is printed.
+    let expected = if tampering == Tampering::Cut {
+        scenario
+    } else {
+        name
+    };
+    let expected_path = root()
+        .join(EXPECTED_DIR)
+        .join(expected)
+        .with_extension("txt");
     let on_device = board.name == DEVICE.name;
     // Some scenarios of the device alone end when its watchdog resets it.
     let bites = on_device && layout::BITTEN.contains(&scenario);
-    let must_fail = scenario == SPOILED.0 || tampering != Tampering::None || bites;
+    let refused = !matches!(tampering, Tampering::None | Tampering::Cut);
+    let must_fail = scenario == SPOILED.0 || refused || bites;
     let name = format!("{} {name}", board.name);
     let system = load(board, scenario, tampering)?;
     let output = root().join(format!("target/qemu/{}.txt", name.replace(' ', "-")));
@@ -888,7 +902,7 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
     };
     let heard = output.with_extension("uart");
     let listener = on_device.then(|| Listener::new(&heard)).transpose()?;
-    let mut emulator = runner(board, scenario, &system)?
+    let mut emulator = runner(board, scenario, &system, tampering)?
         .stdout(file)
         .stderr(errors)
         .spawn()

@@ -76,11 +76,17 @@ const ON_DEVICE: &[&str] = &[
     layout::UPDATE.0,
 ];
 
+/// The run in which the first stage finds a record of its own whose
+/// writing was cut off, after which the scenario must run as ever, and the
+/// program that leaves such a record (ADR 0037).
+const CUT: (&str, &str) = ("cut", "schedule");
+
 /// Runs on the device every scenario that it can run, or `scenario`.
 pub fn check(scenario: Option<&str>) -> Result {
     let runs: Vec<&str> = ON_DEVICE
         .iter()
         .chain(DEVICE.laid_out().own)
+        .chain([&CUT.0])
         .copied()
         .collect();
     let chosen = runs
@@ -97,8 +103,12 @@ pub fn check(scenario: Option<&str>) -> Result {
         return Err(format!("{tool} is to be {version}, and is {installed}").into());
     }
     build_board(&DEVICE)?;
-    for scenario in chosen {
-        run_scenario(&DEVICE, scenario, scenario, Tampering::None)?;
+    for name in chosen {
+        if *name == CUT.0 {
+            run_scenario(&DEVICE, CUT.0, CUT.1, Tampering::Cut)?;
+        } else {
+            run_scenario(&DEVICE, name, name, Tampering::None)?;
+        }
     }
     Ok(())
 }
@@ -374,11 +384,34 @@ fn flash(scenario: &str, system: &Loaded) -> Result {
 /// What a byte of flash reads as when it is erased.
 const ERASED: u8 = 0xFF;
 
+/// How often the writing of a record is cut off, each time a little later,
+/// before it counts as never cut off in the middle. Some ten times do.
+const CUTS: usize = 60;
+
+/// Leaves a record that the flash cannot read where the first stage looks
+/// for its own: starts the program that cuts off the writing, which resets
+/// the device, until it finds such a record.
+fn cut() -> Result {
+    let program = DEVICE.release().join(CUT.0);
+    for _ in 0..CUTS {
+        let mut probe = Command::new(DEVICE.runner);
+        probe.arg("run").args(DEVICE.machine).arg(&program);
+        if probe.stdin(Stdio::null()).output()?.status.success() {
+            return Ok(());
+        }
+    }
+    Err(format!("{CUTS} writes were cut off, and the flash can read what each left").into())
+}
+
 /// The debug probe, told to start the first stage of `system`, the one
 /// of `scenario`, once all of it is in the flash of the device.
-pub fn probe(scenario: &str, system: &Loaded) -> Result<Command> {
+pub fn probe(scenario: &str, system: &Loaded, tampering: Tampering) -> Result<Command> {
     flash(scenario, system)?;
     forget()?;
+    if tampering == Tampering::Cut {
+        cut()?;
+        forget()?;
+    }
     let mut probe = Command::new(DEVICE.runner);
     // A fault is the kernel's to deal with, not the probe's.
     probe

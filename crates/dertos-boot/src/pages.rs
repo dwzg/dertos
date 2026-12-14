@@ -14,7 +14,8 @@
 //! first in it; until then the full page holds the newest record.
 //!
 //! On a device a record whose writing was cut off may also fail its
-//! reading, which the chip reports as a fault (ADR 0037).
+//! reading, which the chip reports as a fault. The program goes on with
+//! whatever was read, and the checksum decides (ADR 0037).
 
 use dertos_core::checksum;
 use dertos_core::update::Kept;

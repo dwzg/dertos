@@ -56,7 +56,7 @@ kernel decides; the board carries out (`Board` in `dertos-kernel`).
 | SM-B14 | Kernel, architecture and board code has no function pointer, no `dyn`, no `core::fmt` and no jump table; otherwise the stack bound cannot be computed and `cargo xtask stack` fails (checked) [ADR 0025] |
 | SM-B15 | The kernel's stack lies below its variables, at the start of RAM, so that an overflow leaves RAM and faults [ADR 0025, HAZ-01] |
 | SM-B16 | The first stage is at the start of flash, and that flash is locked against writing. The debug port is closed. Nothing checks the first stage itself [ADR 0029, THR-06] |
-| SM-B17 | The words that the first stage keeps can be written by the first stage only, survive a reset, and are replaced as a whole or not at all when the power fails. The first stage keeps them as a log of records in two pages (REQ-BOOT-006); the board erases and writes the pages as `dertos_boot::pages::Pages` says, and the product protects them against every other writer. On the NUCLEO-U575ZI-Q a record cut off while it was written can stop the first stage when it is read, which the product must handle or accept [ADR 0030, ADR 0037, HAZ-26] |
+| SM-B17 | The words that the first stage keeps can be written by the first stage only, survive a reset, and are replaced as a whole or not at all when the power fails. The first stage keeps them as a log of records in two pages (REQ-BOOT-006); the board erases and writes the pages as `dertos_boot::pages::Pages` says, and the product protects them against every other writer. Where the flash reports a place that it cannot read, as one may be whose writing was cut off, the first stage has a handler that goes on, as that of the NUCLEO-U575ZI-Q has (REQ-BOOT-008) [ADR 0030, ADR 0037, HAZ-26] |
 | SM-B18 | Something causes the reset that starts a trial, and the reset that ends a trial which hangs [ADR 0030] |
 | SM-B19 | The Cortex-M vector table has 96 interrupt lines; a machine with more changes that number [ADR 0017] |
 | SM-B20 | A product that needs the watchdog from the reset on has the chip start it then (on the STM32U575 an option byte), and its feeder then sets the times it needs; it decides what the system does after a reset by the watchdog, and keeps the watchdog on an oscillator that the kernel's clock does not use, or checks one against the other. On the NUCLEO-U575ZI-Q the kernel's clock counts the crystal and the watchdog the internal oscillator [ADR 0034, ADR 0036, HAZ-12, HAZ-13] |
@@ -149,7 +149,7 @@ DeRTOS does not have these. Most wait for the hardware phase.
 | No task can run again | `halt` with `NothingToRun` (REQ-SLP-003) |
 | The system in a place is not signed, is changed, or is older than allowed | The first stage does not start it. It starts the system of the other place if that one may start; otherwise none, and it says why (REQ-BOOT-001, REQ-BOOT-002, REQ-UPD-001) |
 | A system on trial does not call itself good | The system before it starts at the next start (REQ-UPD-004) |
-| The power fails during an update | The next start starts a signed system that is not older than allowed, if SM-B17 and SM-T11 hold (REQ-UPD-002, REQ-UPD-003, REQ-BOOT-006) |
+| The power fails during an update | The next start starts a signed system that is not older than allowed, if SM-B17 and SM-T11 hold (REQ-UPD-002, REQ-UPD-003, REQ-BOOT-006, REQ-BOOT-008). A request to install may be lost, and a system then asks again (REQ-BOOT-007) |
 
 ## Not known or not decided yet
 

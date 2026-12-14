@@ -149,6 +149,8 @@ pub fn decode(code: u32) -> Trap {
 // The board must provide:
 //   __stack_top, __sbss, __ebss, __sdata, __edata, __sidata   (linker script)
 //   dertos_init()                 called once from reset, to set up the kernel
+//   dertos_nmi()                  may be left out; called on an NMI, which is
+//                                 otherwise taken as a fault
 //   dertos_trap(code, context)    called on every trap with the `Context` of
 //                                 what was interrupted; returns whether to
 //                                 resume a task, whose context is then there
@@ -160,7 +162,7 @@ core::arch::global_asm!(
     .section .vector_table, "a", %progbits
     .word __stack_top
     .word dertos_reset
-    .word dertos_fault          @ NMI
+    .word dertos_nmi            @ NMI; `dertos_fault` unless the program has it
     .word dertos_fault          @ HardFault
     .word dertos_fault          @ MemManage
     .word dertos_fault          @ BusFault
@@ -245,6 +247,7 @@ dertos_interrupt:
     movs r0, #3
     b trap
 
+    .global dertos_fault
     .type dertos_fault, %function
     .thumb_func
 dertos_fault:

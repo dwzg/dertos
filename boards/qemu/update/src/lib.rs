@@ -97,8 +97,9 @@ pub fn install() {
 /// For the first stage: installs the system that was received if the
 /// system that ran has asked for it, and takes the request back. The list
 /// is written last of all that makes the system, and until it is whole the
-/// second place holds none; a start that is cut off leaves the request,
-/// and the next one writes the list again.
+/// second place holds none. A start that a reset cuts off leaves the
+/// request, and the next one writes the list again; with the power the
+/// device loses the request too, and a system has to ask again.
 // IMPLEMENTS: REQ-BOOT-007
 pub fn installed() {
     if read(INSTALL) == 0 {
@@ -193,6 +194,22 @@ pub fn erase_page(page: usize) {
         unsafe { core::ptr::write_volatile((place as *mut u32).add(word), u32::MAX) };
     }
 }
+
+/// For the first stage, when the flash reports a place that it cannot read:
+/// whether to go on with what it read there. It does unless the place is
+/// in the first stage itself. All else that the first stage reads from
+/// flash counts only if its checksum or its signature fits.
+// IMPLEMENTS: REQ-BOOT-008
+#[cfg(nucleo)]
+pub fn passed_over() -> bool {
+    flash::unreadable().is_some_and(|place| place >= KEPT)
+}
+
+/// For the first stage, before it starts a system: has the flash report
+/// to that system what it cannot read, also after a place in which the
+/// first stage has read a bit that was corrected.
+#[cfg(nucleo)]
+pub use flash::report_again;
 
 /// For the kernel image of a board: whether the first stage has something
 /// to do before the next system runs, because the system that ends has

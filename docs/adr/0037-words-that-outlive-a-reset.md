@@ -18,9 +18,12 @@ their contents through a reset. They lose them with the power, and then
 the system has said nothing. No task writes flash any more: a system that
 has received a new one asks, and at the next start the first stage writes
 its list into the second place (REQ-BOOT-007). The scenario `update`, six
-starts in one run, now runs on the device too. Still open: a record cut
-off while it was written can stop the first stage on the device when it
-is read, and protecting the flash against writes by anything else.
+starts in one run, now runs on the device too. What a loss of power
+leaves half written may be a place that the flash cannot read, which the
+chip reports by an interrupt that cannot be held back: the first stage
+takes it and goes on (REQ-BOOT-008), tried on the device with writes that
+were cut off. Still open: protecting the flash against writes by anything
+else.
 
 ## ELI5
 
@@ -63,6 +66,21 @@ memory; a running system can only ask it to.
   controller could erase the first stage and the pages where it keeps its
   words, and so let an old system start (THR-06). The chip protects pages
   only by option bytes (write protection) or TrustZone.
+- The flash keeps a code for every 16 bytes: it corrects one wrong bit,
+  and detects two, which raises the processor's non-maskable interrupt
+  (NMI). Seen on the chip on 2026-12-14, with a program that resets it at
+  a swept moment of a write (500 writes):
+  - A write that is cut off early leaves nothing, late the whole record,
+    and in between, for some ten microseconds, words of which a part is
+    written.
+  - Between a third and a half of those places fail the code. Each read of one raises one
+    NMI; when the handler has cleared the report, the read goes on with
+    some value, not always the same one.
+  - The others look like one wrong bit. They are "corrected", in some
+    cases to a word with a bit that nobody wrote, and nothing is raised.
+  - The controller keeps the first report, with its address, until it is
+    cleared. While the report of a *corrected* bit stands, a place that
+    cannot be read raises no NMI at all.
 - In the scenario `update` a task wrote the list of the received system
   into the second place, through a device `update` that was the whole
   head of that place (ADR 0030): plain memory on the emulators.
@@ -118,13 +136,35 @@ memory; a running system can only ask it to.
    the list and its signature from the page where the system received
    them (the second of the second place) to the page where it looks for
    the list of that place, erasing it first, and takes the request back.
-   A start that is cut off leaves the request, and the next one writes the
-   list again; until it is whole, the place holds no system. The device
+   A start that a reset cuts off leaves the request, and the next one
+   writes the list again. A loss of power takes the backup registers and
+   the request with them: the place then holds no system, the other one
+   starts, and a system has to ask again. The device
    `update` is gone: the task of the scenario has the words alone. What a
    task receives must still get to where the first stage installs it from;
    for a whole system that is Phase 7's (a page of memory that outlives a
    reset is one way).
-8. **`cargo xtask board` starts every run from a new device's flash.**
+8. **The first stage goes on after a place that cannot be read**
+   (REQ-BOOT-008). The vector table has an entry of its own for the NMI,
+   `dertos_nmi`, which is the fault entry unless the program has a
+   handler (`PROVIDE` in the linker script). Only the first stage of the
+   device has one: it clears the report and goes on if the place lies
+   after the first stage itself, and stops as for any fault if not, or if
+   the NMI has another cause. What it read there needs no mark: a record
+   has its checksum, a list its signature and an image its digest. That
+   covers the list of the second place too, whose writing can be cut off
+   like a record's.
+9. **Before it starts a system the first stage clears the report of a
+   corrected bit.** Otherwise one record that was cut off and never erased
+   would leave the system, at every start, with a flash that does not
+   report what it cannot read.
+10. **`cargo xtask board cut` makes such a place and starts the first
+   stage on it.** A program in the RAM of the device (`cut`) writes a
+   record with the driver of the first stage while a timer runs, which
+   resets the chip. It tries again, a little later each time, until the
+   flash reports the first place of the pages as unreadable. Then the
+   scenario `schedule` must run as ever.
+11. **`cargo xtask board` starts every run from a new device's flash.**
    The hex file covers the pages where the first stage keeps its words
    and the whole head of the second place with 0xFF, which the probe
    erases and writes; so no record and no list of an earlier run is
@@ -141,18 +181,22 @@ memory; a running system can only ask it to.
   start, so no way back (REQ-UPD-002) holds there now for systems that
   start through it. The scenarios show it at every run: the first start
   writes one record.
-- **A record cut off while it was written can stop the first stage on the
-  device.** The flash keeps a code for every 16 bytes; a place whose
-  writing was cut off can fail it, and reading it raises a fault that the
-  first stage does not handle: it waits for ever, and every later start
-  does the same. The chance is that of losing power in the tenth of a
-  millisecond that a record takes, at a start that changes what is kept.
-  Handling the fault (pass over the place, as ST's own emulation of
-  EEPROM does) is open; a watchdog does not help, the next start reads
-  the same place.
-- A bit that changes in the newest record makes it not whole, and the
-  record before counts: an older pair of numbers, which can let the
-  system of the version before start again. Nothing notices.
+- A record or a list cut off while it was written no longer stops the
+  first stage. Without the handler the run `cut` hangs in the NMI, at
+  that start and at every later one; a watchdog would not have helped.
+  With a list that was cut off, and for decision 9, this was tried by
+  hand and not made a run. That nothing starts when the place is in the
+  first stage itself was read in the code and not tried.
+- A reset in the middle of a write stands in for a loss of power. What a
+  falling supply does to the flash is not shown, and neither is an erase
+  that is cut off.
+- On the device one bit that changes in a record is corrected. Two make
+  the newest record not whole, and the record before counts: an older
+  pair of numbers, which can let the system of the version before start
+  again. Nothing notices. The emulated boards correct nothing.
+- A system has no handler of its own: a place that cannot be read in its
+  images is a fault of the task that ran, or stops the kernel. This was
+  read in the code and not tried.
 - Nothing but the first stage is meant to write flash, and on the device
   nothing but memory protection enforces it: the kernel image could, and
   the debug port is open. Write protection is an option byte of the chip
