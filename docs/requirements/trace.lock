@@ -243,6 +243,7 @@ TESTS = "crates/dertos-arch-riscv32/src/trap.rs: fn the_mirror_of_saved_register
 TESTS = "crates/dertos-kernel/src/lib.rs: fn a_change_to_one_copy_of_what_is_kept_halts_the_system"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn changed_registers_halt_the_system_when_they_are_needed"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn registers_that_are_written_anew_need_not_be_as_they_were"
+TESTS = "crates/dertos-kernel/src/lib.rs: fn the_mirror_of_how_far_the_check_has_come_is_every_bit_of_it_inverted"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn the_mirror_of_the_tables_shows_where_each_is_and_how_long"
 TESTS = "crates/dertos-kernel/src/lib.rs: fn the_mirror_of_what_is_kept_of_a_task_has_every_bit_inverted"
 TESTS = "crates/dertos-kernel/src/twice.rs: fn a_changed_bit_in_either_copy_is_noticed"

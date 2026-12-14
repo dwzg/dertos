@@ -173,11 +173,11 @@ fn part(board: &impl Board, code: &Region, (read, sum): (u32, u32), bytes: u32) 
         return Part::Changed;
     };
     let length = word(room);
-    // Whatever the length says, nothing outside the region is read.
     if length == 0 || length > room {
         return Part::Changed;
     }
-    let end = read.saturating_add(bytes).min(length);
+    // Whatever the length says, nothing outside the region is read.
+    let end = read.saturating_add(bytes).min(length).min(room);
     let sum = (read..end).fold(sum, |sum, offset| with(sum, byte(offset)));
     if end < length {
         Part::More(end, sum)
@@ -2063,6 +2063,24 @@ mod tests {
             pending: u32::MAX,
             left: u64::MAX,
             until: u64::MAX,
+        };
+        assert!(zeros.mirror() == ones && ones.mirror() == zeros);
+    }
+
+    // TESTS: REQ-KRN-004
+    #[test]
+    fn the_mirror_of_how_far_the_check_has_come_is_every_bit_of_it_inverted() {
+        let zeros = Round {
+            due: 0,
+            image: 0,
+            read: 0,
+            sum: 0,
+        };
+        let ones = Round {
+            due: u64::MAX,
+            image: usize::MAX,
+            read: u32::MAX,
+            sum: u32::MAX,
         };
         assert!(zeros.mirror() == ones && ones.mirror() == zeros);
     }
