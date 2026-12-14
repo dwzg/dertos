@@ -408,7 +408,12 @@ its debug probe with probe-rs (ADR 0032).
   protects it against writing. `cargo xtask board guarded` sets the
   protection, sees an erase refused, runs an update and takes the
   protection back. A product sets it; here it stays off.
-- Open: measured currents, starting the watchdog at reset and the
-  other monitors, protection of the words that the first stage keeps and
+- Done (ADR 0041, 2026-12-14): a system runs while the chip starts its
+  watchdog at every reset, so that what hangs before the first feeding is
+  ended too. The first stage runs at 160 MHz for it: every system on the
+  device starts four to seven seconds sooner. `cargo xtask board watched`
+  sets the option byte, shows it and puts it back. A product sets it.
+- Open: measured currents, the monitors of the supply and of the memory,
+  protection of the words that the first stage keeps and
   of secrets.
   The run on the device is done by hand.

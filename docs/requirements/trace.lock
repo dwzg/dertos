@@ -988,6 +988,12 @@ IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn counter"
 TESTS = "boards/qemu/src/bin/alone.rs: fn dertos_init"
 TESTS = "boards/qemu/tasks/src/bin/clocks-feeder.rs: fn main"
 
+[REQ-WDG-003]
+requirement = "c963bfe3e54afbd7"
+IMPLEMENTS = "boards/qemu/src/bin/first.rs: fn dertos_init"
+IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn watched"
+TESTS = "xtask/src/device.rs: fn watched"
+
 [REQ-SNS-001]
 requirement = "5a96114dc76fbf02"
 IMPLEMENTS = "boards/qemu/i2c/src/lib.rs: fn read"

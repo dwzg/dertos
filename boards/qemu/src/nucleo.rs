@@ -81,6 +81,10 @@ const PWR_CR1: usize = 0x4602_0800;
 const PWR_VOSR: usize = 0x4602_080C;
 const PWR_DBPR: usize = 0x4602_0828;
 const FLASH_ACR: usize = 0x4002_2000;
+/// The option bytes as they are loaded, and the bit that says that
+/// software starts the watchdog, and not the reset.
+const FLASH_OPTR: usize = 0x4002_2040;
+const IWDG_SW: u32 = 1 << 16;
 const FLASH_ECCR: usize = 0x4002_2030;
 const ICACHE_CR: usize = 0x4003_0400;
 const GPIOA_MODER: usize = 0x4202_0000;
@@ -375,15 +379,39 @@ pub fn backup() {
     set(RCC_APB3ENR, RTCAPBEN, RTCAPBEN);
 }
 
+/// Gives the processor 160 MHz, unless it has them. The first stage calls
+/// this too, which at the 4 MHz that the chip starts with would take some
+/// seconds (ADR 0041). It leaves the instruction cache off: the cache would
+/// show the first stage what was in the flash before it wrote there.
+pub fn quick() {
+    if !is_quick() {
+        set(RCC_AHB3ENR, PWREN, PWREN);
+        // The loop is off, so its factors may be written.
+        write(RCC_PLL1DIVR, PLL1_TIMES_80_BY_2);
+        fast();
+    }
+}
+
+/// Whether the processor runs on the loop, at 160 MHz.
+fn is_quick() -> bool {
+    // SAFETY: as in `set`.
+    unsafe { core::ptr::read_volatile(RCC_CFGR1 as *const u32) & SWS == SWS_PLL1 }
+}
+
+/// Whether the chip starts its watchdog at every reset, which is one of
+/// its option bytes (ADR 0041).
+// IMPLEMENTS: REQ-WDG-003
+pub fn watched() -> bool {
+    // SAFETY: as in `set`.
+    unsafe { core::ptr::read_volatile(FLASH_OPTR as *const u32) & IWDG_SW == 0 }
+}
+
 /// Gives the processor 160 MHz, the kernel its clock, the UART its pin and
 /// its rate, the I2C bus its pins and its rate, and the timer its clock.
 // IMPLEMENTS: REQ-PORT-002
 // IMPLEMENTS: REQ-SLP-005
 pub fn start() {
-    set(RCC_AHB3ENR, PWREN, PWREN);
-    // The loop is off, so its factors may be written.
-    write(RCC_PLL1DIVR, PLL1_TIMES_80_BY_2);
-    fast();
+    quick();
     set(ICACHE_CR, ICACHE_ON, ICACHE_ON);
     clock();
     // Not waited for: what a chip without a probe does with it is of no
@@ -414,8 +442,7 @@ pub fn sleep(depth: usize) {
 /// oscillator that it started on, and takes Stop 2 back.
 // IMPLEMENTS: REQ-SLP-005
 pub fn awake() {
-    // SAFETY: as in `set`.
-    if unsafe { core::ptr::read_volatile(RCC_CFGR1 as *const u32) } & SWS != SWS_PLL1 {
+    if !is_quick() {
         fast();
         change(PWR_CR1, LPMS, 0);
     }

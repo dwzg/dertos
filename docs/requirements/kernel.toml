@@ -954,6 +954,19 @@ so."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-WDG-003"
+title = "On the device, a system starts while the chip runs the watchdog from the reset on"
+text = """
+Where the option bytes of the STM32U575 have the chip start its independent \
+watchdog at every reset, the first stage has the watchdog wait for 4000 \
+thousandths of a second before it does anything else. A system whose task \
+feeds the watchdog then runs as it does on a chip that leaves the start to \
+software (REQ-WDG-001), and the chip is reset if nothing feeds the watchdog \
+within that time. Where the option bytes leave the start to software, the \
+first stage does not start the watchdog."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-SNS-001"
 title = "On the device, a task reads the sensor and keeps only answers that can be right"
 text = """

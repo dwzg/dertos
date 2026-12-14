@@ -28,9 +28,10 @@
 //! Stop, so one run goes without it: the chip is started, left alone, and
 //! asked afterwards how long it slept (`alone`).
 //!
-//! One run is made only when it is asked for by name (`guarded`): it has
-//! the chip protect the first stage against writing, and takes that back
-//! (ADR 0040).
+//! Two runs are made only when they are asked for by name, because they
+//! change settings of the chip that outlive the loss of power, and put them
+//! back: `guarded` has the chip protect the first stage against writing
+//! (ADR 0040), `watched` has it start its watchdog at reset (ADR 0041).
 
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -97,6 +98,11 @@ const ALONE: &str = "alone";
 /// installs a system (ADR 0040).
 const GUARDED: (&str, &str) = ("guarded", layout::UPDATE.0);
 
+/// The run with the watchdog started by the reset, its scenario, in which
+/// a task feeds the watchdog until it sees another hang, and one in which
+/// nobody feeds it (ADR 0041).
+const WATCHED: (&str, &str, &str) = ("watched", "watchdog", "schedule");
+
 /// How long the chip is left alone: that program waits for a second, is in
 /// Standby for half a one and sleeps for one, or the watchdog ends it
 /// after four.
@@ -117,20 +123,16 @@ pub fn check(scenario: Option<&str>) -> Result {
         .chain([&CUT.0, &ALONE])
         .copied()
         .collect();
-    let chosen = runs
-        .iter()
-        .chain([&GUARDED.0])
-        .filter(|name| scenario.map_or(**name != GUARDED.0, |one| one == **name));
-    let chosen: Vec<_> = chosen.collect();
-    if chosen.is_empty() {
-        return Err(format!(
-            "the {} runs: {}, and {}",
-            DEVICE.name,
-            runs.join(", "),
-            GUARDED.0
-        )
-        .into());
-    }
+    let on_request = [GUARDED.0, WATCHED.0];
+    let chosen = match scenario {
+        None => runs.clone(),
+        Some(one) if runs.contains(&one) || on_request.contains(&one) => vec![one],
+        Some(_) => {
+            let (runs, on_request) = (runs.join(", "), on_request.join(", "));
+            let name = DEVICE.name;
+            return Err(format!("the {name} runs: {runs}; on request: {on_request}").into());
+        }
+    };
     let (version, tool) = (pinned(TOOL)?, DEVICE.runner);
     let installed = capture(&root(), tool, &["--version"])?;
     if version.is_empty() || !installed.contains(&version) {
@@ -139,16 +141,19 @@ pub fn check(scenario: Option<&str>) -> Result {
     }
     build_board(&DEVICE)?;
     for name in chosen {
-        if *name == ALONE {
+        if name == ALONE {
             alone()?;
-        } else if *name == CUT.0 {
+        } else if name == CUT.0 {
             run_scenario(&DEVICE, CUT.0, CUT.1, Tampering::Cut)?;
-        } else if *name == GUARDED.0 {
-            // What a run that was cut off has left is taken back first.
-            guard(false)?;
-            run_scenario(&DEVICE, GUARDED.1, GUARDED.1, Tampering::None)?;
-            let ran = guarded();
-            guard(false)?;
+        } else if on_request.contains(&name) {
+            // What a run that was cut off has left is put back first.
+            delivered()?;
+            let ran = if name == GUARDED.0 {
+                guarded()
+            } else {
+                watched()
+            };
+            delivered()?;
             ran?;
         } else {
             run_scenario(&DEVICE, name, name, Tampering::None)?;
@@ -456,6 +461,11 @@ const FLASH_STATUS: &str = "0x40022020";
 const FLASH_CONTROL: &str = "0x40022028";
 const FLASH_GUARDED: &str = "0x40022058";
 
+/// The other option bytes, and the bit of them that says that software
+/// starts the watchdog, and not the reset.
+const FLASH_CHOSEN: &str = "0x40022040";
+const WATCHDOG_BY_SOFTWARE: u32 = 1 << 16;
+
 /// The words that unlock the control register, and the option bytes.
 const FLASH_KEYS: [u32; 2] = [0x4567_0123, 0xCDEF_89AB];
 const FLASH_OPTION_KEYS: [u32; 2] = [0x0819_2A3B, 0x4C5D_6E7F];
@@ -474,10 +484,8 @@ const FLASH_OPTIONS: u32 = 1 << 17;
 const FLASH_LOAD: u32 = 1 << 27;
 const FLASH_LOCKED: u32 = 1 << 31;
 
-/// No area, as the chip is delivered, and the first page alone, which is
-/// the first stage. The topmost bit is one in both: written as zero it
-/// would make the area one that cannot be taken back.
-const NO_PAGE: u32 = 0xFF80_FFFF;
+/// The first page alone, which is the first stage. The topmost bit is one:
+/// written as zero it would make the area one that cannot be taken back.
 const FIRST_PAGE: u32 = 0xFF80_FF80;
 
 /// Unlocks the flash controller of the device.
@@ -497,28 +505,16 @@ fn flash_done() -> Result<u32> {
     Ok(read(FLASH_STATUS)? & FLASH_ERRORS)
 }
 
-/// Has the chip protect the first stage against writing, or no longer. It
-/// is an option byte, which outlives the loss of power, so it is written
-/// only if it is another, and only from one of the two to the other.
-fn guard(on: bool) -> Result {
-    let (from, to) = if on {
-        (NO_PAGE, FIRST_PAGE)
-    } else {
-        (FIRST_PAGE, NO_PAGE)
-    };
-    let is = read(FLASH_GUARDED)?;
-    if is == to {
-        return Ok(());
-    }
-    if is != from {
-        return Err(format!("pages are protected that are not ours: {is:#x}").into());
-    }
+/// Writes `to` into the option register at `address`, and has the chip
+/// load it, which resets the chip. It outlives the loss of power, until
+/// [`delivered`] puts it back.
+fn option(address: &str, to: u32) -> Result {
     unlock()?;
     for key in FLASH_OPTION_KEYS {
         write(FLASH_OPTION_KEY, key)?;
     }
-    write(FLASH_GUARDED, to)?;
-    let taken = read(FLASH_GUARDED)?;
+    write(address, to)?;
+    let taken = read(address)?;
     if taken != to {
         return Err(format!("{to:#x} was to be written, and {taken:#x} would be").into());
     }
@@ -531,11 +527,44 @@ fn guard(on: bool) -> Result {
     // is what is loaded then.
     write(FLASH_CONTROL, FLASH_LOAD).ok();
     thread::sleep(LAST_BYTES);
-    let loaded = read(FLASH_GUARDED)?;
+    let loaded = read(address)?;
     if loaded != to {
         return Err(format!("{to:#x} was written, and {loaded:#x} is loaded").into());
     }
     Ok(())
+}
+
+/// The program that puts back what [`option`] has written, and how often
+/// it is started before it counts as failed: one start puts back, and the
+/// next ends well because there is nothing left to do. A reset by the
+/// watchdog in between costs one more.
+const DELIVERED: &str = "delivered";
+const STARTS: usize = 20;
+
+/// Where the watchdog is told to wait while a debugger holds the
+/// processor, which the chip remembers over resets.
+const WAITS_FOR_DEBUGGER: &str = "0xE0044008";
+const WATCHDOG_WAITS: u32 = 1 << 12;
+
+/// Puts the two settings of the chip that the runs on request change back
+/// to what it is delivered with, also while the watchdog resets it again
+/// and again.
+fn delivered() -> Result {
+    let program = DEVICE.release().join(DELIVERED);
+    for _ in 0..STARTS {
+        // A help, and no need: the program also got through without.
+        write(WAITS_FOR_DEBUGGER, WATCHDOG_WAITS).ok();
+        let mut probe = Command::new(DEVICE.runner);
+        probe.arg("run").args(DEVICE.machine).arg(&program);
+        if probe.stdin(Stdio::null()).output()?.status.success() {
+            return Ok(());
+        }
+    }
+    let name = GUARDED.0;
+    Err(format!(
+        "the settings of the chip are not put back; `cargo xtask board {name}` tries again"
+    )
+    .into())
 }
 
 /// Whether the flash controller refuses to erase page `page` of the first
@@ -551,12 +580,13 @@ fn refuses(page: u32) -> Result<bool> {
     Ok(errors & FLASH_REFUSED != 0)
 }
 
-/// Protects the first stage, which is in the flash already, sees that the
-/// chip refuses to erase it and does not refuse the pages in which it keeps
-/// its words, and runs the scenario, in which it writes them.
+/// Puts the first stage into the flash and protects it, sees that the chip
+/// refuses to erase it and does not refuse the pages in which it keeps its
+/// words, and runs the scenario, in which it writes them.
 // TESTS: REQ-BOOT-009
 fn guarded() -> Result {
-    guard(true)?;
+    run_scenario(&DEVICE, GUARDED.1, GUARDED.1, Tampering::None)?;
+    option(FLASH_GUARDED, FIRST_PAGE)?;
     let name = format!("{} {}", DEVICE.name, GUARDED.0);
     if !refuses(0)? {
         return Err(format!("{name}: the first stage could be erased").into());
@@ -565,6 +595,55 @@ fn guarded() -> Result {
         return Err(format!("{name}: the first stage cannot write its words").into());
     }
     run_scenario(&DEVICE, GUARDED.0, GUARDED.1, Tampering::Guarded)
+}
+
+/// What the first stage has the watchdog count down from, in thousandths
+/// of a second, before the first feeding, and the register that says it.
+/// The chip has it count from 4095, eight times as fast.
+const FIRST_FEED: u32 = 4000;
+const WATCHDOG_COUNTS: &str = "0x40003008";
+
+/// How long a system that does not feed the watchdog is left to itself,
+/// which is longer than that.
+const UNFED: Duration = Duration::from_secs(6);
+
+/// Has the chip start its watchdog at reset. A system that does not feed
+/// it, and that stops at its first line because no debugger takes it, is
+/// then reset, and was not before. The system in which a task feeds it runs
+/// as ever. Each is in the flash before: the probe cannot write there while
+/// the watchdog resets the chip.
+// TESTS: REQ-WDG-003
+fn watched() -> Result {
+    let (name, fed, unfed) = WATCHED;
+    let of_device = format!("{} {name}", DEVICE.name);
+    let watch = || option(FLASH_CHOSEN, read(FLASH_CHOSEN)? & !WATCHDOG_BY_SOFTWARE);
+    let resets = || -> Result<bool> {
+        forget()?;
+        write(STOPS_AT, 0)?;
+        write(HELD, LET_GO)?;
+        thread::sleep(UNFED);
+        bitten()
+    };
+    run_scenario(&DEVICE, unfed, unfed, Tampering::None)?;
+    let reset = [&["reset"], DEVICE.machine].concat();
+    run(&root(), DEVICE.runner, &reset)?;
+    if resets()? {
+        return Err(format!("{of_device}: something else has started the watchdog").into());
+    }
+    watch()?;
+    if !resets()? {
+        return Err(format!("{of_device}: a system that does not feed was not reset").into());
+    }
+    let given = read(WATCHDOG_COUNTS)?;
+    if given != FIRST_FEED {
+        return Err(
+            format!("{of_device}: the first stage has left the watchdog at {given}").into(),
+        );
+    }
+    delivered()?;
+    run_scenario(&DEVICE, fed, fed, Tampering::None)?;
+    watch()?;
+    run_scenario(&DEVICE, name, fed, Tampering::Watched)
 }
 
 /// Has the device sleep for a second in its deepest sleep without the
@@ -608,7 +687,9 @@ fn alone() -> Result {
 /// The debug probe, told to start the first stage of `system`, the one
 /// of `scenario`, once all of it is in the flash of the device.
 pub fn probe(scenario: &str, system: &Loaded, tampering: Tampering) -> Result<Command> {
-    flash(scenario, system)?;
+    if tampering != Tampering::Watched {
+        flash(scenario, system)?;
+    }
     forget()?;
     if tampering == Tampering::Cut {
         cut()?;
@@ -620,8 +701,8 @@ pub fn probe(scenario: &str, system: &Loaded, tampering: Tampering) -> Result<Co
         .arg("run")
         .args(DEVICE.machine)
         .arg("--no-catch-hardfault");
-    // What is protected cannot be written again, and need not be.
-    if tampering == Tampering::Guarded {
+    // What is there already cannot be written again, and need not be.
+    if matches!(tampering, Tampering::Guarded | Tampering::Watched) {
         probe.arg("--preverify");
     }
     // The scenario of an update resets the device between its systems,

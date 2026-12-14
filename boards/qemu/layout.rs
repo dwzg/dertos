@@ -85,7 +85,7 @@ impl Board {
         }
     }
 
-    /// What the program `cut` is linked into, which the debug probe loads
+    /// What the programs `cut` and `delivered` are linked into, which the debug probe loads
     /// into the RAM of the device: the first 64 KiB are its flash.
     pub fn cut(&self) -> Link {
         let ram = self.machine.ram;

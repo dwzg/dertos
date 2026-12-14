@@ -115,11 +115,25 @@ fn why(refusal: Refusal) -> &'static str {
     }
 }
 
+/// How long the watchdog waits, in thousandths of a second, where the
+/// chip has started it at reset (ADR 0041): for this program, for the start
+/// of the kernel and until the task that feeds the watchdog first runs.
+/// That task sets its own times. The chip alone gives half a second.
+#[cfg(nucleo)]
+const FIRST_FEED: u16 = 4000;
+
 // IMPLEMENTS: REQ-BOOT-005
+// IMPLEMENTS: REQ-WDG-003
 #[unsafe(no_mangle)]
 extern "C" fn dertos_init() {
     #[cfg(nucleo)]
-    dertos_board_qemu::backup();
+    {
+        if dertos_board_qemu::watched() {
+            dertos_qemu_watchdog::start(FIRST_FEED, 0);
+        }
+        dertos_board_qemu::backup();
+        dertos_board_qemu::quick();
+    }
     installed();
     let [first, second] = PLACES.map(found);
     let started = start(&mut Memory, first, second);

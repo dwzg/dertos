@@ -5,7 +5,7 @@ tested there; the kernel is unchanged.
 
 ## TL;DR
 
-The independent watchdog of the STM32U575 is a device like the UART. A system's description gives it to one task. That task starts the watchdog with a longest and an earliest time between two feedings, and feeds it when its own checks pass. Fed too late or too early, the watchdog resets the chip. The kernel neither starts nor feeds it. Two scenarios that only the device runs show both ways: in `watchdog` a task hangs, its signs of life stop, the feeder stops feeding, and the chip resets. In `window` the signs come too fast, the feeder feeds too early, and the chip resets. `cargo xtask board` reads from the chip that the watchdog caused the reset, and that it caused none in any other scenario. Still open: starting the watchdog at reset (a setting of the chip that the product makes). The oscillator that the watchdog counts is no longer the kernel's (ADR 0036), and a task can compare the two (ADR 0039).
+The independent watchdog of the STM32U575 is a device like the UART. A system's description gives it to one task. That task starts the watchdog with a longest and an earliest time between two feedings, and feeds it when its own checks pass. Fed too late or too early, the watchdog resets the chip. The kernel neither starts nor feeds it. Two scenarios that only the device runs show both ways: in `watchdog` a task hangs, its signs of life stop, the feeder stops feeding, and the chip resets. In `window` the signs come too fast, the feeder feeds too early, and the chip resets. `cargo xtask board` reads from the chip that the watchdog caused the reset, and that it caused none in any other scenario. Starting the watchdog at reset is a setting of the chip that the product makes; that a system runs with it is shown since ADR 0041. The oscillator that the watchdog counts is no longer the kernel's (ADR 0036), and a task can compare the two (ADR 0039).
 
 ## ELI5
 
@@ -72,8 +72,8 @@ A watchdog is an alarm clock that restarts the device unless somebody presses it
    resets. Afterwards it reads whether the watchdog caused one. It must
    have in the two scenarios above and must not have in any other.
 7. **Not now:**
-   - Starting the watchdog at reset. That is an option byte, which the
-     project does not change without the user, and which a product sets.
+   - Starting the watchdog at reset. That is an option byte, which a
+     product sets (since then: ADR 0041).
    - The early warning that the watchdog can give before it resets.
    - What a system does after a watchdog reset: the board does not yet
      read or report the cause.

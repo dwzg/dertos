@@ -106,7 +106,7 @@ about a real device.
 | Evidence | REQ-KRN-003, REQ-KRN-004, REQ-IMG-001 to REQ-IMG-004, REQ-CHK-001, REQ-CHK-002; bits changed in running systems: none in the kernel's memory went unnoticed and changed what the system did (ADR 0024, ADR 0026) |
 | Check | `cargo xtask inject`, `cargo xtask qemu` (scenarios `image`, `check`), `cargo xtask deep` |
 | Rests on | A board that keeps its own values the same way (SM-B10) and whose `halt` reaches the safe state (SM-B3) |
-| Open | Small samples of single bits, changed while the processor waits. Not found: the same change in both copies, the kernel's stack, the memory of tasks. A watchdog on the device that a task feeds, tested there (ADR 0034); a task there can compare the watchdog's clock with the kernel's (ADR 0039); no supply monitor, no memory test, no read-back of registers (SM-P3 to SM-P5): HAZ-14 and HAZ-15 are open, and HAZ-12 and HAZ-13 in part |
+| Open | Small samples of single bits, changed while the processor waits. Not found: the same change in both copies, the kernel's stack, the memory of tasks. A watchdog on the device that a task feeds, tested there (ADR 0034); which the chip can start at reset (ADR 0041); a task there can compare the watchdog's clock with the kernel's (ADR 0039); no supply monitor, no memory test, no read-back of registers (SM-P3 to SM-P5): HAZ-14 and HAZ-15 are open, and HAZ-12 and HAZ-13 in part |
 
 ### C8. Only a released system starts, and an update does no harm
 

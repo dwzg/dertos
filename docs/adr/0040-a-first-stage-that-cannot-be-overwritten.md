@@ -39,9 +39,8 @@ A small guard program checks every new program before the device may use it. If 
 4. **It is not set while DeRTOS is developed**: every run on the device
    writes a first stage. A run of its own, `cargo xtask board guarded`,
    sets it and takes it back, and is made only when it is asked for by
-   name. It writes the register only if it holds one of the two values that
-   this run knows, and begins by taking back what a run that was cut off
-   has left.
+   name. It begins by taking back what a run that was cut off has left. A
+   program in the RAM of the chip takes it back (ADR 0041).
 
 ## Evidence
 
