@@ -26,7 +26,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::{
-    BOARDS, Check, DEVICE_CRATES, JOBS, MIRI_TESTED, Result, SAFE_TESTED, each, jobs, root, run,
+    BOARDS, Check, DEVICE_CRATES, JOBS, MIRI_TESTED, Result, SAFE_TESTED, each, git_limit, jobs,
+    root, run,
 };
 
 const COPIES_DIR: &str = "target/deep";
@@ -1133,6 +1134,7 @@ fn outcome(dir: &Path, program: &str, args: &[&str]) -> Result<(bool, String)> {
         .args(args)
         .current_dir(dir)
         .env(JOBS, "1")
+        .envs([git_limit()])
         .output()
         .map_err(|error| format!("cannot run {program}: {error}"))?;
     let printed = [output.stdout, output.stderr].concat();

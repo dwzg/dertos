@@ -1103,6 +1103,16 @@ fn each<T: Sync, R: Send>(
     Ok(all.into_iter().map(|(_, result)| result).collect())
 }
 
+/// What keeps git, which the Lean build calls in the packages that it uses,
+/// from taking the repository of this project for one of them. A package
+/// whose own repository is damaged would otherwise have its remote set and
+/// its files checked out here (it happened: a system clears old folders
+/// from a temporary directory). Git does not look above this directory.
+fn git_limit() -> (&'static str, PathBuf) {
+    let packages = root().join("proofs/.lake/packages");
+    ("GIT_CEILING_DIRECTORIES", packages)
+}
+
 fn run(dir: &Path, program: &str, args: &[&str]) -> Result {
     run_with(dir, program, args, &[])
 }
@@ -1112,6 +1122,7 @@ fn run_with(dir: &Path, program: &str, args: &[&str], env: &[(&str, &str)]) -> R
     println!("$ {program} {}", args.join(" "));
     let status = Command::new(program)
         .args(args)
+        .envs([git_limit()])
         .envs(env.iter().copied())
         .current_dir(dir)
         .status()
