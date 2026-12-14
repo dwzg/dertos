@@ -64,8 +64,10 @@ A watchdog is an alarm clock that restarts the device unless somebody presses it
      time of 100 ms. The worker then hangs, the feeder stops at 230 ms,
      and the chip resets.
    - `window`: with an earliest time of 10 ms, a sign of life 5 ms after
-     the one before is fed, and the chip resets within the same millisecond. With the window
-     off, that system runs to its end, which fails the scenario.
+     the one before is fed, and the chip resets within the same
+     millisecond. The feeder computes meanwhile and calls no kernel: at
+     first the kernel printed one more line there, and in some runs the
+     reset came before it (seen 2026-12-14). With the window off, that system runs to its end, which fails the scenario.
 6. **The chip says what reset it.** The probe stops the processor at its
    first instruction after a reset and gives up. Before every run,
    `cargo xtask board` tells the chip to forget the causes of its

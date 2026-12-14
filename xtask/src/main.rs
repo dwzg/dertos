@@ -949,7 +949,13 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
     let expected = fs::read(expected_path)?;
     if !device::merged(&expected, printed.as_bytes(), &sent) {
         let sent = String::from_utf8_lossy(&sent);
-        return Err(format!("{name}: unexpected output:\n{printed}{sent}").into());
+        // What the debug probe said is all there is if nothing was printed.
+        let said = if on_device {
+            fs::read_to_string(output.with_extension("log"))?
+        } else {
+            String::new()
+        };
+        return Err(format!("{name}: unexpected output:\n{printed}{sent}{said}").into());
     }
     if status.success() == must_fail {
         return Err(format!("{name}: the scenario reported the wrong outcome ({status})").into());

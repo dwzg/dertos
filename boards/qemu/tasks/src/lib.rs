@@ -96,13 +96,13 @@ pub mod watchdog {
     const TIMEOUT: u16 = 100;
     const EARLIEST: u16 = 10;
 
-    /// Starts the watchdog and feeds it at each sign of life of `worker`
-    /// that comes in time. At the first that does not, it stops, and the
-    /// watchdog is fed no more.
-    pub fn feeder() -> ! {
+    /// Starts the watchdog and feeds it at each of the first `signs` signs
+    /// of life of `worker` that come in time. At the first that does not,
+    /// the task stops, and the watchdog is fed no more.
+    pub fn feed(signs: usize) {
         dertos_qemu_watchdog::start(TIMEOUT, EARLIEST);
         let mut due = 0_u64;
-        loop {
+        for _ in 0..signs {
             due = due.saturating_add(PERIOD);
             match crate::receive_until_ms(due.saturating_add(GRACE)) {
                 Some(Received::Notifications(ALIVE)) => dertos_qemu_watchdog::feed(),
