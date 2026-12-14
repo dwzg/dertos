@@ -238,8 +238,8 @@ memory; a running system can only ask it to.
 - The first stage is 300 bytes larger: 6.2 KiB on the Cortex-M33, of 8.
 - Nothing but the first stage is meant to write flash, and on the device
   nothing but memory protection enforces it: the kernel image could, and
-  the debug port is open. Write protection is an option byte of the chip
-  (ADR 0032).
+  the debug port is open. The chip can protect the page of the first stage
+  (ADR 0040), but not the two of its words, which it has to write.
 - The scenario `update` runs on the device as on the emulators: sixteen
   scenarios run there. Each install erases a page of the second place and
   writes about 180 records.

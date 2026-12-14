@@ -127,8 +127,9 @@ changed in the field.
 - **Nothing protects the first stage.** Whoever can write flash can
   write a first stage that checks nothing, or one with another key. On a
   device the first stage lies in flash that is locked against writing,
-  and the debug port is closed (hardware phase). On the emulators it
-  stands in for that and proves nothing about it.
+  and the debug port is closed. On the emulators it stands in for that
+  and proves nothing about it. Since ADR 0040 the first is shown on the
+  device.
 - **Nothing checks the first stage.** Of 225 bits changed in it, a third
   made it refuse a good system or stop, a third made no difference, and
   a third hung the machine. None was seen to start a system that then

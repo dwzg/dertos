@@ -807,6 +807,18 @@ reports such places, whatever the first stage has read before."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-BOOT-009"
+title = "On the device, the first stage works while the chip protects it against writing"
+text = """
+On the NUCLEO-U575ZI-Q the first stage lies alone in the first page of the \
+flash, and nothing that it writes lies there. While the option bytes of the \
+chip protect that page against writing, the chip refuses to erase it, and \
+the first stage still keeps its words, installs a system that asks for it, \
+and starts the system that is to start (REQ-BOOT-005, REQ-BOOT-006, \
+REQ-BOOT-007)."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-UPD-001"
 title = "Only a system that is there and not older than allowed starts"
 text = """

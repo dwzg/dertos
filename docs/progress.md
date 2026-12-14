@@ -103,8 +103,8 @@ is said, it waits for the phase with real hardware.
   update is decided by a proven function of the core, so that an older one
   never comes back and a loss of power never leaves a device that does not
   start (ADR 0030).
-- Open: nothing protects the first stage or the words it keeps; nothing
-  installs a whole system yet; the key on the emulated boards is a public
+- Open: nothing protects the first stage (since then: ADR 0040, below) or
+  the words it keeps; nothing installs a whole system yet; the key on the emulated boards is a public
   test key, and a real one belongs in a hardware module. A service that
   keeps keys for one task comes with the first protocol, in phase 7.
 
@@ -404,6 +404,11 @@ its debug probe with probe-rs (ADR 0032).
   kernel's clock; if the two do not agree, the system goes to its safe
   state. Tried on the device with either clock failing for real. The
   scenario `clocks` runs there alone, the nineteenth.
+- Done (ADR 0040, 2026-12-14): the first stage works while the chip
+  protects it against writing. `cargo xtask board guarded` sets the
+  protection, sees an erase refused, runs an update and takes the
+  protection back. A product sets it; here it stays off.
 - Open: measured currents, starting the watchdog at reset and the
-  other monitors, write protection for the first stage and for secrets.
+  other monitors, protection of the words that the first stage keeps and
+  of secrets.
   The run on the device is done by hand.

@@ -99,7 +99,9 @@ impl Board {
     /// Where the first stage keeps the oldest version that may start and
     /// the version on trial, and how many bytes it has for them: from
     /// after itself to the list of the first place, in two pages of records
-    /// (ADR 0037).
+    /// (ADR 0037). The page of the first stage itself is not among them, so
+    /// a chip can protect it against writing (ADR 0040).
+    // IMPLEMENTS: REQ-BOOT-009
     pub fn kept(&self) -> (u32, u32) {
         let begin = self.machine.flash.base.saturating_add(FIRST);
         (begin, self.list(0).0.saturating_sub(begin))

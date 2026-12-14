@@ -27,6 +27,10 @@
 //! While the probe is connected it keeps the clocks of the chip on in
 //! Stop, so one run goes without it: the chip is started, left alone, and
 //! asked afterwards how long it slept (`alone`).
+//!
+//! One run is made only when it is asked for by name (`guarded`): it has
+//! the chip protect the first stage against writing, and takes that back
+//! (ADR 0040).
 
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -88,6 +92,11 @@ const CUT: (&str, &str) = ("cut", "schedule");
 /// of the first stage (ADR 0036).
 const ALONE: &str = "alone";
 
+/// The run with the first stage protected against writing, and its
+/// scenario, in which the first stage writes the words that it keeps and
+/// installs a system (ADR 0040).
+const GUARDED: (&str, &str) = ("guarded", layout::UPDATE.0);
+
 /// How long the chip is left alone: that program waits for a second, is in
 /// Standby for half a one and sleeps for one, or the watchdog ends it
 /// after four.
@@ -110,10 +119,17 @@ pub fn check(scenario: Option<&str>) -> Result {
         .collect();
     let chosen = runs
         .iter()
-        .filter(|name| scenario.is_none_or(|one| one == **name));
+        .chain([&GUARDED.0])
+        .filter(|name| scenario.map_or(**name != GUARDED.0, |one| one == **name));
     let chosen: Vec<_> = chosen.collect();
     if chosen.is_empty() {
-        return Err(format!("the {} runs: {}", DEVICE.name, runs.join(", ")).into());
+        return Err(format!(
+            "the {} runs: {}, and {}",
+            DEVICE.name,
+            runs.join(", "),
+            GUARDED.0
+        )
+        .into());
     }
     let (version, tool) = (pinned(TOOL)?, DEVICE.runner);
     let installed = capture(&root(), tool, &["--version"])?;
@@ -127,6 +143,13 @@ pub fn check(scenario: Option<&str>) -> Result {
             alone()?;
         } else if *name == CUT.0 {
             run_scenario(&DEVICE, CUT.0, CUT.1, Tampering::Cut)?;
+        } else if *name == GUARDED.0 {
+            // What a run that was cut off has left is taken back first.
+            guard(false)?;
+            run_scenario(&DEVICE, GUARDED.1, GUARDED.1, Tampering::None)?;
+            let ran = guarded();
+            guard(false)?;
+            ran?;
         } else {
             run_scenario(&DEVICE, name, name, Tampering::None)?;
         }
@@ -424,6 +447,126 @@ fn cut() -> Result {
     Err(format!("{CUTS} writes were cut off, and the flash can read what each left").into())
 }
 
+/// The flash controller of the device (RM0456, 7.9): its two keys, its
+/// status, its control, and the first of the areas of the first bank that
+/// are protected against writing.
+const FLASH_KEY: &str = "0x40022008";
+const FLASH_OPTION_KEY: &str = "0x40022010";
+const FLASH_STATUS: &str = "0x40022020";
+const FLASH_CONTROL: &str = "0x40022028";
+const FLASH_GUARDED: &str = "0x40022058";
+
+/// The words that unlock the control register, and the option bytes.
+const FLASH_KEYS: [u32; 2] = [0x4567_0123, 0xCDEF_89AB];
+const FLASH_OPTION_KEYS: [u32; 2] = [0x0819_2A3B, 0x4C5D_6E7F];
+
+/// Status: busy; the errors, cleared by writing them; that of them which
+/// says that a place is protected.
+const FLASH_BUSY: u32 = 1 << 16;
+const FLASH_ERRORS: u32 = 0x20FA;
+const FLASH_REFUSED: u32 = 1 << 4;
+
+/// Control: erase a page, whose number is in the bits from 3 on; start
+/// that; write the option bytes; load them, which resets the chip; locked.
+const FLASH_ERASE: u32 = 1 << 1;
+const FLASH_START: u32 = 1 << 16;
+const FLASH_OPTIONS: u32 = 1 << 17;
+const FLASH_LOAD: u32 = 1 << 27;
+const FLASH_LOCKED: u32 = 1 << 31;
+
+/// No area, as the chip is delivered, and the first page alone, which is
+/// the first stage. The topmost bit is one in both: written as zero it
+/// would make the area one that cannot be taken back.
+const NO_PAGE: u32 = 0xFF80_FFFF;
+const FIRST_PAGE: u32 = 0xFF80_FF80;
+
+/// Unlocks the flash controller of the device.
+fn unlock() -> Result {
+    if read(FLASH_CONTROL)? & FLASH_LOCKED != 0 {
+        FLASH_KEYS
+            .iter()
+            .try_for_each(|key| write(FLASH_KEY, *key))?;
+    }
+    write(FLASH_STATUS, FLASH_ERRORS)
+}
+
+/// Waits until the flash controller has done what it was told, and returns
+/// the errors that it reports.
+fn flash_done() -> Result<u32> {
+    while read(FLASH_STATUS)? & FLASH_BUSY != 0 {}
+    Ok(read(FLASH_STATUS)? & FLASH_ERRORS)
+}
+
+/// Has the chip protect the first stage against writing, or no longer. It
+/// is an option byte, which outlives the loss of power, so it is written
+/// only if it is another, and only from one of the two to the other.
+fn guard(on: bool) -> Result {
+    let (from, to) = if on {
+        (NO_PAGE, FIRST_PAGE)
+    } else {
+        (FIRST_PAGE, NO_PAGE)
+    };
+    let is = read(FLASH_GUARDED)?;
+    if is == to {
+        return Ok(());
+    }
+    if is != from {
+        return Err(format!("pages are protected that are not ours: {is:#x}").into());
+    }
+    unlock()?;
+    for key in FLASH_OPTION_KEYS {
+        write(FLASH_OPTION_KEY, key)?;
+    }
+    write(FLASH_GUARDED, to)?;
+    let taken = read(FLASH_GUARDED)?;
+    if taken != to {
+        return Err(format!("{to:#x} was to be written, and {taken:#x} would be").into());
+    }
+    write(FLASH_CONTROL, FLASH_OPTIONS)?;
+    let errors = flash_done()?;
+    if errors != 0 {
+        return Err(format!("the option bytes are not written: {errors:#x}").into());
+    }
+    // The reset that this causes can take the answer with it. What counts
+    // is what is loaded then.
+    write(FLASH_CONTROL, FLASH_LOAD).ok();
+    thread::sleep(LAST_BYTES);
+    let loaded = read(FLASH_GUARDED)?;
+    if loaded != to {
+        return Err(format!("{to:#x} was written, and {loaded:#x} is loaded").into());
+    }
+    Ok(())
+}
+
+/// Whether the flash controller refuses to erase page `page` of the first
+/// bank because it is protected.
+fn refuses(page: u32) -> Result<bool> {
+    unlock()?;
+    let erase = FLASH_ERASE | page << 3;
+    write(FLASH_CONTROL, erase)?;
+    write(FLASH_CONTROL, erase | FLASH_START)?;
+    let errors = flash_done()?;
+    write(FLASH_STATUS, FLASH_ERRORS)?;
+    write(FLASH_CONTROL, FLASH_LOCKED)?;
+    Ok(errors & FLASH_REFUSED != 0)
+}
+
+/// Protects the first stage, which is in the flash already, sees that the
+/// chip refuses to erase it and does not refuse the pages in which it keeps
+/// its words, and runs the scenario, in which it writes them.
+// TESTS: REQ-BOOT-009
+fn guarded() -> Result {
+    guard(true)?;
+    let name = format!("{} {}", DEVICE.name, GUARDED.0);
+    if !refuses(0)? {
+        return Err(format!("{name}: the first stage could be erased").into());
+    }
+    if refuses(1)? || refuses(2)? {
+        return Err(format!("{name}: the first stage cannot write its words").into());
+    }
+    run_scenario(&DEVICE, GUARDED.0, GUARDED.1, Tampering::Guarded)
+}
+
 /// Has the device sleep for a second in its deepest sleep without the
 /// debug probe, and reads from it what it has left about that: the ticks
 /// that the kernel's clock has counted, which must be a second, and those
@@ -477,6 +620,10 @@ pub fn probe(scenario: &str, system: &Loaded, tampering: Tampering) -> Result<Co
         .arg("run")
         .args(DEVICE.machine)
         .arg("--no-catch-hardfault");
+    // What is protected cannot be written again, and need not be.
+    if tampering == Tampering::Guarded {
+        probe.arg("--preverify");
+    }
     // The scenario of an update resets the device between its systems,
     // and goes on after each reset.
     if scenario == layout::UPDATE.0 {

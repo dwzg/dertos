@@ -604,6 +604,9 @@ pub(crate) enum Tampering {
     /// of its own that the flash cannot read, because its writing was cut
     /// off. The system must start. Only the device can do it.
     Cut,
+    /// Nothing is done to the system, but the first stage is protected
+    /// against writing. The system must start. Only the device can do it.
+    Guarded,
 }
 
 /// Runs that must end with a refusal of the first stage: the name of the
@@ -873,8 +876,9 @@ fn runner(board: &Board, scenario: &str, system: &Loaded, tampering: Tampering) 
 /// emulator's exit status; the scenario with the spoiled image and every
 /// system that was tampered with must report failure.
 fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering) -> Result {
-    // A record that was cut off changes nothing of what is printed.
-    let expected = if tampering == Tampering::Cut {
+    // Neither a record that was cut off nor a first stage that is
+    // protected changes anything of what is printed.
+    let expected = if matches!(tampering, Tampering::Cut | Tampering::Guarded) {
         scenario
     } else {
         name
@@ -886,7 +890,10 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
     let on_device = board.name == DEVICE.name;
     // Some scenarios of the device alone end when its watchdog resets it.
     let bites = on_device && layout::BITTEN.contains(&scenario);
-    let refused = !matches!(tampering, Tampering::None | Tampering::Cut);
+    let refused = !matches!(
+        tampering,
+        Tampering::None | Tampering::Cut | Tampering::Guarded
+    );
     let must_fail = scenario == SPOILED.0 || refused || bites;
     let name = format!("{} {name}", board.name);
     let system = load(board, scenario, tampering)?;

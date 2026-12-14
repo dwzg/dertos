@@ -46,9 +46,8 @@ The same scenarios give the same trace on all three architectures.
   check of a signature, and which system starts after an update.
 - **Model-checked and tested, not proven**: the shell, and with it the step
   from the configuration to the registers of the protection unit.
-- **Not there yet**: a flash driver and sleep states on the real board, measured
-  currents, a watchdog. Nothing protects the first stage itself, and the
-  key on the boards is a public test key.
+- **Not there yet**: measured currents, a supply monitor, a way to receive
+  a whole system. The key on the boards is a public test key.
 
 Requirements, code, proofs and tests are tied together by checks that fail
 when one changes without the others, and the checks are themselves tested

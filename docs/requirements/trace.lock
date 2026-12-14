@@ -840,6 +840,11 @@ IMPLEMENTS = "boards/qemu/update/src/flash.rs: fn unreadable"
 IMPLEMENTS = "boards/qemu/update/src/lib.rs: fn passed_over"
 TESTS = "boards/qemu/src/bin/cut.rs: fn dertos_init"
 
+[REQ-BOOT-009]
+requirement = "c46581a5f13d4771"
+IMPLEMENTS = "boards/qemu/layout.rs: fn kept"
+TESTS = "xtask/src/device.rs: fn guarded"
+
 [REQ-UPD-001]
 requirement = "2fcdb3aba281624a"
 IMPLEMENTS = "crates/dertos-core/src/update.rs: fn start"
