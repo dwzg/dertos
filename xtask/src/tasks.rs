@@ -54,6 +54,10 @@ const EXCEPTIONS: &[(&str, &str)] = &[
         "the registers of a timer, which a task that has it reads and writes",
     ),
     (
+        "boards/qemu/supply/src/lib.rs",
+        "the line of the supply monitor, which a task that has it raises",
+    ),
+    (
         "boards/qemu/tasks/src/bin/schedule-background.rs",
         "test: puts a known value into every register",
     ),

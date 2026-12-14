@@ -261,6 +261,15 @@ const BOARDS: &[Board] = &[
                     line: None,
                     depth: SLEEPS.len(),
                 },
+                // The line of the supply monitor (ADR 0042), not the
+                // monitor itself, which the board sets up. It works in
+                // every sleep state.
+                Device {
+                    name: "supply",
+                    registers: memory(0x4602_2000, 32),
+                    line: Some(1),
+                    depth: SLEEPS.len(),
+                },
                 // One of the basic timers (TIM6), which the board only
                 // gives its clock. Stop stops that.
                 Device {
@@ -336,10 +345,10 @@ pub const SCENARIOS: &[&str] = &[
 /// The scenarios of the device alone: in two its watchdog is fed too late
 /// and too early, and resets the chip (ADR 0034); in one the task that
 /// feeds it compares its oscillator with the kernel's clock, until they do
-/// not agree (ADR 0039); in one a task reads the
-/// sensor on its I2C bus (ADR 0035); in one the interrupt of a timer finds
-/// its task waiting (ADR 0032).
-const NUCLEO: &[&str] = &[BITTEN[0], BITTEN[1], "clocks", "sensor", "timer"];
+/// not agree (ADR 0039); in one a task reads the sensor on its I2C bus (ADR
+/// 0035); in one the interrupt of a timer finds its task waiting (ADR
+/// 0032); in one the supply is said to fall (ADR 0042).
+const NUCLEO: &[&str] = &[BITTEN[0], BITTEN[1], "clocks", "sensor", "timer", "supply"];
 
 /// The scenarios that end when the watchdog resets the chip.
 pub const BITTEN: &[&str] = &["watchdog", "window"];

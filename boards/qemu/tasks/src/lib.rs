@@ -112,6 +112,14 @@ pub mod watchdog {
     }
 }
 
+/// What the interrupt of the supply monitor sets for the `guard` of the
+/// scenario `supply`.
+#[cfg(feature = "device")]
+pub mod supply {
+    /// The supply has fallen.
+    pub const LOW: u32 = 0b1;
+}
+
 /// What the interrupt of the timer sets for the `driver` of the scenario
 /// `timer`.
 #[cfg(feature = "device")]

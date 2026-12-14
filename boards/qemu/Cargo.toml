@@ -63,5 +63,9 @@ required-features = ["device"]
 name = "delivered"
 required-features = ["device"]
 
+[[bin]]
+name = "supply"
+required-features = ["device"]
+
 [lints]
 workspace = true

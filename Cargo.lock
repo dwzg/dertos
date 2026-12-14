@@ -139,6 +139,13 @@ name = "dertos-qemu-sht45"
 version = "0.0.0"
 
 [[package]]
+name = "dertos-qemu-supply"
+version = "0.0.0"
+dependencies = [
+ "dertos-config",
+]
+
+[[package]]
 name = "dertos-qemu-tasks"
 version = "0.0.0"
 dependencies = [
@@ -146,6 +153,7 @@ dependencies = [
  "dertos-qemu-counter",
  "dertos-qemu-i2c",
  "dertos-qemu-sht45",
+ "dertos-qemu-supply",
  "dertos-qemu-timer",
  "dertos-qemu-uart",
  "dertos-qemu-update",

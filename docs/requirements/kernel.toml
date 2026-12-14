@@ -967,6 +967,17 @@ first stage does not start the watchdog."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-PWR-001"
+title = "On the device, a task is told when the supply falls"
+text = """
+On the NUCLEO-U575ZI-Q the board has the chip compare its supply with 2.8 \
+volts, in every sleep state. When the supply falls below that, or is below \
+it when the board turns the comparison on, the interrupt of the device \
+`supply` is raised, and the kernel notifies the task that has that device \
+(REQ-IRQ-001)."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-SNS-001"
 title = "On the device, a task reads the sensor and keeps only answers that can be right"
 text = """

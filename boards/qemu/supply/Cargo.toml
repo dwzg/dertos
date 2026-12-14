@@ -1,0 +1,14 @@
+[package]
+name = "dertos-qemu-supply"
+description = "The interrupt of the STM32U575's supply monitor, for the task that a DeRTOS system gives it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+dertos-config = { path = "../../../crates/dertos-config" }
+
+[lints]
+workspace = true

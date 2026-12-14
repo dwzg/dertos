@@ -80,6 +80,15 @@ const RCC_BDCR: usize = RCC + 0xF0;
 const PWR_CR1: usize = 0x4602_0800;
 const PWR_VOSR: usize = 0x4602_080C;
 const PWR_DBPR: usize = 0x4602_0828;
+/// The supply monitor: what it compares the supply with, and that it is on.
+const PWR_SVMCR: usize = 0x4602_0810;
+const PVDLS: u32 = 0b111 << 5;
+const PVDLS_2_8_V: u32 = 0b101 << 5;
+const PVDE: u32 = 1 << 4;
+/// Its line to the interrupt: which edge counts, and that it is let through.
+const EXTI_RTSR1: usize = 0x4602_2000;
+const EXTI_IMR1: usize = 0x4602_2080;
+const SUPPLY_LINE: u32 = 1 << 16;
 const FLASH_ACR: usize = 0x4002_2000;
 /// The option bytes as they are loaded, and the bit that says that
 /// software starts the watchdog, and not the reset.
@@ -314,6 +323,18 @@ fn counter() {
     set(RCC_SRDAMR, LPTIM1AMEN, 0);
 }
 
+/// Has the chip compare its supply with a voltage in every sleep state, and
+/// raise the interrupt of the device `supply` when the supply falls below
+/// it. A supply that is below it already raises it now. The voltage is far
+/// enough above what the chip needs to leave time for the safe state, and
+/// below what the board gives it (ADR 0042).
+// IMPLEMENTS: REQ-PWR-001
+fn supply() {
+    set(EXTI_RTSR1, SUPPLY_LINE, SUPPLY_LINE);
+    set(EXTI_IMR1, SUPPLY_LINE, SUPPLY_LINE);
+    change(PWR_SVMCR, PVDLS | PVDE, PVDLS_2_8_V | PVDE);
+}
+
 /// Lets the UART send to the debug probe, and marks where what it sends
 /// begins.
 fn serial() {
@@ -419,6 +440,7 @@ pub fn start() {
     set(DBGMCU_APB1FZR1, DBG_IWDG_STOP | DBG_TIM6_STOP, 0);
     set(RCC_APB1ENR1, TIM6EN, TIM6EN);
     counter();
+    supply();
     serial();
     bus();
 }

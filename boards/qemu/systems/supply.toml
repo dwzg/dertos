@@ -1,0 +1,20 @@
+# The tasks of the `supply` scenario (tasks/src/bin/supply-*.rs), which only
+# the device runs. `guard` has the interrupt of the chip's supply monitor.
+# When it comes, the task stops, and that means the safe state. `worker`
+# would run on.
+
+[[task]]
+name = "guard"
+priority = 0
+criticality = 1
+stack = 1024
+code = 4096
+devices = [{ device = "supply", bits = 0b1 }]
+fault = "halt"
+
+[[task]]
+name = "worker"
+priority = 1
+criticality = 0
+stack = 1024
+code = 4096

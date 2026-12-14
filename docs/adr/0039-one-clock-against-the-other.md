@@ -83,7 +83,7 @@ counter not allowed to run in Stop it counted 0, and the run failed.
 - **Small errors pass.** A clock that is wrong by less than the oscillator's
   own error cannot be told from a right one.
 - **Both wrong by the same part** is not noticed. One cause that could do
-  it, a supply out of its limits, is HAZ-15 and open.
+  it, a supply out of its limits, is HAZ-15 (ADR 0042).
 - **After the safe state the watchdog still runs**, and nobody feeds it: it
   resets the chip within its time. A product whose safe state must last
   decides what its first stage does after such a reset (SM-B20).

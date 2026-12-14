@@ -413,7 +413,11 @@ its debug probe with probe-rs (ADR 0032).
   ended too. The first stage runs at 160 MHz for it: every system on the
   device starts four to seven seconds sooner. `cargo xtask board watched`
   sets the option byte, shows it and puts it back. A product sets it.
-- Open: measured currents, the monitors of the supply and of the memory,
+- Done (ADR 0042, 2026-12-14): a task is told when the supply falls, and
+  its system goes to its safe state. Tried with the chip's own monitor; the
+  supply itself was not lowered. The scenario `supply` runs on the device
+  alone, the twentieth.
+- Open: measured currents, tests of the memory, reading registers back,
   protection of the words that the first stage keeps and
   of secrets.
   The run on the device is done by hand.

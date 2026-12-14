@@ -994,6 +994,11 @@ IMPLEMENTS = "boards/qemu/src/bin/first.rs: fn dertos_init"
 IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn watched"
 TESTS = "xtask/src/device.rs: fn watched"
 
+[REQ-PWR-001]
+requirement = "db786166c0045c19"
+IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn supply"
+TESTS = "boards/qemu/tasks/src/bin/supply-guard.rs: fn main"
+
 [REQ-SNS-001]
 requirement = "5a96114dc76fbf02"
 IMPLEMENTS = "boards/qemu/i2c/src/lib.rs: fn read"
