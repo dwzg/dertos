@@ -9,6 +9,7 @@ members = [
     "boards/qemu/timer",
     "boards/qemu/update",
     "boards/qemu/watchdog",
+    "boards/qemu/counter",
     "crates/dertos-arch-cortex-m",
     "crates/dertos-arch-riscv32",
     "crates/dertos-boot",

@@ -5,7 +5,7 @@ tested there; the kernel is unchanged.
 
 ## TL;DR
 
-The independent watchdog of the STM32U575 is a device like the UART. A system's description gives it to one task. That task starts the watchdog with a longest and an earliest time between two feedings, and feeds it when its own checks pass. Fed too late or too early, the watchdog resets the chip. The kernel neither starts nor feeds it. Two scenarios that only the device runs show both ways: in `watchdog` a task hangs, its signs of life stop, the feeder stops feeding, and the chip resets. In `window` the signs come too fast, the feeder feeds too early, and the chip resets. `cargo xtask board` reads from the chip that the watchdog caused the reset, and that it caused none in any other scenario. Still open: starting the watchdog at reset (a setting of the chip that the product makes), and the oscillator that the watchdog shares with the kernel's clock on this board.
+The independent watchdog of the STM32U575 is a device like the UART. A system's description gives it to one task. That task starts the watchdog with a longest and an earliest time between two feedings, and feeds it when its own checks pass. Fed too late or too early, the watchdog resets the chip. The kernel neither starts nor feeds it. Two scenarios that only the device runs show both ways: in `watchdog` a task hangs, its signs of life stop, the feeder stops feeding, and the chip resets. In `window` the signs come too fast, the feeder feeds too early, and the chip resets. `cargo xtask board` reads from the chip that the watchdog caused the reset, and that it caused none in any other scenario. Still open: starting the watchdog at reset (a setting of the chip that the product makes). The oscillator that the watchdog counts is no longer the kernel's (ADR 0036), and a task can compare the two (ADR 0039).
 
 ## ELI5
 
@@ -98,6 +98,6 @@ A watchdog is an alarm clock that restarts the device unless somebody presses it
     sleeping tasks never woke, and nothing reset the chip (HAZ-13). Since
     ADR 0036 the kernel's clock counts the board's crystal. A stop of the
     watchdog's oscillator is still seen only if a task checks one clock
-    against the other.
+    against the other, which it can since ADR 0039.
 - The device ran 15 scenarios then (16 since ADR 0035); ci runs none of
   them, as before (ADR 0032).

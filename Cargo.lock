@@ -71,6 +71,7 @@ dependencies = [
  "dertos-constructs",
  "dertos-kernel",
  "dertos-model",
+ "dertos-qemu-counter",
  "dertos-qemu-update",
  "dertos-qemu-watchdog",
  "dertos-semihosting",
@@ -120,6 +121,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dertos-qemu-counter"
+version = "0.0.0"
+dependencies = [
+ "dertos-config",
+]
+
+[[package]]
 name = "dertos-qemu-i2c"
 version = "0.0.0"
 dependencies = [
@@ -135,6 +143,7 @@ name = "dertos-qemu-tasks"
 version = "0.0.0"
 dependencies = [
  "dertos-config",
+ "dertos-qemu-counter",
  "dertos-qemu-i2c",
  "dertos-qemu-sht45",
  "dertos-qemu-timer",

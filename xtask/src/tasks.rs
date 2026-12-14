@@ -50,6 +50,10 @@ const EXCEPTIONS: &[(&str, &str)] = &[
         "the registers of the watchdog, which a task that has it writes to",
     ),
     (
+        "boards/qemu/counter/src/lib.rs",
+        "the registers of a timer, which a task that has it reads and writes",
+    ),
+    (
         "boards/qemu/tasks/src/bin/schedule-background.rs",
         "test: puts a known value into every register",
     ),

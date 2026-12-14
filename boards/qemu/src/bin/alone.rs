@@ -15,8 +15,9 @@
 //!    behind. The watchdog ends that.
 //! 2. It sets the board up as the kernel does, sleeps for a second, and
 //!    takes the time from two counters of the crystal: the kernel's clock,
-//!    and a timer that Stop 2 stops and any lighter sleep does not. It
-//!    leaves both where a system leaves its words for the first stage, and
+//!    and a timer that Stop 2 stops and any lighter sleep does not. The
+//!    counter of the watchdog's oscillator must have run on meanwhile
+//!    (ADR 0039). It leaves all three where a system leaves its words for the first stage, and
 //!    resets the chip. If it never wakes, the watchdog does.
 //! 3. It stays awake, so that the probe finds the chip.
 
@@ -31,6 +32,7 @@ use core::arch::asm;
 use core::ptr::{read_volatile, write_volatile};
 
 use dertos_board_qemu::{CLOCK, CLOCK_HZ, awake, backup, prepare, sleep};
+use dertos_qemu_counter as counter;
 use dertos_qemu_update::{good, want};
 use dertos_qemu_watchdog as watchdog;
 
@@ -103,6 +105,7 @@ fn wait_for_interrupt() {
 }
 
 // TESTS: REQ-SLP-005
+// TESTS: REQ-WDG-002
 #[unsafe(no_mangle)]
 extern "C" fn dertos_init() {
     backup();
@@ -111,10 +114,10 @@ extern "C" fn dertos_init() {
     }
     if read(PWR_SR) & WAS_IN_STANDBY != 0 {
         write(PWR_SR, FORGET);
-        let (slept, counted) = stop();
+        let (slept, counted, watchdogs) = stop();
         // The time asleep comes last: without it the run has failed. A
         // reset loses a word that is still on its way to the registers.
-        good(counted);
+        good(u32::from(watchdogs) << 16 | counted);
         want(slept);
         // SAFETY: it only waits until what was written has arrived.
         unsafe { asm!("dsb", options(nostack)) };
@@ -146,10 +149,12 @@ fn stand_by() -> ! {
 
 /// Sleeps for a second as the kernel has the board sleep, and returns the
 /// ticks of the crystal that the kernel's clock and the low-power timer
-/// have counted meanwhile.
-fn stop() -> (u32, u32) {
+/// have counted meanwhile, and the thousandths of a second that the counter
+/// of the watchdog's oscillator has.
+fn stop() -> (u32, u32, u16) {
     watchdog::start(IN_STOP, 0);
     prepare();
+    counter::start();
     write(RCC_BDCR, read(RCC_BDCR) | LSESYSEN);
     while read(RCC_BDCR) & LSESYSRDY == 0 {}
     write(RCC_CCIPR1, read(RCC_CCIPR1) | LPTIM2_ON_LSE);
@@ -160,17 +165,18 @@ fn stop() -> (u32, u32) {
     write(LPTIM2_CR, ON | COUNTS);
     // Only a timer that has been seen to count shows by standing still
     // that it was stopped.
-    while counted() == 0 {}
+    while counted() == 0 || counter::count() == 0 {}
 
     let mut clock = CLOCK;
-    let (begun, count) = (clock.now(), counted());
+    let (begun, count, first) = (clock.now(), counted(), counter::count());
     clock.set_alarm(Some(begun.saturating_add(CLOCK_HZ)));
     sleep(DEEPEST);
     wait_for_interrupt();
-    let (ended, counts) = (clock.now(), counted());
+    let (ended, counts, last) = (clock.now(), counted(), counter::count());
     awake();
     let slept = u32::try_from(ended.saturating_sub(begun)).unwrap_or(u32::MAX);
-    (slept, counts.wrapping_sub(count) & 0xFFFF)
+    let counts = counts.wrapping_sub(count) & 0xFFFF;
+    (slept, counts, last.wrapping_sub(first))
 }
 
 /// What the low-power timer has counted. It counts another clock than the

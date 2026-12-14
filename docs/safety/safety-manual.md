@@ -110,7 +110,7 @@ DeRTOS does not have these. Most wait for the hardware phase.
 | No. | Condition |
 |---|---|
 | SM-P1 | A watchdog on a clock of its own, with a window, fed only while every critical task meets its deadline. It is the only answer to a kernel that hangs, a trap inside the kernel, a first stage that hangs, a system on trial that hangs, and a task without a budget that hangs. On the STM32U575 DeRTOS gives the chip's watchdog to one task as a device, with a library that starts and feeds it (ADR 0034); which task, what it checks before it feeds, and the two times are the product's [HAZ-12] |
-| SM-P2 | A comparison of two independent clocks [HAZ-13] |
+| SM-P2 | A comparison of two independent clocks, by a task whose fault means the safe state: not feeding the watchdog is no answer to a watchdog whose own clock has stopped. On the STM32U575 DeRTOS gives a task a counter of the watchdog's oscillator as a device (ADR 0039); which task, how often, and how far the two may be apart are the product's. The time between two comparisons is long against the time by which the task can wake late [HAZ-13] |
 | SM-P3 | A supply monitor that leads to the safe state [HAZ-15] |
 | SM-P4 | Tests of the memory that is not kept twice: the memory of tasks and the kernel's stack [HAZ-08] |
 | SM-P5 | Reading back the registers of the protection unit, the interrupt controller and the devices [HAZ-14] |

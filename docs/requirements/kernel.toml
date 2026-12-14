@@ -930,6 +930,18 @@ ends without a reset by the watchdog."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-WDG-002"
+title = "On the device, a task can compare the watchdog's clock with the kernel's"
+text = """
+A task of a system for the NUCLEO-U575ZI-Q that has the device `counter` \
+can start a counter of the oscillator that the independent watchdog counts, \
+and read how many thousandths of a second, by that oscillator, have passed \
+since. The counter runs on in every sleep state of the board. If the \
+oscillator does not run, the counter stays at zero and the task is told \
+so."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-SNS-001"
 title = "On the device, a task reads the sensor and keeps only answers that can be right"
 text = """

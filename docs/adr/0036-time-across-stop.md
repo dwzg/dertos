@@ -178,9 +178,8 @@ When the device has nothing to do, it can doze or fall into a deep sleep. In dee
 - The kernel's clock and the watchdog count different oscillators
   (HAZ-13): the crystal and the LSI. A stopped crystal stops the kernel's
   time; the watchdog then resets the chip, because the feeder no longer
-  wakes. A stopped LSI stops the watchdog, which nothing notices yet: a
-  cross-check of the two needs a task that measures one against the
-  other.
+  wakes. A stopped LSI stops the watchdog, which a task notices that
+  compares the two (ADR 0039).
 - The kernel is entered at least every 18 hours, also with nothing to
   wake.
 - The device runs the kernel's sleep decision for real (REQ-SLP-005).

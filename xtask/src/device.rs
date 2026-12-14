@@ -444,7 +444,8 @@ fn alone() -> Result {
     thread::sleep(LEFT_ALONE);
     let words = DEVICE.laid_out().words();
     let slept = read(&format!("{words:#x}"))?;
-    let counted = read(&format!("{:#x}", words.saturating_add(4)))?;
+    let both = read(&format!("{:#x}", words.saturating_add(4)))?;
+    let (watchdogs, counted) = (both >> 16, both & 0xFFFF);
     let second = DEVICE.laid_out().machine.clock_hz;
     let some = second / 100;
     let name = format!("{} {ALONE}", DEVICE.name);
@@ -453,6 +454,9 @@ fn alone() -> Result {
     }
     if counted > some {
         return Err(format!("{name}: a timer that Stop 2 stops counted {counted} ticks").into());
+    }
+    if !(900..=1100).contains(&watchdogs) {
+        return Err(format!("{name}: the watchdog's clock counted {watchdogs} ms").into());
     }
     println!("{name}: as expected");
     Ok(())

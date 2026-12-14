@@ -8,8 +8,8 @@
 //! end, or a system that runs too fast, does not keep it quiet. Nothing
 //! but a reset stops it. It counts the chip's slow internal oscillator of
 //! 32 kHz, divided by 32: a thousand times a second, exact to the few
-//! percent that the oscillator is. The kernel's clock counts the same
-//! oscillator on this board, so the two agree with each other.
+//! percent that the oscillator is. The kernel's clock counts another, the
+//! board's crystal (ADR 0036).
 //!
 //! A task contains no unsafe code (ADR 0014), and a register is not
 //! reached without. So this library does it for the task, behind functions

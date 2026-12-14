@@ -120,6 +120,18 @@ pub mod timer {
     pub const ELAPSED: u32 = 0b1;
 }
 
+/// What the task of the scenario `clocks` does.
+#[cfg(feature = "device")]
+pub mod clocks {
+    /// Whether `counted` thousandths of a second of the watchdog's
+    /// oscillator can be `expected` of the kernel's clock: no more than a
+    /// tenth apart. The oscillator is exact to a few percent.
+    #[must_use]
+    pub fn agree(counted: u16, expected: u16) -> bool {
+        counted.abs_diff(expected) <= expected / 10
+    }
+}
+
 /// The tasks of the scenario `window`, as its system numbers them.
 #[cfg(feature = "device")]
 pub mod window {

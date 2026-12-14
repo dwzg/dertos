@@ -1,0 +1,13 @@
+# The task of the `clocks` scenario (tasks/src/bin/clocks-feeder.rs), which
+# only the device runs. `feeder` has the chip's watchdog and a counter of
+# the watchdog's oscillator, which it compares with the kernel's clock. If
+# the two do not agree, it stops, and that means the safe state.
+
+[[task]]
+name = "feeder"
+priority = 0
+criticality = 1
+stack = 1024
+code = 4096
+devices = [{ device = "watchdog" }, { device = "counter" }]
+fault = "halt"

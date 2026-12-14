@@ -75,6 +75,7 @@ const RCC_APB2ENR: usize = RCC + 0xA4;
 const RCC_APB3ENR: usize = RCC + 0xA8;
 const RCC_SRDAMR: usize = RCC + 0xD8;
 const RCC_CCIPR1: usize = RCC + 0xE0;
+const RCC_CCIPR3: usize = RCC + 0xE8;
 const RCC_BDCR: usize = RCC + 0xF0;
 const PWR_CR1: usize = 0x4602_0800;
 const PWR_VOSR: usize = 0x4602_080C;
@@ -180,6 +181,13 @@ const PINS_8_9_OF_I2C1: u32 = 0x44;
 const I2C_100_KHZ: u32 = 0x3042_0F13;
 /// The timer that a task may have has a clock, which is the processor's.
 const TIM6EN: u32 = 1 << 4;
+/// The counter that a task may have counts the watchdog's oscillator: two
+/// bits, of which `0b01` is that. It has a clock on its bus, and keeps
+/// counting in Stop.
+const LPTIM1_CLOCK: u32 = 0b11 << 10;
+const LPTIM1_FROM_LSI: u32 = 0b01 << 10;
+const LPTIM1EN: u32 = 1 << 11;
+const LPTIM1AMEN: u32 = 1 << 11;
 /// The bus is on.
 const I2C_ON: u32 = 1;
 /// The watchdog waits while the processor is stopped for the debug probe,
@@ -189,6 +197,10 @@ const DBG_TIM6_STOP: u32 = 1 << 4;
 /// The crystal of 32 768 Hz is on, and it runs.
 const LSEON: u32 = 1;
 const LSERDY: u32 = 1 << 1;
+/// The slow internal oscillator, which the watchdog counts, is on, and it
+/// runs.
+const LSION: u32 = 1 << 26;
+const LSIRDY: u32 = 1 << 27;
 /// The real-time clock counts the crystal, and is on; it has a clock on
 /// its bus.
 const RTCSEL: u32 = 0b11 << 8;
@@ -217,8 +229,9 @@ const RTC_NO_TIME_OF_DAY: u32 = 0x8080_8080;
 const RTC_ALL_32_BITS: u32 = 32 << 24;
 const RTC_ALARM_CAME: u32 = 1;
 /// The real-time clock waits while the processor is stopped for the debug
-/// probe.
+/// probe, and so does the counter of the watchdog's oscillator.
 const DBG_RTC_STOP: u32 = 1 << 30;
+const DBG_LPTIM1_STOP: u32 = 1 << 17;
 /// What the processor does on `wfi`: sleep, or with this bit the deep sleep
 /// that the power controller says: Stop 2, or Stop 0 if it says none.
 const SLEEPDEEP: u32 = 1 << 2;
@@ -286,6 +299,17 @@ fn bus() {
     write(I2C1_CR1, I2C_ON);
 }
 
+/// Has the counter that a task may have count the oscillator of the
+/// watchdog. Starting the watchdog turns the oscillator on, but only for
+/// the watchdog (ADR 0039).
+// IMPLEMENTS: REQ-WDG-002
+fn counter() {
+    set(RCC_BDCR, LSION, LSIRDY);
+    change(RCC_CCIPR3, LPTIM1_CLOCK, LPTIM1_FROM_LSI);
+    set(RCC_APB3ENR, LPTIM1EN, LPTIM1EN);
+    set(RCC_SRDAMR, LPTIM1AMEN, 0);
+}
+
 /// Lets the UART send to the debug probe, and marks where what it sends
 /// begins.
 fn serial() {
@@ -339,7 +363,7 @@ fn clock() {
     set(NVIC_ISER, 1 << RTC_LINE, 0);
     // Not waited for: what a chip without a probe does with it is of no
     // matter.
-    set(DBGMCU_APB3FZR, DBG_RTC_STOP, 0);
+    set(DBGMCU_APB3FZR, DBG_RTC_STOP | DBG_LPTIM1_STOP, 0);
 }
 
 /// Lets the backup domain be written: the real-time clock, and the backup
@@ -366,6 +390,7 @@ pub fn start() {
     // matter.
     set(DBGMCU_APB1FZR1, DBG_IWDG_STOP | DBG_TIM6_STOP, 0);
     set(RCC_APB1ENR1, TIM6EN, TIM6EN);
+    counter();
     serial();
     bus();
 }

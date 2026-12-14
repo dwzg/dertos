@@ -87,9 +87,10 @@ is said, it waits for the phase with real hardware.
 - Everything the kernel keeps between two entries is kept twice and
   compared (ADR 0024).
 - A bound on the kernel's stack, read from every image (ADR 0025).
-- Open: a watchdog on an independent clock, a cross-check of the clock, a
-  supply monitor, tests of real memory, read-back of device registers, and
-  the safe state of a real product.
+- Left for real hardware: a watchdog on an independent clock and a
+  cross-check of the clock, both built since (below); a supply monitor,
+  tests of real memory, read-back of device registers, and the safe state
+  of a real product, all open.
 
 ## Phase 6: security (done as far as an emulator allows, 2026-12-08)
 
@@ -398,6 +399,11 @@ its debug probe with probe-rs (ADR 0032).
   check of 2048 bytes keeps everything else waiting for 0.9 ms on the
   device, where the image of the kernel in one go took 5.7 ms. So the scenario `check`
   runs there too: eighteen scenarios do, all there are.
+- Done (ADR 0039, 2026-12-14): one clock against the other. A task can
+  have a counter of the watchdog's oscillator and compare it with the
+  kernel's clock; if the two do not agree, the system goes to its safe
+  state. Tried on the device with either clock failing for real. The
+  scenario `clocks` runs there alone, the nineteenth.
 - Open: measured currents, starting the watchdog at reset and the
   other monitors, write protection for the first stage and for secrets.
   The run on the device is done by hand.

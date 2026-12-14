@@ -975,6 +975,14 @@ TESTS = "boards/qemu/tasks/src/bin/watchdog-worker.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/window-feeder.rs: fn main"
 TESTS = "boards/qemu/tasks/src/bin/window-worker.rs: fn main"
 
+[REQ-WDG-002]
+requirement = "70580fe4b180d506"
+IMPLEMENTS = "boards/qemu/counter/src/lib.rs: fn count"
+IMPLEMENTS = "boards/qemu/counter/src/lib.rs: fn start"
+IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn counter"
+TESTS = "boards/qemu/src/bin/alone.rs: fn dertos_init"
+TESTS = "boards/qemu/tasks/src/bin/clocks-feeder.rs: fn main"
+
 [REQ-SNS-001]
 requirement = "5a96114dc76fbf02"
 IMPLEMENTS = "boards/qemu/i2c/src/lib.rs: fn read"

@@ -250,6 +250,15 @@ const BOARDS: &[Board] = &[
                     line: None,
                     depth: 1,
                 },
+                // The first low-power timer, which the board has count the
+                // oscillator of the watchdog, in every sleep state (ADR
+                // 0039).
+                Device {
+                    name: "counter",
+                    registers: memory(0x4600_4400, 0x400),
+                    line: None,
+                    depth: SLEEPS.len(),
+                },
                 // One of the basic timers (TIM6), which the board only
                 // gives its clock. Stop stops that.
                 Device {
@@ -323,10 +332,12 @@ pub const SCENARIOS: &[&str] = &[
 ];
 
 /// The scenarios of the device alone: in two its watchdog is fed too late
-/// and too early, and resets the chip (ADR 0034); in one a task reads the
+/// and too early, and resets the chip (ADR 0034); in one the task that
+/// feeds it compares its oscillator with the kernel's clock, until they do
+/// not agree (ADR 0039); in one a task reads the
 /// sensor on its I2C bus (ADR 0035); in one the interrupt of a timer finds
 /// its task waiting (ADR 0032).
-const NUCLEO: &[&str] = &[BITTEN[0], BITTEN[1], "sensor", "timer"];
+const NUCLEO: &[&str] = &[BITTEN[0], BITTEN[1], "clocks", "sensor", "timer"];
 
 /// The scenarios that end when the watchdog resets the chip.
 pub const BITTEN: &[&str] = &["watchdog", "window"];
