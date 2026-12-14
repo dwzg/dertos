@@ -53,10 +53,10 @@ mod nucleo;
 
 #[cfg(all(target_arch = "arm", not(nucleo)))]
 const CLOCK: Clock = Clock::new();
-// The device's clock is its real-time clock, which counts in Stop
-// (`nucleo`).
+/// The device's clock is its real-time clock, which counts in Stop
+/// (`nucleo`).
 #[cfg(nucleo)]
-const CLOCK: Clock = Clock::new(nucleo::RTC, nucleo::RTC_LINE);
+pub const CLOCK: Clock = Clock::new(nucleo::RTC, nucleo::RTC_LINE);
 #[cfg(target_arch = "riscv32")]
 // SAFETY: the QEMU `virt` machine has its CLINT at this address, and only
 // the kernel uses it.
@@ -73,7 +73,7 @@ const LINES: Lines = unsafe { Lines::new(0x0C00_0000) };
 include!(concat!(env!("OUT_DIR"), "/machine.rs"));
 
 /// Clock ticks per second; the clock rate differs between machines.
-const CLOCK_HZ: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
+pub const CLOCK_HZ: u64 = match u64::from_str_radix(env!("CLOCK_HZ"), 10) {
     Ok(hz) => hz,
     Err(_) => panic!("CLOCK_HZ is a number"),
 };
@@ -119,7 +119,7 @@ pub fn prepare() {
 }
 
 #[cfg(nucleo)]
-pub use nucleo::backup;
+pub use nucleo::{awake, backup, sleep};
 
 /// Declares the kernel image of the scenario `$name`: the tables of its
 /// system, the kernel for them, and the two functions that the reset code

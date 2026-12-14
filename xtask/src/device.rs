@@ -23,6 +23,10 @@
 //! must have been in a scenario in which the kernel let it sleep that
 //! deep, and in no other. A reset forgets that, so a scenario that ends
 //! by the watchdog does not say.
+//!
+//! While the probe is connected it keeps the clocks of the chip on in
+//! Stop, so one run goes without it: the chip is started, left alone, and
+//! asked afterwards how long it slept (`alone`).
 
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -81,12 +85,28 @@ const ON_DEVICE: &[&str] = &[
 /// program that leaves such a record (ADR 0037).
 const CUT: (&str, &str) = ("cut", "schedule");
 
+/// The run without the debug probe, and its program, which takes the place
+/// of the first stage (ADR 0036).
+const ALONE: &str = "alone";
+
+/// How long the chip is left alone: that program waits for a second, is in
+/// Standby for half a one and sleeps for one, or the watchdog ends it
+/// after four.
+const LEFT_ALONE: Duration = Duration::from_secs(8);
+
+/// The registers of the processor that a debugger uses: what stops it, at
+/// a reset among others, and whether a debugger has it. And what lets the
+/// processor go in the second.
+const STOPS_AT: &str = "0xE000EDFC";
+const HELD: &str = "0xE000EDF0";
+const LET_GO: u32 = 0xA05F_0000;
+
 /// Runs on the device every scenario that it can run, or `scenario`.
 pub fn check(scenario: Option<&str>) -> Result {
     let runs: Vec<&str> = ON_DEVICE
         .iter()
         .chain(DEVICE.laid_out().own)
-        .chain([&CUT.0])
+        .chain([&CUT.0, &ALONE])
         .copied()
         .collect();
     let chosen = runs
@@ -104,7 +124,9 @@ pub fn check(scenario: Option<&str>) -> Result {
     }
     build_board(&DEVICE)?;
     for name in chosen {
-        if *name == CUT.0 {
+        if *name == ALONE {
+            alone()?;
+        } else if *name == CUT.0 {
             run_scenario(&DEVICE, CUT.0, CUT.1, Tampering::Cut)?;
         } else {
             run_scenario(&DEVICE, name, name, Tampering::None)?;
@@ -401,6 +423,40 @@ fn cut() -> Result {
         }
     }
     Err(format!("{CUTS} writes were cut off, and the flash can read what each left").into())
+}
+
+/// Has the device sleep for a second in its deepest sleep without the
+/// debug probe, and reads from it what it has left about that: the ticks
+/// that the kernel's clock has counted, which must be a second, and those
+/// of a timer of the same crystal that Stop 2 stops, which must be none.
+/// One of a hundred is let pass.
+fn alone() -> Result {
+    let program = DEVICE.release().join(ALONE);
+    let download = [&["download"], DEVICE.machine, &[path_str(&program)?]].concat();
+    run(&root(), DEVICE.runner, &download)?;
+    forget()?;
+    run(
+        &root(),
+        DEVICE.runner,
+        &[&["reset"], DEVICE.machine].concat(),
+    )?;
+    write(STOPS_AT, 0)?;
+    write(HELD, LET_GO)?;
+    thread::sleep(LEFT_ALONE);
+    let words = DEVICE.laid_out().words();
+    let slept = read(&format!("{words:#x}"))?;
+    let counted = read(&format!("{:#x}", words.saturating_add(4)))?;
+    let second = DEVICE.laid_out().machine.clock_hz;
+    let some = second / 100;
+    let name = format!("{} {ALONE}", DEVICE.name);
+    if !(second..=second.saturating_add(some)).contains(&slept) {
+        return Err(format!("{name}: {slept} ticks asleep, not a second").into());
+    }
+    if counted > some {
+        return Err(format!("{name}: a timer that Stop 2 stops counted {counted} ticks").into());
+    }
+    println!("{name}: as expected");
+    Ok(())
 }
 
 /// The debug probe, told to start the first stage of `system`, the one

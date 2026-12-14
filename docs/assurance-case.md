@@ -124,9 +124,9 @@ about a real device.
 |---|---|
 | Argument | When no task runs, the core names the deepest sleep state that every waiting task and device tolerates and from which the processor is awake before the next deadline, and sets the timer early by the time that waking takes. Proven |
 | Evidence | REQ-SLP-001 to REQ-SLP-005, REQ-TIME-001 |
-| Check | `cargo xtask lean`, `cargo xtask qemu` (scenario `sleep`), `cargo xtask board` (by hand: the device goes into Stop 2 exactly in the scenarios that print a sleep at depth 2; with the probe connected its clocks stay on, and that it really stops and wakes was shown once, by a trial without a probe, ADR 0036) |
+| Check | `cargo xtask lean`, `cargo xtask qemu` (scenario `sleep`), `cargo xtask board` (by hand: the device goes into Stop 2 exactly in the scenarios that print a sleep at depth 2; with the probe connected its clocks stay on, so the run `alone` shows without it that the chip really stops and wakes in time, ADR 0036) |
 | Rests on | A table of sleep states that is true of the machine (SM-B8) |
-| Open | Nothing is measured: no current, no wake-up time. The emulated boards have two made-up states; the device declares their waking times, which it beats. No repeated check runs the device without a probe |
+| Open | Nothing is measured: no current, no wake-up time. The emulated boards have two made-up states; the device declares their waking times, which it beats. The run without a probe has the board's sleep and the kernel's clock, not the kernel |
 
 ### C10. The hazards and threats are known, and each is answered or listed as open
 

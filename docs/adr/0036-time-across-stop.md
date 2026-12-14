@@ -7,11 +7,11 @@ place of Stop 1, and the board no longer keeps clocks on in Stop
 
 ## TL;DR
 
-On the device the kernel's clock is now the chip's real-time clock in binary mode. It is a counter of 32 bits that counts the board's crystal of 32 768 Hz and runs on while the chip is in Stop. Its alarm wakes the chip. The board uses the kernel's sleep decision for real: depth 1 is Sleep with the flash powered down, depth 2 is Stop 2. Woken, the board gives the processor its 160 MHz again before the kernel goes on. Fifteen scenarios print on the device what they print on the emulators, and `cargo xtask board` reads from the chip whether it was in Stop. It must have been exactly in the scenarios that print a sleep at depth 2. While the debug probe is connected it keeps the chip's clocks on in Stop, so these runs show that the software does the right thing, not that the chip sleeps and wakes for real. That was shown apart, by a trial without a probe: the chip was in Stop 2 for a second, and woke in time. The trial also showed a fault of ours: the board itself told the chip to keep its clocks on, and a device would never have reached Stop 2. The kernel's clock no longer counts the oscillator that the watchdog counts. The exact clock showed two things that the old one had hidden: `check` asks for a check of every image more often than the device can do one, and no longer runs there; and the first line of `irq` took more than a millisecond, so it is shorter now. Still open: how much current any of it saves (no instrument); a run without a probe that is repeated with the others; a cross-check of the two clocks.
+On the device the kernel's clock is now the chip's real-time clock in binary mode. It is a counter of 32 bits that counts the board's crystal of 32 768 Hz and runs on while the chip is in Stop. Its alarm wakes the chip. The board uses the kernel's sleep decision for real: depth 1 is Sleep with the flash powered down, depth 2 is Stop 2. Woken, the board gives the processor its 160 MHz again before the kernel goes on. Fifteen scenarios print on the device what they print on the emulators, and `cargo xtask board` reads from the chip whether it was in Stop. It must have been exactly in the scenarios that print a sleep at depth 2. While the debug probe is connected it keeps the chip's clocks on in Stop, so these runs show that the software does the right thing, not that the chip sleeps and wakes for real. One more run shows that, `cargo xtask board alone`: the probe starts a program and lets go, the chip sleeps in Stop 2 for a second and wakes in time, and the probe comes back for the result. The trial that this run grew out of showed a fault of ours: the board itself told the chip to keep its clocks on, and a device would never have reached Stop 2. The kernel's clock no longer counts the oscillator that the watchdog counts. The exact clock showed two things that the old one had hidden: `check` asks for a check of every image more often than the device can do one, and no longer runs there; and the first line of `irq` took more than a millisecond, so it is shorter now. Still open: how much current any of it saves (no instrument); a cross-check of the two clocks.
 
 ## ELI5
 
-When the device has nothing to do, it can doze or fall into a deep sleep. In deep sleep its normal clock stops, so it needs a second clock that keeps ticking and can ring an alarm. We use the small clock that is meant to keep the time of day, driven by a tiny quartz crystal. The device now really falls asleep when the kernel says it may, and the alarm wakes it in time. We checked that it slept, and that everything it prints is still the same. The tool that we watch it with keeps it half awake, so we also let it sleep once with nobody watching, and found that we had told it to stay half awake ourselves. We no longer do.
+When the device has nothing to do, it can doze or fall into a deep sleep. In deep sleep its normal clock stops, so it needs a second clock that keeps ticking and can ring an alarm. We use the small clock that is meant to keep the time of day, driven by a tiny quartz crystal. The device now really falls asleep when the kernel says it may, and the alarm wakes it in time. We checked that it slept, and that everything it prints is still the same. The tool that we watch it with keeps it half awake, so we also let it sleep with nobody watching, and found that we had told it to stay half awake ourselves. We no longer do.
 
 ## Context
 
@@ -136,8 +136,8 @@ When the device has nothing to do, it can doze or fall into a deep sleep. In dee
    board` clears the chip's Stop flag; afterwards it reads it. It must be
    set exactly when the scenario prints a sleep at depth 2. A run that the
    watchdog ends is not checked: the reset clears the flag.
-12. **A real Stop is shown without the probe**, by a trial that is not part
-   of the repository's checks (2026-12-14). A build of `sleep` whose last
+12. **A real Stop is shown without the probe.** First by a trial that is
+   not in the repository (2026-12-14). A build of `sleep` whose last
    sleep takes a second counts the ticks of two counters on the crystal
    over its deep sleeps: the real-time clock, and the second low-power
    timer, which Stop 2 stops. It leaves the counts in the backup
@@ -155,6 +155,22 @@ When the device has nothing to do, it can doze or fall into a deep sleep. In dee
    entries it always has. With the bit the chip stays out of Stop 2. The
    same trial ran Stop 0 and Stop 1, and the chip woke from them too; but
    the timer counts in both, so it cannot tell a real Stop there.
+13. **`cargo xtask board alone` repeats it** (2026-12-14), with a program of
+   its own in the place of the first stage (`boards/qemu/src/bin/alone.rs`)
+   that uses the board's set-up, sleep and waking and the kernel's clock,
+   but no kernel. The program waits until no debugger has the processor,
+   goes through Standby, sleeps once for a second, and leaves the ticks of
+   both counters in the backup registers. The clock must have counted a
+   second and the timer nothing, one part in a hundred being let pass. If
+   the chip does not wake, the watchdog resets it and the words are
+   missing. The run failed as it must with each of three faults put into
+   the board: clocks kept on in Stop (the timer counted 32 767), Stop 1 in
+   place of Stop 2 (32 768), and no bus clock for the alarm in Stop (no
+   result). Two faults of the program itself came to light only through
+   them and through running it twice: an alarm that has come, left by the
+   run before, outlives a reset and keeps the chip out of Standby; and a
+   backup register written just before a reset is requested can stay as it
+   was, which made every sleep look like Stop 2.
 
 ## Consequences
 
@@ -190,8 +206,8 @@ When the device has nothing to do, it can doze or fall into a deep sleep. In dee
   that needs both would keep the time of day as an offset to the kernel's
   time.
 - Open:
-  - a run without the probe among those of `cargo xtask board`: a change
-    that keeps the chip out of Stop 2 is not noticed by them;
+  - a whole system, with its kernel, without the probe: the trial did
+    that once, the run `alone` has the board's part only;
   - the waking time of the chip, measured, in place of the declared 5 ms;
   - devices that work in Stop on their own (autonomous mode): the UART and
     the I2C bus keep a task that waits for them at depth 1.

@@ -54,8 +54,10 @@ fn main() {
     fs::write(dir.join("memory.x"), board.first().to_string())
         .expect("the memory layout can be written");
     println!("cargo:rustc-link-arg-bin=first=-L{}", dir.display());
-    // The program that cuts off writes of flash on the device.
+    // The program that sleeps without the debug probe, which takes the
+    // place of the first stage, and the one that cuts off writes of flash.
     if device {
+        println!("cargo:rustc-link-arg-bin=alone=-L{}", dir.display());
         let dir = out.join("cut");
         fs::create_dir_all(&dir).expect("a directory can be created");
         fs::write(dir.join("memory.x"), board.cut().to_string())

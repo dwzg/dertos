@@ -391,6 +391,8 @@ its debug probe with probe-rs (ADR 0032).
   in time, which no run with the probe can show. It also showed that the
   board had told the chip to keep its clocks on for the probe, which would
   have kept every device out of Stop 2; the board no longer does.
+  `cargo xtask board alone` repeats the sleep without the probe, with the
+  board's code and no kernel.
 - Open: measured currents, starting the watchdog at reset and the
   other monitors, write protection for the first stage and for secrets.
   The run on the device is done by hand.

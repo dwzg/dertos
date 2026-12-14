@@ -72,6 +72,7 @@ dependencies = [
  "dertos-kernel",
  "dertos-model",
  "dertos-qemu-update",
+ "dertos-qemu-watchdog",
  "dertos-semihosting",
 ]
 

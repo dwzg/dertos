@@ -13,6 +13,7 @@ dertos-kernel = { path = "../../crates/dertos-kernel" }
 dertos-constructs = { path = "../../crates/dertos-constructs" }
 dertos-model = { path = "../../crates/dertos-model" }
 dertos-qemu-update = { path = "update" }
+dertos-qemu-watchdog = { path = "watchdog", optional = true }
 dertos-semihosting = { path = "../../crates/dertos-semihosting" }
 
 [build-dependencies]
@@ -27,7 +28,7 @@ dertos-arch-riscv32 = { path = "../../crates/dertos-arch-riscv32" }
 [features]
 # The scenarios of the device alone (`layout.rs`): `cargo xtask` turns this
 # on when it builds for the device, and only then.
-device = []
+device = ["dep:dertos-qemu-watchdog"]
 
 [[bin]]
 name = "watchdog"
@@ -43,6 +44,10 @@ required-features = ["device"]
 
 [[bin]]
 name = "timer"
+required-features = ["device"]
+
+[[bin]]
+name = "alone"
 required-features = ["device"]
 
 [[bin]]
