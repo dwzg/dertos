@@ -136,6 +136,9 @@ changed in the field.
   did something else, but the systems were good ones: this does not show
   that a damaged first stage refuses a bad system. A watchdog deals with
   a hang (HAZ-12), and locked flash decays like any other.
+  In the run of 2026-12-15 (commit fcb257d) 3 of 225 bits changed what
+  the machine printed without stopping it; whether a system then started
+  and did something else was not looked into.
 - **No versions.** An older system with its valid signature starts. The
   list gets a version, and the first stage a memory of the newest it
   has started, with updates (the next step; done in ADR 0030).

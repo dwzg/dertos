@@ -33,6 +33,13 @@ A product that keeps people safe must show that the tools that made it can be tr
     `thumbv8m.main-none-eabi`, which are ours for the Cortex-M4 and the
     Cortex-M33 (the device too), in their baseline form, cross-compiled
     on x86-64 Linux only. No 32-bit RISC-V target is offered at all.
+    Corrected 2026-12-15: that list is of the development branch, not of
+    release 26.08. The release notes say that `thumbv8m.main-none-eabi`
+    became qualified in 26.11.0, whose notes cover Rust 1.98 and 1.99;
+    for `thumbv7em-none-eabi` the notes of 25.11.0 to 26.11.0 name no
+    release. So the Rust that `cargo xtask qualifiable` builds with
+    (1.97.0, that of 26.08) is not that of a release which qualifies the
+    Cortex-M33; moving to the Rust of 26.11 is open.
   - A subset of `core` is certified for IEC 61508 SIL 2 and ISO 26262
     ASIL B. Code that uses more of `core` must justify it; the
     compiler's lint `ferrocene::unvalidated` names each such use.

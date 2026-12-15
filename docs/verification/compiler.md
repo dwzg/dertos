@@ -449,8 +449,9 @@ stays worth running.
 
 ADR 0033 keeps that possible. `cargo xtask qualifiable` builds every
 program of the two Arm boards and of the device with Rust 1.97.0, from
-which Ferrocene 26.08 is made; Ferrocene qualifies both Arm targets and
-no 32-bit RISC-V target.
+which Ferrocene 26.08 is made. Ferrocene qualifies the Cortex-M33's
+target only from release 26.11.0 on (made from Rust 1.98 and 1.99), and
+no 32-bit RISC-V target; moving the check to that Rust is open (ADR 0033).
 
 What the Arm programs use of the library, compared with what Ferrocene
 certifies: `cargo xtask certified`, part of `ci`. It reads the name of

@@ -70,5 +70,6 @@ optimisation, code generation, the linker.
 - ADR 0006 is unchanged in substance: Ferrocene's source would be allowed
   by it; its paid binaries are not needed.
 - ADR 0033 (2026-12-13) checks in every run of `ci` that the Arm
-  programs build with the Rust of the newest Ferrocene, which now
-  qualifies Armv8-M as well; a product may buy its qualification.
+  programs build with the Rust of Ferrocene 26.08; Armv8-M is qualified
+  only from 26.11.0 on, so that check has to follow (ADR 0033). A product
+  may buy the qualification.
