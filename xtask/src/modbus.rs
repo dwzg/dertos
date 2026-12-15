@@ -5,7 +5,8 @@
 //! the serial port of the computer. While the scenario runs, the master
 //! writes seven frames to that port and reads what comes back from the file
 //! into which the device's UART is copied: two frames ask for every input
-//! register and must be answered with a measurement and its tag; three must
+//! register and must be answered with a measurement, the number of the
+//! device's start, which may be none but zero, and the tag; three must
 //! be answered with an exception; two must not be answered. What the
 //! master checks is written here a second time, apart from the code on the
 //! device: the check of a frame, the order of the registers, and the tag,
@@ -27,7 +28,7 @@ const ADDRESS: u8 = 17;
 
 /// How many input registers the slave has, and the function that reads
 /// them.
-const REGISTERS: u8 = 12;
+const REGISTERS: u8 = 14;
 const READ: u8 = 4;
 
 /// How long the master waits for the device to start after it has marked
@@ -122,6 +123,7 @@ fn ask(mut port: std::fs::File, heard: &Path, slave: usize) -> std::result::Resu
     thread::sleep(STARTING);
     let mut said = Vec::new();
     let mut count = 0_u32;
+    let mut start = None;
     for (number, (frame, answer)) in (1..).zip(frames()) {
         let before = length(heard)?;
         port.write_all(&frame).map_err(|error| error.to_string())?;
@@ -144,9 +146,13 @@ fn ask(mut port: std::fs::File, heard: &Path, slave: usize) -> std::result::Resu
             _ if back.is_empty() => {}
             Some(&READ) if back.len() > 5 => {
                 count = count.saturating_add(1);
-                said.push(
-                    measured(back, slave, count).map_err(|why| format!("frame {number}: {why}"))?,
-                );
+                let (this, what) =
+                    measured(back, slave, count).map_err(|why| format!("frame {number}: {why}"))?;
+                if this == 0 || start.is_some_and(|start| start != this) {
+                    return Err(format!("frame {number}: start {this}"));
+                }
+                start = Some(this);
+                said.push(what);
             }
             Some(&function) => {
                 let refused = [
@@ -161,7 +167,8 @@ fn ask(mut port: std::fs::File, heard: &Path, slave: usize) -> std::result::Resu
             None => {}
         }
     }
-    Ok(said.join(", then "))
+    let start = start.unwrap_or(0);
+    Ok(format!("{} in start {start}", said.join(", then ")))
 }
 
 /// How many bytes the device's UART has sent.
@@ -185,15 +192,16 @@ fn waited(heard: &Path, bytes: usize) -> std::result::Result<usize, String> {
 }
 
 /// What an answer with every register says, if it is one: a temperature
-/// and a humidity that the sensor can measure, the `count`th measurement,
-/// and the tag of the three that the keeper makes for task `slave`.
-fn measured(answer: &[u8], slave: usize, count: u32) -> std::result::Result<String, String> {
+/// and a humidity that the sensor can measure, the number of the start, the
+/// `count`th measurement, and the tag of the four that the keeper makes for
+/// task `slave`. Returns the number of the start, and the measurement.
+fn measured(answer: &[u8], slave: usize, count: u32) -> std::result::Result<(u32, String), String> {
     let length = answer.len().saturating_sub(2);
     let (frame, check) = answer.split_at(length);
     if crc(frame).to_le_bytes() != check {
         return Err("the check is wrong".to_owned());
     }
-    let Some(([ADDRESS, READ, 24], registers)) =
+    let Some(([ADDRESS, READ, 28], registers)) =
         frame.split_first_chunk::<3>().map(|(a, b)| (*a, b))
     else {
         return Err(format!("the frame begins with {:02x?}", frame.get(..3)));
@@ -205,8 +213,9 @@ fn measured(answer: &[u8], slave: usize, count: u32) -> std::result::Result<Stri
     };
     let temperature = i32::from(i16::from_be_bytes(word(0).to_be_bytes()));
     let humidity = u32::from(word(2));
-    let counted = u32::from(word(4)) << 16 | u32::from(word(6));
-    let tag = registers.get(8..).unwrap_or(&[]);
+    let start = u32::from(word(4)) << 16 | u32::from(word(6));
+    let counted = u32::from(word(8)) << 16 | u32::from(word(10));
+    let tag = registers.get(12..).unwrap_or(&[]);
     if !(-4500..=13000).contains(&temperature) || humidity > 10_000 {
         return Err(format!("{temperature} and {humidity} cannot be measured"));
     }
@@ -219,7 +228,7 @@ fn measured(answer: &[u8], slave: usize, count: u32) -> std::result::Result<Stri
         count,
         u32::from_le_bytes(temperature.to_le_bytes()),
         humidity,
-        0,
+        start,
     ];
     let bytes: Vec<u8> = said.iter().flat_map(|word| word.to_le_bytes()).collect();
     let made = dertos_core::hmac::hmac(&layout::TEST_KEY, &bytes);
@@ -228,8 +237,9 @@ fn measured(answer: &[u8], slave: usize, count: u32) -> std::result::Result<Stri
     }
     let (whole, hundredths) = (temperature.div_euclid(100), temperature.rem_euclid(100));
     let (wet, wet_hundredths) = (humidity / 100, humidity % 100);
-    Ok(format!(
-        "{whole}.{hundredths:02} °C and {wet}.{wet_hundredths:02} %"
+    Ok((
+        start,
+        format!("{whole}.{hundredths:02} °C and {wet}.{wet_hundredths:02} %"),
     ))
 }
 
@@ -265,30 +275,35 @@ mod tests {
 
     #[test]
     fn an_answer_is_read_as_the_slave_writes_it() {
-        let (temperature, humidity, count, slave) = (-1234_i32, 4567_u32, 3_u32, 2_usize);
+        let (temperature, humidity, start, count, slave) =
+            (-1234_i32, 4567_u32, 70_000_u32, 3_u32, 2_usize);
         let said = [
             2,
             3,
             u32::from_le_bytes(temperature.to_le_bytes()),
             humidity,
-            0,
+            start,
         ];
         let bytes: Vec<u8> = said.iter().flat_map(|word| word.to_le_bytes()).collect();
         let tag = dertos_core::hmac::hmac(&layout::TEST_KEY, &bytes);
-        let mut frame = vec![ADDRESS, READ, 24];
+        let mut frame = vec![ADDRESS, READ, 28];
         frame.extend((temperature as i16).to_be_bytes());
         frame.extend((humidity as u16).to_be_bytes());
+        frame.extend(start.to_be_bytes());
         frame.extend(count.to_be_bytes());
         frame.extend(&tag[..16]);
         let answer = checked(&frame);
         assert_eq!(
             measured(&answer, slave, count),
-            Ok("-13.66 °C and 45.67 %".to_owned())
+            Ok((start, "-13.66 °C and 45.67 %".to_owned()))
         );
         assert!(measured(&answer, slave + 1, count).is_err());
         assert!(measured(&answer, slave, count + 1).is_err());
-        let mut changed = answer.clone();
-        changed[3] ^= 1;
-        assert!(measured(&changed, slave, count).is_err());
+        for byte in [3, 7, 12] {
+            let mut changed = answer.clone();
+            changed[byte] ^= 1;
+            let changed = checked(&changed[..changed.len() - 2]);
+            assert!(measured(&changed, slave, count).is_err(), "{byte}");
+        }
     }
 }

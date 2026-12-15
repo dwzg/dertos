@@ -124,6 +124,17 @@ impl Board {
         key.map_or(0, |key| key.registers.base)
     }
 
+    /// Where the first stage leaves the number of the start: the device
+    /// `start`, or zero if the board has none.
+    pub fn start(&self) -> u32 {
+        let start = self
+            .machine
+            .devices
+            .iter()
+            .find(|device| device.name == "start");
+        start.map_or(0, |start| start.registers.base)
+    }
+
     /// Where the words are that a system leaves for the first stage: the
     /// device `words`.
     pub fn words(&self) -> u32 {
@@ -259,6 +270,14 @@ const BOARDS: &[Board] = &[
                 Device {
                     name: "words",
                     registers: memory(0x4600_7D00, 32),
+                    line: None,
+                    depth: SLEEPS.len(),
+                },
+                // The backup registers after those of the words, the first
+                // of which holds the number of this start (ADR 0048).
+                Device {
+                    name: "start",
+                    registers: memory(0x4600_7D20, 32),
                     line: None,
                     depth: SLEEPS.len(),
                 },

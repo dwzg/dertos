@@ -15,7 +15,9 @@
 //! other program. Nothing protects them in an emulator, where they are
 //! plain memory. The words are kept as records in two pages, so that a
 //! loss of power while they are written leaves the old ones or the new
-//! (`dertos_boot::pages`, ADR 0037).
+//! (`dertos_boot::pages`, ADR 0037). Every start writes a pair of them, and
+//! the number of that pair is the number of the start, which the program
+//! leaves for the system where the board has a place for it.
 
 #![no_std]
 #![no_main]
@@ -30,7 +32,7 @@ use core::slice;
 use dertos_board_qemu as _;
 use dertos_boot::pages::{self, Pages, Record};
 use dertos_boot::{Found, Kept, Refusal, Said, Words, check, start};
-use dertos_qemu_update::{SLOTS, erase_page, installed, record, said, tell, write_record};
+use dertos_qemu_update::{SLOTS, erase_page, installed, number, record, said, tell, write_record};
 use dertos_semihosting::{Console, exit};
 
 #[cfg(target_arch = "arm")]
@@ -100,8 +102,9 @@ impl Words for Memory {
         tell(trial);
     }
 
+    // IMPLEMENTS: REQ-BOOT-010
     fn keep(&mut self, kept: Kept) {
-        pages::keep(self, kept);
+        number(pages::keep(self, kept));
     }
 }
 

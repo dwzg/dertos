@@ -30,6 +30,8 @@ fn main() {
     let constants = format!(
         "/// Where the words are.\n\
          const WORDS: usize = {:#x};\n\
+         /// Where the number of this start is, or zero if nowhere.\n\
+         const START: usize = {:#x};\n\
          /// Where the list of the system that was received is, with its\n\
          /// signature.\n\
          const STAGED: usize = {:#x};\n\
@@ -44,6 +46,7 @@ fn main() {
          const KEPT: usize = {kept:#x};\n\
          const KEPT_PAGE: usize = {:#x};\n",
         board.words(),
+        board.start(),
         board.staged(),
         board.list(1).0,
         board.staged().saturating_sub(board.head(1).0),

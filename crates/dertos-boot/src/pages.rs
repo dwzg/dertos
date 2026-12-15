@@ -21,6 +21,13 @@
 //! over, so that it is higher than that of a record which shows itself
 //! only later.
 //!
+//! A start writes a pair even when what is kept does not change, and the
+//! number of that pair is the number of the start: greater than that of
+//! every start before, whatever the power did meanwhile, so that what a
+//! system says can be told apart from what an earlier start of the same
+//! device said (ADR 0048). Each page then holds the pairs of so many starts,
+//! and is erased once in twice as many.
+//!
 //! A record that the flash does not take reads back otherwise than it was
 //! written: it goes into the next pair that reads as erased. On a device a
 //! record may also fail its reading, which the chip reports as a fault. The
@@ -59,19 +66,24 @@ pub trait Pages {
 pub fn kept(pages: &mut impl Pages) -> Kept {
     let newest = newest(pages);
     if !newest.complete {
-        store(pages, &newest, newest.kept);
+        // What this pair keeps is what was kept: its number is none of a
+        // start's.
+        let _rewritten = store(pages, &newest, newest.kept);
     }
     newest.kept
 }
 
-/// Keeps `kept` from now on, unless that is what is kept already. If the
-/// flash takes it nowhere, what was kept before stays.
+/// Keeps `kept` from now on, in a pair of its own, and returns the number
+/// of that pair: the number of this start. It is greater than every number
+/// returned before. If the flash takes the pair nowhere, what was kept
+/// before stays, and the start has no number: zero.
 // IMPLEMENTS: REQ-BOOT-006
-pub fn keep(pages: &mut impl Pages, kept: Kept) {
+// IMPLEMENTS: REQ-BOOT-010
+pub fn keep(pages: &mut impl Pages, kept: Kept) -> u32 {
     let newest = newest(pages);
-    if newest.kept.least != kept.least || newest.kept.trial != kept.trial {
-        store(pages, &newest, kept);
-    }
+    store(pages, &newest, kept)
+        .filter(|number| *number > newest.number)
+        .unwrap_or(0)
 }
 
 /// The newest pair.
@@ -125,18 +137,20 @@ fn newest(pages: &impl Pages) -> Newest {
     }
 }
 
-/// Writes a pair that keeps `kept` after the pair `newest`.
-fn store(pages: &mut impl Pages, newest: &Newest, kept: Kept) {
+/// Writes a pair that keeps `kept` after the pair `newest`, and returns
+/// its number if the flash has taken it.
+fn store(pages: &mut impl Pages, newest: &Newest, kept: Kept) -> Option<u32> {
     let mut number = newest.number;
     for pair in newest.next..pages.slots() / 2 {
         number = number.saturating_add(1);
         if write(pages, newest.page, pair, record(kept, number)) {
-            return;
+            return Some(number);
         }
     }
     let other = newest.page ^ 1;
     pages.erase(other);
-    write(pages, other, 0, record(kept, number.saturating_add(1)));
+    number = number.saturating_add(1);
+    write(pages, other, 0, record(kept, number)).then_some(number)
 }
 
 /// Writes `record` into both places of `pair`, the second when the first
@@ -362,19 +376,40 @@ mod tests {
     }
 
     // TESTS: REQ-BOOT-006
+    // TESTS: REQ-BOOT-010
     #[test]
-    fn a_start_that_changes_nothing_writes_nothing() {
+    fn every_start_writes_a_pair_with_a_greater_number() {
         let mut flash = Flash::new(6, ERASED);
         kept(&mut flash);
         // On a new device the first start writes a pair.
         assert_eq!(flash.done, 2);
-        // Seven pairs: two pages full, with one erased, and one pair more.
+        let mut last = 0;
+        // Fourteen pairs: both pages erased several times.
         for n in 1..=7 {
-            keep(&mut flash, value(n));
-            let done = flash.done;
-            assert!(same(kept(&mut flash), value(n)));
-            keep(&mut flash, value(n));
-            assert_eq!(flash.done, done, "{n}");
+            for _ in 0..2 {
+                let done = flash.done;
+                let number = keep(&mut flash, value(n));
+                assert!(number > last, "{n}: {number} after {last}");
+                last = number;
+                // A pair, and an erase where a page is full.
+                assert!(flash.done == done + 2 || flash.done == done + 3, "{n}");
+                let done = flash.done;
+                assert!(same(kept(&mut flash), value(n)));
+                assert_eq!(flash.done, done, "{n}");
+            }
+        }
+    }
+
+    // TESTS: REQ-BOOT-010
+    #[test]
+    fn a_start_whose_pair_the_flash_takes_nowhere_has_no_number() {
+        // The power fails in the first or the second write of the pair,
+        // which takes nothing.
+        for after in 0..2 {
+            let mut flash = Flash::new(6, ERASED);
+            assert_ne!(keep(&mut flash, value(1)), 0);
+            flash.fail(after, 0);
+            assert_eq!(keep(&mut flash, value(2)), 0, "{after}");
         }
     }
 
@@ -420,8 +455,10 @@ mod tests {
     /// and however that reads from then on, also if the power fails again
     /// in the next start: the first start that goes through reads what was
     /// kept before or what was being kept, every later one reads the same,
-    /// and keeping goes on from there.
+    /// and keeping goes on from there, with numbers greater than every one
+    /// a start had before.
     // TESTS: REQ-BOOT-006
+    // TESTS: REQ-BOOT-010
     #[test]
     fn a_loss_of_power_leaves_the_old_words_or_the_new() {
         const SLOTS: usize = 4;
@@ -437,9 +474,10 @@ mod tests {
                     let mut flash = device.clone();
                     flash.fail(cut, how);
                     let mut n = 0;
+                    let mut last = 0;
                     while !flash.off() {
                         n += 1;
-                        keep(&mut flash, value(n));
+                        last = last.max(keep(&mut flash, value(n)));
                     }
                     for sight in SIGHTS {
                         // A start writes three times at most.
@@ -450,7 +488,7 @@ mod tests {
                                 flash.fail(again, how);
                                 kept(&mut flash);
                                 flash.cut = None;
-                                recovers(flash, n);
+                                recovers(flash, n, last);
                             }
                         }
                     }
@@ -459,8 +497,9 @@ mod tests {
         }
     }
 
-    /// The power is back after it has failed while value `n` was written.
-    fn recovers(mut flash: Flash, n: u32) {
+    /// The power is back after it has failed while value `n` was written,
+    /// and the greatest number of a start so far was `last`.
+    fn recovers(mut flash: Flash, n: u32, mut last: u32) {
         let read = kept(&mut flash);
         assert!(same(read, value(n - 1)) || same(read, value(n)), "{n}");
         for sight in [0, 0xFF, 0b0101_0101, 0b0010_1101] {
@@ -468,7 +507,9 @@ mod tests {
             assert!(same(kept(&mut flash), read), "{n}, read again");
         }
         for m in n + 1..=n + 5 {
-            keep(&mut flash, value(m));
+            let number = keep(&mut flash, value(m));
+            assert!(number > last, "{n}, then {m}: {number} after {last}");
+            last = number;
             for sight in [0, 0xFF] {
                 flash.sight.set(sight);
                 assert!(same(kept(&mut flash), value(m)), "{n}, then {m}");

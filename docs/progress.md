@@ -133,8 +133,16 @@ application.
   probe's serial port and checks every answer and silence itself; only
   the order of kernel entries is compared there. Controls: another key,
   and a slave without its check, each fail.
+- Done (2026-12-15): every start has a number (REQ-BOOT-010). The first
+  stage writes a pair of records at every start, not only when what it
+  keeps changes, and the pair's number, greater than every start's before
+  across a loss of power, is the start's; on the device it is left in a
+  backup register. The Modbus answers carry it under the tag, so an answer
+  from an earlier start is refused (THR-16). Five million starts before the
+  two pages wear out.
 - Open: driver interfaces, a bus shared by several sensors, a reference
-  application; a number of measurements kept across starts (THR-16).
+  application; a challenge from the master, for answers that must be
+  recent.
 
 ## Phase 8: assurance (first versions, 2026-12-08)
 

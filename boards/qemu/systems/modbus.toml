@@ -2,7 +2,8 @@
 # the device runs: a slave of Modbus RTU on the UART that the debug probe
 # passes on to the USB port, where `cargo xtask board` is the master (ADR
 # 0048). The slave asks the task that has the sensor for a measurement, and
-# the task that has the key for its tag.
+# the task that has the key for its tag. It reads the number of the start
+# that the first stage leaves in the device `start`.
 
 [[task]]
 name = "keeper"
@@ -26,5 +27,5 @@ priority = 2
 criticality = 0
 stack = 2048
 code = 8192
-devices = [{ device = "uart", bits = 0b1 }]
+devices = [{ device = "uart", bits = 0b1 }, { device = "start" }]
 sends = ["keeper", "measurer"]

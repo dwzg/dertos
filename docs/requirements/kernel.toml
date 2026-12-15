@@ -649,11 +649,12 @@ title = "On the device a slave answers a master on the serial line with tagged m
 text = """
 On the NUCLEO-U575ZI-Q a task that has the UART hears a frame whole, ended \
 by 1.75 ms of silence, and sends its answer without a pause. In the \
-scenario `modbus` it answers each request to read its twelve input \
+scenario `modbus` it answers each request to read its fourteen input \
 registers with a new measurement of the sensor: temperature and humidity \
-in hundredths, the number of the measurement since the system started, \
-and the tag of the three that the task that keeps the key makes for it \
-(REQ-KEY-001)."""
+in hundredths, the number of the start of the device (REQ-BOOT-010), the \
+number of the measurement since that start, and the tag of the four that \
+the task that keeps the key makes for it (REQ-KEY-001). A start with the \
+number zero answers exception 4."""
 verification = ["test"]
 
 [[requirement]]
@@ -827,7 +828,8 @@ pair with the highest number of which a record is whole, or zero for both \
 words if there is none. If not both its records are whole, or the place \
 after the pair holds something that is neither a whole record nor erased, \
 it writes what it has read again, as a new pair, before it uses it. \
-Otherwise it writes only when what it keeps changes. A new pair goes into \
+Every start then writes what it keeps from now on as a new pair \
+(REQ-BOOT-010). A new pair goes into \
 the first pair of places after the newest that reads as erased and takes \
 it, and if there is none into the first of the other page, which it \
 erases first; its number is higher by one for every pair of places from \
@@ -836,6 +838,20 @@ moment, the first start that goes through reads what it kept before or \
 what it was keeping, and every later start reads the same until something \
 else is kept, also if a place whose writing was cut off reads as whole at \
 one time and as broken at another."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-BOOT-010"
+title = "Every start of a device has a number greater than every start before"
+text = """
+At every start the first stage writes a new pair (REQ-BOOT-006), and the \
+number of that pair, if both its records read back as written, is the \
+number of the start; if the flash takes the pair nowhere, or the number \
+cannot grow, the start has the number zero. A number that is not zero is \
+greater than that of every start of the device before, whatever the power \
+did in between and however a record cut off reads. On the NUCLEO-U575ZI-Q \
+the first stage leaves the number in a backup register, the device \
+`start`, for a task that is given it."""
 verification = ["test"]
 
 [[requirement]]

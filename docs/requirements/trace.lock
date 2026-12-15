@@ -761,7 +761,7 @@ TESTS = "crates/dertos-modbus/src/lib.rs: fn what_the_slave_cannot_do_is_answere
 TESTS = "xtask/src/modbus.rs: fn ask"
 
 [REQ-MOD-002]
-requirement = "a73ecde6ceae62cc"
+requirement = "23a5b846e56e5370"
 IMPLEMENTS = "boards/qemu/uart/src/lib.rs: fn heard"
 IMPLEMENTS = "boards/qemu/uart/src/lib.rs: fn listen"
 IMPLEMENTS = "boards/qemu/uart/src/lib.rs: fn write"
@@ -879,7 +879,7 @@ TESTS = "crates/dertos-boot/src/lib.rs: fn what_the_system_left_is_taken_back_be
 TESTS = "crates/dertos-boot/src/lib.rs: fn when_no_system_starts_each_place_has_its_reason"
 
 [REQ-BOOT-006]
-requirement = "b857bcf1f365a00a"
+requirement = "96af17e0881ec63c"
 IMPLEMENTS = "boards/qemu/update/src/flash.rs: fn erase"
 IMPLEMENTS = "boards/qemu/update/src/flash.rs: fn program"
 IMPLEMENTS = "crates/dertos-boot/src/pages.rs: fn keep"
@@ -888,9 +888,20 @@ TESTS = "boards/qemu/tasks/src/bin/updated-judge.rs: fn main"
 TESTS = "crates/dertos-boot/src/pages.rs: fn a_changed_record_is_made_up_for_by_the_other_of_its_pair"
 TESTS = "crates/dertos-boot/src/pages.rs: fn a_loss_of_power_leaves_the_old_words_or_the_new"
 TESTS = "crates/dertos-boot/src/pages.rs: fn a_record_that_the_flash_does_not_take_goes_elsewhere"
-TESTS = "crates/dertos-boot/src/pages.rs: fn a_start_that_changes_nothing_writes_nothing"
 TESTS = "crates/dertos-boot/src/pages.rs: fn erased_flash_holds_no_record"
+TESTS = "crates/dertos-boot/src/pages.rs: fn every_start_writes_a_pair_with_a_greater_number"
 TESTS = "crates/dertos-boot/src/pages.rs: fn what_is_kept_is_read_back"
+
+[REQ-BOOT-010]
+requirement = "46aacf93695cb525"
+IMPLEMENTS = "boards/qemu/src/bin/first.rs: fn keep"
+IMPLEMENTS = "boards/qemu/update/src/lib.rs: fn number"
+IMPLEMENTS = "boards/qemu/update/src/lib.rs: fn this_start"
+IMPLEMENTS = "crates/dertos-boot/src/pages.rs: fn keep"
+TESTS = "boards/qemu/tasks/src/bin/modbus-slave.rs: fn main"
+TESTS = "crates/dertos-boot/src/pages.rs: fn a_loss_of_power_leaves_the_old_words_or_the_new"
+TESTS = "crates/dertos-boot/src/pages.rs: fn a_start_whose_pair_the_flash_takes_nowhere_has_no_number"
+TESTS = "crates/dertos-boot/src/pages.rs: fn every_start_writes_a_pair_with_a_greater_number"
 
 [REQ-BOOT-007]
 requirement = "1c57ab36265e10a4"

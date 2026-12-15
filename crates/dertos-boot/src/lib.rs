@@ -161,7 +161,8 @@ pub trait Words {
     fn tell(&mut self, trial: u32);
 
     /// Replaces what the first stage keeps: as a whole, or not at all if
-    /// the power fails.
+    /// the power fails. Called once at every start, last of all, so that a
+    /// board can give the start a number here (`pages::keep`).
     fn keep(&mut self, kept: Kept);
 }
 

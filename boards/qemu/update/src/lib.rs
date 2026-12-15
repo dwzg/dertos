@@ -16,6 +16,13 @@
 //! the flash erases whatever page it is told to, so a task that had it
 //! could erase the first stage and the words that it keeps (ADR 0037).
 //!
+//! The first stage numbers every start in the pages where it keeps its own
+//! words, and leaves the number in a word of its own, the device `start`,
+//! for a task that tells what it says from what an earlier start said
+//! (ADR 0048). Only the device has that word, a backup register: what a
+//! task writes there misleads that task alone, and the first stage writes
+//! it anew at every start.
+//!
 //! On the NUCLEO-U575ZI-Q the words are in the backup registers of the
 //! chip, which keep what they hold through a reset and lose it with the
 //! power: so a system that the power fails under has said nothing (ADR
@@ -39,7 +46,7 @@
 )]
 #![cfg(any(target_arch = "arm", target_arch = "riscv32"))]
 
-// `WORDS`, `STAGED`, `LIST`, `PAGE`, `KEPT` and `KEPT_PAGE`.
+// `WORDS`, `START`, `STAGED`, `LIST`, `PAGE`, `KEPT` and `KEPT_PAGE`.
 include!(concat!(env!("OUT_DIR"), "/update.rs"));
 
 #[cfg(nucleo)]
@@ -126,6 +133,29 @@ pub fn installed() {
         }
     }
     write(INSTALL, 0);
+}
+
+/// For the first stage: leaves the system `number`, the number of this
+/// start, where the board has a place for it.
+// IMPLEMENTS: REQ-BOOT-010
+pub fn number(number: u32) {
+    if START != 0 {
+        // SAFETY: this is the word of the device `start`; see the crate.
+        unsafe { core::ptr::write_volatile(START as *mut u32, number) }
+    }
+}
+
+/// The number of this start of the device: greater than that of every
+/// start before it, also when the power failed in between, or zero if the
+/// first stage could not keep one or the board has no place for it. The
+/// task must have been given the device `start`.
+// IMPLEMENTS: REQ-BOOT-010
+pub fn this_start() -> u32 {
+    if START == 0 {
+        return 0;
+    }
+    // SAFETY: as in `number`.
+    unsafe { core::ptr::read_volatile(START as *const u32) }
 }
 
 /// For the first stage: the version that the system wants tried and the

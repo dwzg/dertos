@@ -1,6 +1,6 @@
 # ADR 0037: Words that outlive a reset and a loss of power
 
-Date: 2026-12-13, decisions 1 and 2 changed on 2026-12-14. Status: accepted. Built on every board, tested on the
+Date: 2026-12-13, decisions 1 and 2 changed on 2026-12-14, decision 2 on 2026-12-15. Status: accepted. Built on every board, tested on the
 emulators and on the NUCLEO-U575ZI-Q.
 
 ## TL;DR
@@ -9,8 +9,8 @@ The first stage keeps two numbers: the oldest version that may start and
 the version on trial (ADR 0030). It now keeps them in flash as a log of
 records in two pages. Each record holds the two numbers, a number that
 grows, and a checksum, and is written twice. The newest record counts; a
-new one is written only when the numbers change or when the writing of the
-newest may have been cut off, and a page is erased only while the other
+new one is written at every start, and its number is the number of the
+start (REQ-BOOT-010, ADR 0048); a page is erased only while the other
 holds the newest record. So a loss of power at any moment leaves the old
 numbers or the new, the same ones from then on (REQ-BOOT-006). On the
 device a flash driver writes the records. The words that a system leaves
@@ -121,11 +121,21 @@ memory; a running system can only ask it to.
    grows by one for every pair of places, also those passed over, so that
    the new pair has a higher number than a broken one that shows itself
    later.
-2. **A record is written only when what is kept changes, or when it may
-   have been cut off.** Any other start writes nothing, except the first
-   of a new device, which writes a pair of zeros. A page holds 256 pairs
-   on the device; with the flash's 10 000 erase cycles the two pages last
-   for five million changes, and a change comes with an update.
+2. **Every start writes a pair** (changed on 2026-12-15; until then a
+   pair was written only when what is kept changed, or when it may have
+   been cut off). The number of that pair, if the flash has taken it, is
+   the number of the start: greater than that of every start before, since
+   a pair that was read back whole is never passed by, and a new pair's
+   number is higher than the newest one's (REQ-BOOT-010). A system tells
+   with it what it says now from what an earlier start said (ADR 0048).
+   If no pair is taken, or the number cannot grow past 2^32 - 1, the start
+   has the number zero. A page holds 256 pairs on the device, so each page
+   is erased once in 512 starts; with the flash's 10 000 erase cycles the
+   two pages last for five million starts. A start takes two writes of 16
+   bytes more, and at every 256th an erase of a page. After the probe has
+   written the pages with 0xFF, which they take nothing over, the first
+   start passes over all 256 pairs of the first page and gets a number
+   above 256 (seen on the device: 258).
 3. **Every record is read back.** One that does not read as written is
    passed over and the next place is tried; with none left, the other
    page is erased. This covers the places that the probe has written with
