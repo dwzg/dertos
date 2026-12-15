@@ -11,8 +11,8 @@
 //!
 //! A task contains no unsafe code (ADR 0014), and the page is not read
 //! without. So this library reads it for the task that keeps the key, in
-//! [`key`], which is safe to call: the kernel stops a task that calls it
-//! without having been given the device.
+//! `key` (built for the boards only), which is safe to call: the kernel
+//! stops a task that calls it without having been given the device.
 
 #![no_std]
 #![cfg_attr(

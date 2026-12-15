@@ -816,6 +816,10 @@ const NOT_MUTATED: &[&str] = &[
     // The registers of the device's real-time clock, which runs on the
     // device alone: `cargo xtask board` covers it, by hand (ADR 0036).
     r"rtc/clock\.rs",
+    // The read of the device's key, which is built for the boards only: the
+    // scenario `keys` covers it on every board, and fails with another key
+    // (ADR 0047).
+    r"replace key -> \[u8; 32\]",
     // Not faults: bits that do not overlap combine to the same value with
     // xor as with or, and of two equal times either is the earliest.
     r"replace \| with \^",
