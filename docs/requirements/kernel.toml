@@ -637,10 +637,13 @@ text = """
 The library answers a frame received whole for the slave with an address: \
 nothing to a frame whose CRC-16 is wrong or that is for another address; to \
 a request to read input registers (function 4) that the slave has, the \
-registers, each most significant byte first, which it reads only then; and \
-otherwise the exception that the standard gives: 1 for another function, 3 \
-for a count of 0 or more than 125 or a frame of another length, 2 for \
-registers that the slave does not have, 4 when it cannot read them now."""
+registers, each most significant byte first, which it reads only then and \
+for what its holding registers hold; to a request to write a holding \
+register (function 6) that the slave has, the request itself, once the \
+register holds the value; and otherwise the exception that the standard \
+gives: 1 for another function, 3 for a count of 0 or more than 125 or a \
+frame of another length, 2 for registers that the slave does not have, 4 \
+when it cannot read them now."""
 verification = ["test"]
 
 [[requirement]]
@@ -649,12 +652,13 @@ title = "On the device a slave answers a master on the serial line with tagged m
 text = """
 On the NUCLEO-U575ZI-Q a task that has the UART hears a frame whole, ended \
 by 1.75 ms of silence, and sends its answer without a pause. In the \
-scenario `modbus` it answers each request to read its fourteen input \
-registers with a new measurement of the sensor: temperature and humidity \
-in hundredths, the number of the start of the device (REQ-BOOT-010), the \
-number of the measurement since that start, and the tag of the four that \
-the task that keeps the key makes for it (REQ-KEY-001). A start with the \
-number zero answers exception 4."""
+scenario `modbus` it keeps the challenge of 32 bits that the master writes \
+into its two holding registers, and answers each request to read its \
+fourteen input registers with a new measurement of the sensor: temperature \
+and humidity in hundredths, the number of the start of the device \
+(REQ-BOOT-010), the number of the measurement since that start, and the \
+tag of those and of the challenge that the task that keeps the key makes \
+for it (REQ-KEY-001). A start with the number zero answers exception 4."""
 verification = ["test"]
 
 [[requirement]]

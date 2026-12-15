@@ -3,17 +3,20 @@
 //!
 //! The slave on the device has the UART that the debug probe passes on to
 //! the serial port of the computer. While the scenario runs, the master
-//! writes seven frames to that port and reads what comes back from the file
-//! into which the device's UART is copied: two frames ask for every input
-//! register and must be answered with a measurement, the number of the
-//! device's start, which may be none but zero, and the tag; three must
-//! be answered with an exception; two must not be answered. What the
-//! master checks is written here a second time, apart from the code on the
-//! device: the check of a frame, the order of the registers, and the tag,
-//! which it makes with the key that `cargo xtask` gives the device.
+//! writes twelve frames to that port and reads what comes back from the
+//! file into which the device's UART is copied. Twice it writes a new
+//! challenge of 32 bits, chosen at random, into the slave's two holding
+//! registers, which the slave must repeat, and then asks for every input
+//! register, which must be answered with a measurement, the number of the
+//! device's start, which may be none but zero, and the tag of those and
+//! the challenge. Three frames must be answered with an exception, two
+//! must not be answered. What the master checks is written here a second
+//! time, apart from the code on the device: the check of a frame, the
+//! order of the registers, and the tag, which it makes with the key that
+//! `cargo xtask` gives the device.
 
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -26,10 +29,11 @@ pub const SCENARIOS: &[&str] = &["modbus", "node"];
 /// The address of the slave.
 const ADDRESS: u8 = 17;
 
-/// How many input registers the slave has, and the function that reads
-/// them.
+/// How many input registers the slave has, the function that reads them,
+/// and the function that writes a holding register.
 const REGISTERS: u8 = 14;
 const READ: u8 = 4;
+const WRITE: u8 = 6;
 
 /// How long the master waits for the device to start after it has marked
 /// the start of what its UART sends, for an answer, and for the line to be
@@ -82,26 +86,43 @@ fn slave(scenario: &str) -> Result<usize> {
     Ok(slave.ok_or("the scenario has a task `slave`")?)
 }
 
-/// What the master sends, and what must come back: a frame of that many
-/// bytes, or nothing.
-fn frames() -> [(Vec<u8>, Option<usize>); 7] {
+/// What the master sends, with `challenges` written before each of its two
+/// reads, and what must come back: a frame of that many bytes, or nothing.
+fn frames(challenges: [u32; 2]) -> [(Vec<u8>, Option<usize>); 12] {
     let all = [ADDRESS, READ, 0, 0, 0, REGISTERS];
     let mut unchecked = checked(&all);
     if let Some(last) = unchecked.last_mut() {
         *last ^= 1;
     }
     let answer = Some(usize::from(REGISTERS).saturating_mul(2).saturating_add(5));
+    let [[a, b, c, d], [e, f, g, h]] = challenges.map(u32::to_be_bytes);
     [
+        (checked(&[ADDRESS, WRITE, 0, 0, a, b]), Some(8)),
+        (checked(&[ADDRESS, WRITE, 0, 1, c, d]), Some(8)),
         (checked(&all), answer),
         (unchecked, None),
         (checked(&[ADDRESS + 1, READ, 0, 0, 0, REGISTERS]), None),
         (checked(&[ADDRESS, 3, 0, 0, 0, 1]), Some(5)),
         (checked(&[ADDRESS, READ, 0, REGISTERS - 2, 0, 4]), Some(5)),
+        (checked(&[ADDRESS, WRITE, 0, 2, 0, 1]), Some(5)),
         // Writing two registers: longer than the eight bytes that the
         // slave can hear whole.
         (checked(&[ADDRESS, 16, 0, 0, 0, 2, 4, 0, 1, 0, 2]), None),
+        (checked(&[ADDRESS, WRITE, 0, 0, e, f]), Some(8)),
+        (checked(&[ADDRESS, WRITE, 0, 1, g, h]), Some(8)),
         (checked(&all), answer),
     ]
+}
+
+/// Two challenges that nobody can guess, from the operating system.
+fn challenges() -> std::result::Result<[u32; 2], String> {
+    let mut bytes = [0; 8];
+    fs::File::open("/dev/urandom")
+        .and_then(|mut random| random.read_exact(&mut bytes))
+        .map_err(|error| error.to_string())?;
+    let (first, second) = bytes.split_at(4);
+    let word = |bytes: &[u8]| u32::from_le_bytes(bytes.try_into().unwrap_or_default());
+    Ok([word(first), word(second)])
 }
 
 /// Sends the frames once the device has started, and checks what comes
@@ -125,7 +146,9 @@ fn ask(mut port: std::fs::File, heard: &Path, slave: usize) -> std::result::Resu
     let mut said = Vec::new();
     let mut count = 0_u32;
     let mut start = None;
-    for (number, (frame, answer)) in (1..).zip(frames()) {
+    let challenges = challenges()?;
+    let mut challenged = challenges.into_iter();
+    for (number, (frame, answer)) in (1..).zip(frames(challenges)) {
         let before = length(heard)?;
         port.write_all(&frame).map_err(|error| error.to_string())?;
         let came = match answer {
@@ -147,19 +170,29 @@ fn ask(mut port: std::fs::File, heard: &Path, slave: usize) -> std::result::Resu
             _ if back.is_empty() => {}
             Some(&READ) if back.len() > 5 => {
                 count = count.saturating_add(1);
-                let (this, what) =
-                    measured(back, slave, count).map_err(|why| format!("frame {number}: {why}"))?;
+                let challenge = challenged.next().unwrap_or_default();
+                let (this, what) = measured(back, slave, count, challenge)
+                    .map_err(|why| format!("frame {number}: {why}"))?;
                 if this == 0 || start.is_some_and(|start| start != this) {
                     return Err(format!("frame {number}: start {this}"));
                 }
                 start = Some(this);
                 said.push(what);
             }
+            Some(&WRITE) if back.len() > 5 => {
+                if back != frame {
+                    return Err(format!("frame {number}: answered with {back:02x?}"));
+                }
+            }
             Some(&function) => {
                 let refused = [
                     ADDRESS,
                     function | 0x80,
-                    if function == READ { 2 } else { 1 },
+                    if function == READ || function == WRITE {
+                        2
+                    } else {
+                        1
+                    },
                 ];
                 if back != checked(&refused) {
                     return Err(format!("frame {number}: answered with {back:02x?}"));
@@ -194,9 +227,15 @@ fn waited(heard: &Path, bytes: usize) -> std::result::Result<usize, String> {
 
 /// What an answer with every register says, if it is one: a temperature
 /// and a humidity that the sensor can measure, the number of the start, the
-/// `count`th measurement, and the tag of the four that the keeper makes for
-/// task `slave`. Returns the number of the start, and the measurement.
-fn measured(answer: &[u8], slave: usize, count: u32) -> std::result::Result<(u32, String), String> {
+/// `count`th measurement, and the tag that the keeper makes for task
+/// `slave` of those and of `challenge`. Returns the number of the start,
+/// and the measurement.
+fn measured(
+    answer: &[u8],
+    slave: usize,
+    count: u32,
+    challenge: u32,
+) -> std::result::Result<(u32, String), String> {
     let length = answer.len().saturating_sub(2);
     let (frame, check) = answer.split_at(length);
     if crc(frame).to_le_bytes() != check {
@@ -227,20 +266,22 @@ fn measured(answer: &[u8], slave: usize, count: u32) -> std::result::Result<(u32
     let said = [
         slave,
         count,
-        u32::from_le_bytes(temperature.to_le_bytes()),
-        humidity,
+        u32::from(word(0)) << 16 | u32::from(word(2)),
         start,
+        challenge,
     ];
     let bytes: Vec<u8> = said.iter().flat_map(|word| word.to_le_bytes()).collect();
     let made = dertos_core::hmac::hmac(&layout::TEST_KEY, &bytes);
     if made.get(..16) != Some(tag) {
         return Err("the tag is wrong".to_owned());
     }
-    let (whole, hundredths) = (temperature.div_euclid(100), temperature.rem_euclid(100));
+    let sign = if temperature < 0 { "-" } else { "" };
+    let degrees = temperature.unsigned_abs();
+    let (whole, hundredths) = (degrees / 100, degrees % 100);
     let (wet, wet_hundredths) = (humidity / 100, humidity % 100);
     Ok((
         start,
-        format!("{whole}.{hundredths:02} °C and {wet}.{wet_hundredths:02} %"),
+        format!("{sign}{whole}.{hundredths:02} °C and {wet}.{wet_hundredths:02} %"),
     ))
 }
 
@@ -276,35 +317,39 @@ mod tests {
 
     #[test]
     fn an_answer_is_read_as_the_slave_writes_it() {
-        let (temperature, humidity, start, count, slave) =
-            (-1234_i32, 4567_u32, 70_000_u32, 3_u32, 2_usize);
-        let said = [
-            2,
-            3,
-            u32::from_le_bytes(temperature.to_le_bytes()),
-            humidity,
-            start,
-        ];
+        let (temperature, humidity, start, count, slave, challenge) =
+            (-1234_i16, 4567_u16, 70_000_u32, 3_u32, 2_usize, 0x8765_4321);
+        let measurement = u32::from_be_bytes([
+            temperature.to_be_bytes()[0],
+            temperature.to_be_bytes()[1],
+            humidity.to_be_bytes()[0],
+            humidity.to_be_bytes()[1],
+        ]);
+        let said = [2, 3, measurement, start, challenge];
         let bytes: Vec<u8> = said.iter().flat_map(|word| word.to_le_bytes()).collect();
         let tag = dertos_core::hmac::hmac(&layout::TEST_KEY, &bytes);
         let mut frame = vec![ADDRESS, READ, 28];
-        frame.extend((temperature as i16).to_be_bytes());
-        frame.extend((humidity as u16).to_be_bytes());
+        frame.extend(temperature.to_be_bytes());
+        frame.extend(humidity.to_be_bytes());
         frame.extend(start.to_be_bytes());
         frame.extend(count.to_be_bytes());
         frame.extend(&tag[..16]);
         let answer = checked(&frame);
         assert_eq!(
-            measured(&answer, slave, count),
-            Ok((start, "-13.66 °C and 45.67 %".to_owned()))
+            measured(&answer, slave, count, challenge),
+            Ok((start, "-12.34 °C and 45.67 %".to_owned()))
         );
-        assert!(measured(&answer, slave + 1, count).is_err());
-        assert!(measured(&answer, slave, count + 1).is_err());
-        for byte in [3, 7, 12] {
+        assert!(measured(&answer, slave + 1, count, challenge).is_err());
+        assert!(measured(&answer, slave, count + 1, challenge).is_err());
+        assert!(measured(&answer, slave, count, challenge ^ 1).is_err());
+        for byte in [3, 5, 7, 12] {
             let mut changed = answer.clone();
             changed[byte] ^= 1;
             let changed = checked(&changed[..changed.len() - 2]);
-            assert!(measured(&changed, slave, count).is_err(), "{byte}");
+            assert!(
+                measured(&changed, slave, count, challenge).is_err(),
+                "{byte}"
+            );
         }
     }
 }

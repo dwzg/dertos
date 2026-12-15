@@ -149,9 +149,15 @@ application.
   ends in its safe state when measuring stops. Since the master's timing
   varies, only a summary of the output is compared: which tasks ran, the
   sleep depths, the end.
-- Open: driver interfaces, a bus shared by several sensors (needs more
-  sensors on the board); a challenge from the master, for answers that
-  must be recent.
+- Done (ADR 0048, 2026-12-15): a challenge from the master. The library
+  also answers function 6, writing a holding register; the slave has two,
+  for a challenge of 32 bits, and the tag covers it. `cargo xtask board`
+  writes a random challenge before each read and checks the tag over it,
+  so an answer held back from before is refused (THR-16). Control: a slave
+  that leaves the challenge out of the tag is refused.
+- Open: driver interfaces (wait for a second driver to show what they
+  share), a bus shared by several sensors (needs more sensors on the
+  board).
 
 ## Phase 8: assurance (first versions, 2026-12-08)
 

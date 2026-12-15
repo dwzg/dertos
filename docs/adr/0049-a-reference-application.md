@@ -55,7 +55,7 @@ So far each part was tried on its own: the thermometer, the radio, the alarm clo
 4. **The slave is the slave of the scenario `modbus`**, moved into the
    library of the tasks (`modbus::serve`) so that both scenarios use the
    same code. The same goes for the measurement (`modbus::measured`). The
-   master is the same, and checks the same seven frames.
+   master is the same, and checks the same twelve frames, challenges included.
 5. **The run ends as a product's would end when it stops working.** After
    the master's frames, the slave tells the measurer and the keeper to
    stop. The feeder finds no sign of life and stops, and the system goes

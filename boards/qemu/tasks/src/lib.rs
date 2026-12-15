@@ -178,7 +178,7 @@ pub mod modbus {
     pub const SILENCE: u32 = 404;
 
     /// How many frames the slave hears before the scenario ends.
-    pub const FRAMES: usize = 7;
+    pub const FRAMES: usize = 12;
 
     /// What the measurer is asked.
     pub const MEASURE: Message = [1, 0, 0, 0];
@@ -191,24 +191,27 @@ pub mod modbus {
     // TESTS: REQ-MOD-002
     // TESTS: REQ-BOOT-010
     /// What the slave does, which may send to `keeper` and `measurer`:
-    /// listens on the line, and answers each frame that asks it for its
-    /// input registers: a measurement of the sensor, the number of this
+    /// listens on the line, keeps the challenge that the master writes into
+    /// its two holding registers, and answers each frame that asks it for
+    /// its input registers: a measurement of the sensor, the number of this
     /// start of the device, how many measurements it has answered with
-    /// since, and the tag of the four that the keeper of the key makes. The
-    /// two numbers tell the answer from every earlier one of the device. A
-    /// start without a number has no measurements to give. After `FRAMES`
-    /// frames it tells the other two to stop, and stops.
+    /// since, and the tag that the keeper of the key makes of those and the
+    /// challenge. The numbers tell the answer from every earlier one of the
+    /// device, and the challenge from every answer made before the master
+    /// chose it. A start without a number has no measurements to give.
+    /// After `FRAMES` frames it tells the other two to stop, and stops.
     pub fn serve(keeper: usize, measurer: usize) -> ! {
         let start = this_start();
         listen(SILENCE);
         let mut frame = [0; LONGEST];
+        let mut challenge = [0; 2];
         let mut count = 0_u32;
         for _ in 0..FRAMES {
             check(matches!(receive(), Received::Notifications(HEARD)));
             let length = heard(&mut frame);
             enable(LINE);
             let request = length.and_then(|length| frame.get(..length));
-            let answer = answer(request.unwrap_or(&[]), ADDRESS, || {
+            let answer = answer(request.unwrap_or(&[]), ADDRESS, &mut challenge, |held| {
                 if start == 0 {
                     return None;
                 }
@@ -216,7 +219,12 @@ pub mod modbus {
                     return None;
                 };
                 count = count.checked_add(1)?;
-                let said = [count, temperature, humidity, start];
+                let [t0, t1, ..] = temperature.to_le_bytes();
+                let [h0, h1, ..] = humidity.to_le_bytes();
+                let [c1, c0] = held.first_chunk::<2>().map_or([0; 2], |held| *held);
+                let measurement = u32::from_be_bytes([t1, t0, h1, h0]);
+                let challenge = u32::from(c1) << 16 | u32::from(c0);
+                let said = [count, measurement, start, challenge];
                 Some(registers(said, send(keeper, said)?))
             });
             if let Some(answer) = answer {
@@ -229,17 +237,16 @@ pub mod modbus {
 
     /// The input registers: the temperature and the humidity in
     /// hundredths, the number of the start and that of the measurement in
-    /// two registers each, and the 16 bytes of the tag of the four, two in
-    /// each register. A register is sent with its higher byte first.
+    /// two registers each, and the 16 bytes of the tag, two in each
+    /// register. A register is sent with its higher byte first.
     fn registers(said: Message, tag: Message) -> [u16; 14] {
-        let [count, temperature, humidity, start] = said;
-        let [t0, t1, ..] = temperature.to_le_bytes();
-        let [h0, h1, ..] = humidity.to_le_bytes();
+        let [count, measurement, start, _] = said;
+        let [m3, m2, m1, m0] = measurement.to_le_bytes();
         let [s0, s1, s2, s3] = start.to_le_bytes();
         let [c0, c1, c2, c3] = count.to_le_bytes();
         let mut bytes = [0; 28];
         let (head, tagged) = bytes.split_at_mut(12);
-        head.copy_from_slice(&[t1, t0, h1, h0, s3, s2, s1, s0, c3, c2, c1, c0]);
+        head.copy_from_slice(&[m0, m1, m2, m3, s3, s2, s1, s0, c3, c2, c1, c0]);
         for (place, word) in tagged.as_chunks_mut::<4>().0.iter_mut().zip(tag) {
             *place = word.to_le_bytes();
         }

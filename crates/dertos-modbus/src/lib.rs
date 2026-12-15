@@ -8,14 +8,16 @@
 //! on the line, which is the driver's to see; this library gets a frame
 //! whole.
 //!
-//! The one function answered is 4, reading input registers (Modbus
-//! application protocol, V1.1b3, 6.4): numbers of 16 bits that the slave
-//! measures, sent most significant byte first. Every other function is
-//! answered with the exception "illegal function", a count of registers
-//! that the standard does not allow with "illegal data value", registers
-//! that the slave does not have with "illegal data address", and a request
-//! for registers that the slave cannot read now with "slave device
-//! failure".
+//! Two functions are answered (Modbus application protocol, V1.1b3). One
+//! is 4, reading input registers (6.4): numbers of 16 bits that the slave
+//! measures, sent most significant byte first. The other is 6, writing a
+//! single holding register (6.6): a number of 16 bits that the master
+//! leaves with the slave, and that the slave may use in what it measures;
+//! the answer repeats the request. Every other function is answered with
+//! the exception "illegal function", a count of registers that the
+//! standard does not allow with "illegal data value", registers that the
+//! slave does not have with "illegal data address", and a request for
+//! registers that the slave cannot read now with "slave device failure".
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -25,6 +27,9 @@ pub const LONGEST: usize = 256;
 
 /// The function that reads input registers.
 pub const READ_INPUT_REGISTERS: u8 = 4;
+
+/// The function that writes one holding register.
+pub const WRITE_SINGLE_REGISTER: u8 = 6;
 
 /// The most registers that one request may read.
 const MOST_REGISTERS: u16 = 125;
@@ -102,17 +107,20 @@ impl Frame {
     }
 }
 
-/// What the slave with `address` and `N` input registers answers to
-/// `request`, a frame received whole: nothing to a frame with a wrong check
-/// or for another slave, an exception, or the registers asked for, of
-/// those that `registers` gives. It is called only for a request that is
-/// answered with registers, and gives none when the slave cannot read
-/// them now.
+/// What the slave with `address`, the holding registers `holding` and `N`
+/// input registers answers to `request`, a frame received whole: nothing
+/// to a frame with a wrong check or for another slave, an exception, the
+/// request itself once the holding register it names has the value it
+/// gives, or the input registers asked for, of those that `registers`
+/// gives for what the holding registers hold. `registers` is called only
+/// for a request that is answered with input registers, and gives none
+/// when the slave cannot read them now.
 // IMPLEMENTS: REQ-MOD-001
 pub fn answer<const N: usize>(
     request: &[u8],
     address: u8,
-    registers: impl FnOnce() -> Option<[u16; N]>,
+    holding: &mut [u16],
+    registers: impl FnOnce(&[u16]) -> Option<[u16; N]>,
 ) -> Option<Frame> {
     let said = request.get(..request.len().checked_sub(2)?)?;
     let &[low, high] = request.get(said.len()..)? else {
@@ -127,14 +135,26 @@ pub fn answer<const N: usize>(
         frame.push(exception as u8);
         Some(frame.finished())
     };
-    if function != READ_INPUT_REGISTERS {
+    if function != READ_INPUT_REGISTERS && function != WRITE_SINGLE_REGISTER {
         return refuse(Exception::IllegalFunction);
     }
-    let &[first_high, first_low, count_high, count_low] = data else {
+    let &[first_high, first_low, value_high, value_low] = data else {
         return refuse(Exception::IllegalDataValue);
     };
     let first = usize::from(u16::from_be_bytes([first_high, first_low]));
-    let count = u16::from_be_bytes([count_high, count_low]);
+    let value = u16::from_be_bytes([value_high, value_low]);
+    if function == WRITE_SINGLE_REGISTER {
+        let Some(register) = holding.get_mut(first) else {
+            return refuse(Exception::IllegalDataAddress);
+        };
+        *register = value;
+        let mut frame = Frame::new(address, function);
+        for byte in data {
+            frame.push(*byte);
+        }
+        return Some(frame.finished());
+    }
+    let count = value;
     if count == 0 || count > MOST_REGISTERS {
         return refuse(Exception::IllegalDataValue);
     }
@@ -142,7 +162,7 @@ pub fn answer<const N: usize>(
     if asked.end > N {
         return refuse(Exception::IllegalDataAddress);
     }
-    let Some(registers) = registers() else {
+    let Some(registers) = registers(holding) else {
         return refuse(Exception::DeviceFailure);
     };
     let asked = registers.get(asked).unwrap_or(&[]);
@@ -193,29 +213,33 @@ mod tests {
         let mut registers = [0; 9];
         registers[8] = 10;
         let request = [0x11, 0x04, 0x00, 0x08, 0x00, 0x01, 0xB2, 0x98];
-        let answer = answer(&request, 0x11, || Some(registers)).unwrap();
+        let answer = answer(&request, 0x11, &mut [], |_| Some(registers)).unwrap();
         assert_eq!(answer.bytes(), [0x11, 0x04, 0x02, 0x00, 0x0A, 0xF8, 0xF4]);
     }
 
     // TESTS: REQ-MOD-001
     #[test]
     fn registers_are_answered_most_significant_byte_first() {
-        let answer = answer(&checked(&[7, 4, 0, 18, 0, 2]), 7, || Some(REGISTERS)).unwrap();
+        let answer = answer(&checked(&[7, 4, 0, 18, 0, 2]), 7, &mut [0; 2], |_| {
+            Some(REGISTERS)
+        })
+        .unwrap();
         let bytes = answer.bytes();
         assert_eq!(bytes[..7], [7, 4, 4, 0x12, 0x01, 0x13, 0x01]);
         assert_eq!(crc(&bytes[..7]).to_le_bytes(), bytes[7..]);
     }
 
-    /// What slave 7 answers to `request`, with `REGISTERS`.
+    /// What slave 7 answers to `request`, with `REGISTERS` and two
+    /// holding registers.
     fn answered(request: &[u8]) -> Option<Frame> {
-        answer(request, 7, || Some(REGISTERS))
+        answer(request, 7, &mut [0; 2], |_| Some(REGISTERS))
     }
 
     // TESTS: REQ-MOD-001
     #[test]
     fn a_frame_with_a_wrong_check_or_for_another_slave_is_not_answered() {
         let mut request = checked(&[7, 4, 0, 0, 0, 1]);
-        assert!(answer(&request, 8, || Some(REGISTERS)).is_none());
+        assert!(answer(&request, 8, &mut [0; 2], |_| Some(REGISTERS)).is_none());
         assert!(answered(&checked(&[0, 4, 0, 0, 0, 1])).is_none());
         for bit in 0..64 {
             request[bit / 8] ^= 1 << (bit % 8);
@@ -233,7 +257,7 @@ mod tests {
     fn registers_are_read_only_for_a_request_answered_with_them() {
         let mut read = 0;
         let mut ask = |request: &[u8]| {
-            answer(request, 7, || {
+            answer(request, 7, &mut [0; 2], |_| {
                 read += 1;
                 Some(REGISTERS)
             })
@@ -254,7 +278,7 @@ mod tests {
     #[test]
     fn registers_that_cannot_be_read_now_are_a_failure_of_the_slave() {
         let request = checked(&[7, 4, 0, 0, 0, 1]);
-        let answer = answer(&request, 7, || None::<[u16; 1]>).unwrap();
+        let answer = answer(&request, 7, &mut [0; 2], |_| None::<[u16; 1]>).unwrap();
         let bytes = answer.bytes();
         assert_eq!(bytes[..3], [7, 0x84, 4]);
         assert_eq!(crc(&bytes[..3]).to_le_bytes(), bytes[3..]);
@@ -280,6 +304,8 @@ mod tests {
         assert_eq!(exception(&checked(&[7, 4, 0, 0, 0, 126])), Some(3));
         assert_eq!(exception(&checked(&[7, 4, 0, 19, 0, 2])), Some(2));
         assert_eq!(exception(&checked(&[7, 4, 0xFF, 0xFF, 0, 1])), Some(2));
+        assert_eq!(exception(&checked(&[7, 6, 0, 2, 0, 1])), Some(2));
+        assert_eq!(exception(&checked(&[7, 6, 0xFF, 0xFF, 0, 1])), Some(2));
         let mut longer = [7, 4, 0, 0, 0, 1, 0, 0, 0];
         let check = crc(&longer[..7]).to_le_bytes();
         longer[7..].copy_from_slice(&check);
@@ -288,8 +314,44 @@ mod tests {
 
     // TESTS: REQ-MOD-001
     #[test]
+    fn a_holding_register_is_written_and_the_request_repeated() {
+        let mut holding = [0; 2];
+        let request = checked(&[7, 6, 0, 1, 0xAB, 0xCD]);
+        let echo = answer(&request, 7, &mut holding, |_| Some(REGISTERS)).unwrap();
+        assert_eq!(echo.bytes(), request);
+        assert_eq!(holding, [0, 0xABCD]);
+        // A write that is not answered changes nothing.
+        let mut request = checked(&[7, 6, 0, 0, 0x12, 0x34]);
+        request[7] ^= 1;
+        assert!(answer(&request, 7, &mut holding, |_| Some(REGISTERS)).is_none());
+        assert!(
+            answer(&checked(&[8, 6, 0, 0, 0x12, 0x34]), 7, &mut holding, |_| {
+                Some(REGISTERS)
+            })
+            .is_none()
+        );
+        assert_eq!(holding, [0, 0xABCD]);
+    }
+
+    // TESTS: REQ-MOD-001
+    #[test]
+    fn input_registers_are_read_for_what_the_holding_registers_hold() {
+        let mut holding = [0x1234, 0x5678];
+        let read = answer(&checked(&[7, 4, 0, 0, 0, 1]), 7, &mut holding, |held| {
+            Some([held[0] ^ held[1]])
+        })
+        .unwrap();
+        assert_eq!(read.bytes()[3..5], (0x1234_u16 ^ 0x5678).to_be_bytes());
+        assert_eq!(holding, [0x1234, 0x5678]);
+    }
+
+    // TESTS: REQ-MOD-001
+    #[test]
     fn the_most_registers_fit_a_frame() {
-        let answer = answer(&checked(&[7, 4, 0, 50, 0, 125]), 7, || Some([0xABCD; 200])).unwrap();
+        let answer = answer(&checked(&[7, 4, 0, 50, 0, 125]), 7, &mut [], |_| {
+            Some([0xABCD; 200])
+        })
+        .unwrap();
         assert_eq!(answer.bytes().len(), 5 + 2 * 125);
         assert_eq!(answer.bytes()[2], 250);
         assert_eq!(answer.bytes()[3..5], [0xAB, 0xCD]);
