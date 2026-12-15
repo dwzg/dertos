@@ -1,13 +1,14 @@
 # Assurance case
 
-Status: first version, 2026-12-08, before DeRTOS has run on a real
-board. A second version follows the hardware phase. This is an argument
-with its evidence, not a certificate, and nobody independent has
+Status: second version, 2026-12-15, after the hardware phase on one
+board, the NUCLEO-U575ZI-Q (STM32U575, Cortex-M33). The first version,
+of 2026-12-08, came before DeRTOS had run on a real board. This is an
+argument with its evidence, not a certificate, and nobody independent has
 reviewed it.
 
 ## TL;DR
 
-The one page that says why DeRTOS should be believed, and how far. The claim at the top is split into eleven smaller claims. Each names its evidence as requirements and as commands that anyone can run, says what it rests on without proof, and says what is still open. The honest summary: the logic of the kernel is proven; that the proofs fit the requirements has been read twice; everything around the proven core is tested on three emulated processors; nothing has been shown on real hardware, and the mechanisms that need hardware are missing.
+The one page that says why DeRTOS should be believed, and how far. The claim at the top is split into eleven smaller claims. Each names its evidence as requirements and as commands that anyone can run, says what it rests on without proof, and says what is still open. The honest summary: the logic of the kernel is proven; that the proofs fit the requirements has been read twice; everything around the proven core is tested on three emulated processors and, for the Cortex-M33, on one real chip, where the mechanisms that need hardware (watchdog, second clock, supply monitor, checked RAM, write protection) are shown as well; only a few times are measured, and no current.
 
 ## ELI5
 
@@ -31,10 +32,10 @@ If you say "my bridge is safe", people ask "why?". You answer "because the steel
 > safety manual, runs its tasks as its description says, keeps them from
 > disturbing each other, and on a fault of a task, of what the kernel
 > keeps or of an image does what the description says: as far as that can
-> be shown on three emulated processors.
+> be shown on three emulated processors and one real Cortex-M33.
 
 It is not a claim of a safety integrity level, of a failure rate, or
-about a real device.
+about a product: the board code of a product does not exist.
 
 ## The claims under it
 
@@ -116,7 +117,7 @@ about a real device.
 | Evidence | REQ-SHA-001, REQ-LMS-001, REQ-BOOT-001 to REQ-BOOT-008, REQ-UPD-001 to REQ-UPD-004; scenario `update` and the tampered runs `forged`, `relisted`, `misplaced`; bits changed in images, list and signature: all refused (ADR 0029) |
 | Check | `cargo xtask lean`, `cargo xtask qemu`, `cargo xtask inject`, `cargo xtask deep` |
 | Rests on | The strength of SHA-256 and LMS; a key that is kept as SM-R5 says; the conditions on the first stage and its words (SM-B16, SM-B17) |
-| Open | The chip can protect the first stage against writing, which the product sets and code with the kernel's rights can take back (ADR 0040, SM-B16); nothing checks the first stage, and nothing protects the words it keeps (a log of records with a checksum, each written twice, ADR 0037); nothing installs a whole system; a device's key is kept from every task but one (ADR 0047), not from the first stage, the kernel or a debug probe (SM-P7, SM-P8). THR-06 and THR-07 are partly open |
+| Open | The chip can protect the first stage against writing, which the product sets and code with the kernel's rights can take back (ADR 0040, SM-B16); nothing checks the first stage, and nothing protects the words it keeps (a log of records with a checksum, each written twice, ADR 0037); no protocol receives a whole system (SM-P7); a device's key is kept from every task but one (ADR 0047), not from the first stage, the kernel or a debug probe (SM-P7, SM-P8). THR-06 and THR-07 are partly open |
 
 ### C9. The processor sleeps as deep as allowed and wakes in time
 
@@ -154,28 +155,31 @@ about a real device.
    no claim above holds.
 2. The trusted base in `docs/verification/trusted-base.md` and the
    assumptions in `docs/verification/assumptions.md`.
-3. The emulator. Every test of the shell, of the first stage and of whole
-   systems ran in QEMU.
+3. The emulator, and one chip. Every test of the shell, of the first
+   stage and of whole systems ran in QEMU; for the Cortex-M33 the
+   scenarios also ran on an STM32U575, by hand.
 
 ## What is open, in one place
 
 In the order in which it weakens the claim:
 
-1. **Little real hardware.** Sixteen scenarios run on one chip, by hand
-   (ADR 0032, REQ-PORT-002), two of them on the chip's watchdog alone
-   (ADR 0034, REQ-WDG-001) and one with a sensor on its I2C bus (ADR
-   0035, REQ-SNS-001). Nothing is measured, of the chip's devices only
-   the UART, the watchdog and the I2C bus have drivers, and the board
-   code of a product does not exist.
+1. **One real chip, by hand.** 23 scenarios run on an STM32U575 (ADR
+   0032, REQ-PORT-002), eight of them on its devices alone: the watchdog
+   (twice), the second clock, the sensor, a timer, the supply monitor, Modbus RTU
+   and the reference application (REQ-APP-001). The Cortex-M4 and RISC-V
+   ports have no real board. Only a few times are measured, no current;
+   the supply was not lowered, only its interrupt raised; the board code
+   of a product does not exist.
 2. **The mechanisms that need hardware**: protection of what the first
-   stage keeps. The watchdog, the second clock, the supply monitor, the
-   protection of the first stage and RAM that the chip checks are there on
-   one chip, and a product has to use them.
+   stage keeps, and a source of random numbers on the device. The
+   watchdog, the second clock, the supply monitor, the protection of the
+   first stage and RAM that the chip checks are there on one chip, and a
+   product has to use them.
 3. **No independent review**, of the requirements, of the statements, or
    of this case (safety plan, open items).
 4. **The compiler** is trusted on tests (C3). ADR 0031 is the plan to change that.
 5. **The shell is tested, not proven** (C4).
-6. **What a system needs beyond a kernel**: installing an update, a place
-   for secrets, shared memory in a description, a method to get the
-   check interval and the budgets from a reaction time.
+6. **What a system needs beyond a kernel**: receiving an update over a
+   protocol, shared memory in a description, a method to get the check
+   interval and the budgets from a reaction time.
 7. **No clause-by-clause comparison with the standards.**

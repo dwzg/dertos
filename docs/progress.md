@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-DeRTOS is built in phases. Phases 0 to 3 are complete: the tools, boot and scheduling, isolation, and communication between tasks. Of phases 4, 5 and 6 (energy, safety mechanisms, security) everything is built that an emulator allows; what is left needs a real board, and the phase on one (a NUCLEO-U575ZI-Q) has begun. Phase 8 (assurance) has its first versions, phase 9 (qualifying the tools ourselves) is in work with its research step paused, and phase 7 (the sensor stack) has its first example driver, on the board, HMAC in the proven core, a key that one task keeps, and a slave of Modbus RTU whose answers carry a tag. This document says for each phase what was built, where the decision is recorded, and what was left open. The short form is the roadmap in `README.md`.
+DeRTOS is built in phases. Phases 0 to 3 are complete: the tools, boot and scheduling, isolation, and communication between tasks. Of phases 4, 5 and 6 (energy, safety mechanisms, security) everything is built that an emulator allows; what is left needs a real board, and the phase on one (a NUCLEO-U575ZI-Q) has begun. Phase 8 (assurance) has second versions of the safety manual and the assurance case, phase 9 (qualifying the tools ourselves) is in work with its research step paused, and phase 7 (the sensor stack) has its first example driver, on the board, HMAC in the proven core, a key that one task keeps, a slave of Modbus RTU whose answers carry a tag over the master's challenge, and a reference application. This document says for each phase what was built, where the decision is recorded, and what was left open. The short form is the roadmap in `README.md`.
 
 ## ELI5
 
@@ -159,7 +159,7 @@ application.
   share), a bus shared by several sensors (needs more sensors on the
   board).
 
-## Phase 8: assurance (first versions, 2026-12-08)
+## Phase 8: assurance (first versions 2026-12-08, second 2026-12-15)
 
 - A proof audit: every proven requirement read against its specification
   and its theorem by readers who did not write them, with fourteen findings
@@ -170,9 +170,13 @@ application.
   (`docs/safety/safety-manual.md`).
 - An assurance case: every claim with its evidence and with what is open
   (`docs/assurance-case.md`).
-- Open: a second pass after the hardware phase; a mapping to the clauses of
-  IEC 61508-3 and IEC 62443-4-2; a review by someone independent of the
-  project, which the project cannot do for itself.
+- Done (2026-12-15): second versions of the safety manual and the
+  assurance case, after the hardware phase on one board: what runs on the
+  chip and what was measured there, the devices that a product has to use,
+  the wear of the flash in numbers, and what is still emulated only.
+- Open: the proof audit repeated before a release; a mapping to the
+  clauses of IEC 61508-3 and IEC 62443-4-2; a review by someone
+  independent of the project, which the project cannot do for itself.
 
 ## Phase 9: the tools are qualified by the project (in work, ADR 0031)
 

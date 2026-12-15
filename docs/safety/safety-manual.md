@@ -1,8 +1,9 @@
 # Safety manual
 
-Status: first version, 2026-12-08, written before DeRTOS has run on a
-real board. A second version follows the hardware phase. No certificate
-is claimed (ADR 0005).
+Status: second version, 2026-12-15, after the hardware phase on one
+board, the NUCLEO-U575ZI-Q (STM32U575, Cortex-M33). The first version,
+of 2026-12-08, was written before DeRTOS had run on a real board. No
+certificate is claimed (ADR 0005).
 
 ## TL;DR
 
@@ -25,8 +26,17 @@ DeRTOS is like a very careful referee. But a referee only helps if the pitch is 
   system is tried before it is settled on (ADR 0029, ADR 0030).
 - **The deepest sleep that the declarations allow**, and a wake-up in time
   (ADR 0019).
+- **On the STM32U575, the devices that a sensor node needs**, each given
+  to a task: the watchdog (ADR 0034), a counter of its oscillator to
+  compare with the kernel's clock (ADR 0039), the supply monitor (ADR
+  0042), an I2C bus with a driver for an SHT45 (ADR 0035), a UART with a
+  slave of Modbus RTU (ADR 0048), a page for the device's key (ADR 0047).
+  The board puts every program into RAM that the chip checks, if an option
+  bit says so (ADR 0045), and sleeps in Stop (ADR 0036). A reference
+  application puts them together (ADR 0049).
 
-Everything has run on three emulated processors only.
+Everything runs on three emulated processors, and 23 scenarios also on
+one real chip, an STM32U575, eight of them there alone (ADR 0032).
 
 ## Conditions of use
 
@@ -107,7 +117,10 @@ know.
 
 ### What the product adds
 
-DeRTOS does not have these. Most wait for the hardware phase.
+DeRTOS does not have these, or has them only as devices that the
+product has to use and set: on the STM32U575 the watchdog, the second
+clock, the supply monitor and RAM that the chip checks. The reference
+application (ADR 0049) shows one way to use the first three.
 
 | No. | Condition |
 |---|---|
@@ -117,7 +130,7 @@ DeRTOS does not have these. Most wait for the hardware phase.
 | SM-P4 | Tests of the memory that is not kept twice: the memory of tasks and the kernel's stack. On the NUCLEO-U575ZI-Q the chip's error correction does it, with SM-B22 [HAZ-08, ADR 0045] |
 | SM-P5 | Reading back registers. At every kernel entry DeRTOS compares those of the protection unit (ADR 0043) and, on Cortex-M, the processor's settings and those that the board lists (ADR 0044). The board of a product lists its own: nothing notices one that is missing. A task that has a device checks the registers of that device [HAZ-14] |
 | SM-P6 | The safe state itself (SM-B3), and what the device does when no system starts [ADR 0026, ADR 0029] |
-| SM-P7 | A way to receive a whole system and write it into a place: a protocol and a flash driver [ADR 0030] |
+| SM-P7 | A way to receive a whole system: a protocol, and a place where its images wait for the first stage. On the NUCLEO-U575ZI-Q the first stage has a flash driver and, when a system asks, writes the list of the received system (REQ-BOOT-007); no task writes flash (SM-T11) [ADR 0030, ADR 0037] |
 | SM-P8 | A key of its own in each device, put into the page of the key when the device is made, and a closed debug port: DeRTOS keeps every task but one from reading that page (ADR 0047), but the first stage, the kernel and a debug probe can read it. The key that `cargo xtask` puts there is `TEST_KEY` of `boards/qemu/layout.rs`, which is public. TrustZone, which would keep even the kernel out, is not used [THR-01, THR-07, REQ-KEY-001] |
 | SM-P9 | Redundant hardware, where faults inside the processor must be found with high coverage. One core cannot check itself fully [ADR 0010] |
 | SM-P10 | Protection against an attacker who measures time or power, or who disturbs the supply or the clock while a signature is checked. Out of scope [threat model] |
@@ -168,13 +181,17 @@ A product has to answer these; DeRTOS does not yet.
   periods follow from the time within which the product must react.
 - **A `halt` that resets** can fault again and reset again. Whether the
   safe state must hold across a reset is the product's question.
-- **Wear of the flash** that holds the first stage's words, which are
-  written at every start.
+- **Wear of the flash** that holds the first stage's words. A pair of
+  records is written at every start, and its two pages last some five
+  million starts at the chip's 10 000 erase cycles (ADR 0037). Whether
+  that is enough, and what happens after, is the product's question.
 - **No source of random numbers on the device.**
 - **A repeatable build with a real key.** Two builds give the same images;
   the signature of a key that counts differs each time.
-- **Output for diagnosis.** The emulated boards print. Whether a product
-  must remove that is not said.
+- **Output for diagnosis.** The boards print every kernel entry; on the
+  device through the debug probe, which holds the processor for each
+  line. Whether a product must remove that, and what it keeps instead, is
+  not said.
 - **The operator.** No document gives whoever runs the device a duty.
 
 ## Limits of the evidence
@@ -186,10 +203,14 @@ In short; the documents say more.
   `proof-audit.md`, `compiler.md`).
 - Tested, not proven: the shell, the first stage around the core's
   decisions, the generator.
-- Emulated only: nearly everything. Thirteen scenarios also run on one real
-  chip (ADR 0032), and three more there alone: two on its watchdog (ADR
-  0034), one with a sensor on its I2C bus (ADR 0035). No number of time,
-  current or coverage is measured on hardware.
+- Emulated only: the Cortex-M4 and RISC-V ports, and the faults that
+  `cargo xtask inject` changes in running systems. On one real chip, an STM32U575, by hand (`cargo xtask board`):
+  the 15 scenarios of every board and 8 of the chip alone, and runs with
+  a write cut off, without the debug probe, with the first stage
+  protected against writing, with the watchdog started by the reset, and
+  with RAM checked by the chip. Measured there: how long a check of the
+  images keeps everything waiting, and what checked RAM adds to a kernel
+  entry. Not measured: current, wake-up times, coverage.
 - Injected faults are counts of small samples: one bit at a time, while
   the processor waits (ADR 0023, ADR 0024).
 - The hazard analysis and the threat model say for each hazard and

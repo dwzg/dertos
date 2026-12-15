@@ -65,7 +65,7 @@ evidence and with what is open.
 | 5 | Safety mechanisms | done as far as an emulator allows |
 | 6 | Security: signed start, updates | done as far as an emulator allows |
 | 7 | Sensor stack: drivers, one industrial protocol, keys for one task | begun: a temperature and humidity sensor on the board (ADR 0035), HMAC proven, a key that one task keeps (ADR 0046, 0047), a slave of Modbus RTU whose answers carry a tag (ADR 0048), a reference application (ADR 0049) |
-| 8 | Assurance: proof audit, safety manual, assurance case | first versions; a second pass after hardware |
+| 8 | Assurance: proof audit, safety manual, assurance case | second versions of the safety manual and the assurance case after the hardware phase; the proof audit is repeated before a release |
 | 9 | Tool qualification (ADR 0031) | the plan is written; the compiler is validated where we use it; research on proving the machine code itself is paused |
 | | Real hardware: a board, measurements, watchdog | begun: twenty-three scenarios run on an STM32U575 (ADR 0032), with a watchdog that a task feeds (ADR 0034) and whose clock it compares with the kernel's (ADR 0039), a sensor on its I2C bus (ADR 0035), sleep in Stop (ADR 0036), words kept in flash (ADR 0037) and RAM that the chip checks (ADR 0045) |
 
