@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-DeRTOS is built in phases. Phases 0 to 3 are complete: the tools, boot and scheduling, isolation, and communication between tasks. Of phases 4, 5 and 6 (energy, safety mechanisms, security) everything is built that an emulator allows; what is left needs a real board, and the phase on one (a NUCLEO-U575ZI-Q) has begun. Phase 8 (assurance) has its first versions, phase 9 (qualifying the tools ourselves) is in work with its research step paused, and phase 7 (the sensor stack) has its first example driver, on the board. This document says for each phase what was built, where the decision is recorded, and what was left open. The short form is the roadmap in `README.md`.
+DeRTOS is built in phases. Phases 0 to 3 are complete: the tools, boot and scheduling, isolation, and communication between tasks. Of phases 4, 5 and 6 (energy, safety mechanisms, security) everything is built that an emulator allows; what is left needs a real board, and the phase on one (a NUCLEO-U575ZI-Q) has begun. Phase 8 (assurance) has its first versions, phase 9 (qualifying the tools ourselves) is in work with its research step paused, and phase 7 (the sensor stack) has its first example driver, on the board, and HMAC in the proven core for the keys of its protocol. This document says for each phase what was built, where the decision is recorded, and what was left open. The short form is the roadmap in `README.md`.
 
 ## ELI5
 
@@ -115,8 +115,13 @@ application.
 
 - Begun early, on the real board: a first example driver, for an SHT45
   on the chip's I2C bus (ADR 0035, under the hardware phase below).
-- Open: driver interfaces, a bus shared by several sensors, the protocol,
-  the key service (6.5), a reference application.
+- Done (ADR 0046, 2026-12-15): HMAC-SHA-256 in the proven core, for a
+  key of 32 bytes, proven equal to RFC 2104 and compared with a second
+  statement on every board. The protocol is chosen: Modbus RTU on the
+  serial port, its answers with an HMAC tag (the user let me choose).
+- Open: the task that keeps a key and where the key lies on the device,
+  Modbus RTU, driver interfaces, a bus shared by several sensors, a
+  reference application.
 
 ## Phase 8: assurance (first versions, 2026-12-08)
 

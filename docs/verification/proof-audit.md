@@ -46,7 +46,7 @@ statements (safety plan, open items).
 
 | Question | Result | How it is kept true |
 |---|---|---|
-| Axioms | 2552 theorems, each resting on Lean's three axioms only | `Audit.lean`, in every build; tested with a planted gap and a planted axiom |
+| Axioms | 2650 theorems, each resting on Lean's three axioms only | `Audit.lean`, in every build; tested with a planted gap and a planted axiom |
 | Ways around a proof | None of `axiom`, `opaque`, `unsafe`, `partial`, `implemented_by`, `extern`, `native_decide`, `sorry` in `proofs/DeRTOS` | The audit above finds what any of them would do to a theorem |
 | Translation | Each of the 112 functions of the core is in the generated file, none as a mere declaration | `extract-check` regenerates and compares; Charon refuses what it cannot translate |
 | A theorem for each function | Every generated function is named in the statement of a theorem. Left out are only what Lean and Aeneas derive for a type, and constants | `trace`: every public function has a theorem named after it. Private ones are covered through the public ones that call them |

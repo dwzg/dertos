@@ -3,8 +3,8 @@
 //! Runs the tests of `dertos_constructs` first: what the compiler made of
 //! every construct of the language that the shipped code uses. Then runs
 //! the enumeration of `dertos_model::exhaustive` on the target, the
-//! comparisons of the validator, of the checksum and of SHA-256 with their
-//! models, and the check of signatures that the model makes, and prints the
+//! comparisons of the validator, of the checksum, of SHA-256 and of HMAC
+//! with their models, and the check of signatures that the model makes, and prints the
 //! number of cases, or the function that disagrees. No task is started. This checks
 //! what the compiler made of the proven code, on the processor it was made
 //! for.
@@ -22,6 +22,7 @@ use dertos_semihosting::{Console, exit};
 // TESTS: REQ-PORT-002
 // TESTS: REQ-IMG-001
 // TESTS: REQ-SHA-001
+// TESTS: REQ-MAC-001
 // TESTS: REQ-LMS-001
 // TESTS: REQ-UPD-001
 // TESTS: REQ-UPD-002
@@ -43,12 +44,14 @@ extern "C" fn dertos_init() {
     let configurations = dertos_model::config::check().map(|(cases, _)| cases);
     let checksums = dertos_model::checksum::check();
     let hashes = dertos_model::sha256::check();
+    let macs = dertos_model::hmac::check();
     let signatures = dertos_model::lms::check();
     let updates = dertos_model::update::check();
     let result = kernel
         .and_then(|cases| Ok(cases.saturating_add(configurations?)))
         .and_then(|cases| Ok(cases.saturating_add(checksums?)))
         .and_then(|cases| Ok(cases.saturating_add(hashes?)))
+        .and_then(|cases| Ok(cases.saturating_add(macs?)))
         .and_then(|cases| Ok(cases.saturating_add(signatures?)))
         .and_then(|cases| Ok(cases.saturating_add(updates?)));
     match result {

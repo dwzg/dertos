@@ -20,6 +20,7 @@
 pub mod budget;
 pub mod checksum;
 pub mod config;
+pub mod hmac;
 pub mod idle;
 pub mod kernel;
 pub mod lms;

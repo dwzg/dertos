@@ -65,7 +65,7 @@ about its output in place of a certificate.
 
 ## What exercises the compiled core on the targets
 
-The core has 30 public functions. In `selftest`, on each target:
+The core has 31 public functions. In `selftest`, on each target:
 
 | Functions | Compared with the model |
 |---|---|
@@ -74,6 +74,7 @@ The core has 30 public functions. In `selftest`, on each target:
 | `config::validate`, `regions_valid`, `tasks_valid`, `channels_valid`, `stack_holds` | Every small change of a valid configuration |
 | `checksum::checksum` | 65 lengths of bytes (added with this review; before, on the development machine only) |
 | `sha256::sha256` | 193 messages, every length up to three blocks |
+| `hmac::hmac` | 193 messages, every length up to three blocks, each with another key |
 | `lms::verify` | 30 signatures that the model makes, valid and changed |
 | `update::start` | 22 500 cases |
 | `kernel::apply`, `kernel::decide`, `sched::most_urgent`, `budget::charge`, `budget::overdrawn`, `timer::wake_time`, `timer::span`, `checksum::with`, `sha256::with`, `sha256::finish` | Not on their own: only as part of the functions above, which call them |

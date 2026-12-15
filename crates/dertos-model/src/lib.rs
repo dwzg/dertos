@@ -26,6 +26,7 @@
 pub mod checksum;
 pub mod config;
 pub mod exhaustive;
+pub mod hmac;
 pub mod lms;
 pub mod sha256;
 pub mod update;

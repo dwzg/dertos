@@ -42,8 +42,8 @@ about a real device.
 
 | | |
 |---|---|
-| Argument | The core is 30 public functions of safe Rust without dependencies. Each is translated to Lean and proven against a specification, for every input, with no run-time error |
-| Evidence | The 44 requirements with a proof, REQ-KRN-001 first; 2552 theorems, none resting on more than Lean's three axioms; no specification calls the code it specifies |
+| Argument | The core is 31 public functions of safe Rust without dependencies. Each is translated to Lean and proven against a specification, for every input, with no run-time error |
+| Evidence | The 45 requirements with a proof, REQ-KRN-001 first; 2650 theorems, none resting on more than Lean's three axioms; no specification calls the code it specifies |
 | Check | `cargo xtask lean`, `cargo xtask extract-check`, `cargo xtask core-surface` |
 | Rests on | Lean's checker; the translation by Charon and Aeneas (`docs/verification/trusted-base.md`) |
 | Open | Nothing known |

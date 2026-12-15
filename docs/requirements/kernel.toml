@@ -608,6 +608,15 @@ of bits is taken modulo 2^64, where the standard defines nothing."""
 verification = ["proof", "test"]
 
 [[requirement]]
+id = "REQ-MAC-001"
+title = "The code that authenticates a message with a key is HMAC-SHA-256"
+text = """
+The core computes HMAC-SHA-256 as RFC 2104 and FIPS 198-1 define it, for a \
+key of 32 bytes and every message of fewer than 2^61 - 64 bytes. A shorter \
+key is that key with zeros at its end, as RFC 2104 has it."""
+verification = ["proof", "test"]
+
+[[requirement]]
 id = "REQ-LMS-001"
 title = "A signature is accepted exactly if it is valid as RFC 8554 defines"
 text = """
