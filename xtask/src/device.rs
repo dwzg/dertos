@@ -24,6 +24,12 @@
 //! deep, and in no other. A reset forgets that, so a scenario that ends
 //! by the watchdog does not say.
 //!
+//! In the scenario `modbus` this is the master of a slave on the device's
+//! serial line (`crate::modbus`, ADR 0048): what the UART sends there is
+//! for the master, which checks it, and only the order of the kernel
+//! entries is compared, since when the master sends depends on the
+//! computer.
+//!
 //! While the probe is connected it keeps the clocks of the chip on in
 //! Stop, so one run goes without it: the chip is started, left alone, and
 //! asked afterwards how long it slept (`alone`).
@@ -257,7 +263,7 @@ const LAST_BYTES: Duration = Duration::from_millis(300);
 
 /// The serial port of the debug probe: the one that `SERIAL` names, or the
 /// only one that a probe on USB is.
-fn serial() -> Result<String> {
+pub fn serial() -> Result<String> {
     if let Ok(port) = std::env::var(SERIAL) {
         return Ok(port);
     }

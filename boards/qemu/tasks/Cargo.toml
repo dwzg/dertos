@@ -12,6 +12,7 @@ dertos-qemu-uart = { path = "../uart" }
 dertos-qemu-update = { path = "../update" }
 dertos-qemu-keys = { path = "../keys" }
 dertos-core = { path = "../../../crates/dertos-core" }
+dertos-modbus = { path = "../../../crates/dertos-modbus", optional = true }
 dertos-qemu-counter = { path = "../counter", optional = true }
 dertos-qemu-supply = { path = "../supply", optional = true }
 dertos-qemu-ram = { path = "../ram", optional = true }
@@ -29,7 +30,7 @@ dertos-qemu-keys = { path = "../keys" }
 [features]
 # The tasks of the scenarios of the device alone (`../layout.rs`): `cargo
 # xtask` turns this on when it builds for the device, and only then.
-device = ["dep:dertos-qemu-counter", "dep:dertos-qemu-i2c", "dep:dertos-qemu-ram", "dep:dertos-qemu-sht45", "dep:dertos-qemu-supply", "dep:dertos-qemu-timer", "dep:dertos-qemu-watchdog"]
+device = ["dep:dertos-modbus", "dep:dertos-qemu-counter", "dep:dertos-qemu-i2c", "dep:dertos-qemu-ram", "dep:dertos-qemu-sht45", "dep:dertos-qemu-supply", "dep:dertos-qemu-timer", "dep:dertos-qemu-watchdog"]
 
 [[bin]]
 name = "watchdog-feeder"
@@ -57,6 +58,18 @@ required-features = ["device"]
 
 [[bin]]
 name = "timer-driver"
+required-features = ["device"]
+
+[[bin]]
+name = "modbus-keeper"
+required-features = ["device"]
+
+[[bin]]
+name = "modbus-measurer"
+required-features = ["device"]
+
+[[bin]]
+name = "modbus-slave"
 required-features = ["device"]
 
 [[bin]]

@@ -25,6 +25,7 @@ mod inject;
     reason = "shared with the build scripts of the boards, where a failure stops the build"
 )]
 mod layout;
+mod modbus;
 mod stack;
 mod tasks;
 mod trace;
@@ -283,6 +284,8 @@ const SAFE_TESTED: &[&str] = &[
     "dertos-qemu-sht45",
     "-p",
     "dertos-qemu-keys",
+    "-p",
+    "dertos-modbus",
 ];
 
 /// Other crates with host tests that Miri does not run: the reference model
@@ -933,6 +936,12 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
         .stderr(errors)
         .spawn()
         .map_err(|error| format!("cannot run {}: {error}", board.runner))?;
+    // In one scenario of the device this is the master on its serial line.
+    let mastered = on_device && scenario == modbus::SCENARIO;
+    let mut master = mastered
+        .then(|| modbus::Master::start(&device::serial()?, &heard))
+        .transpose()?;
+    let mut measured = None;
 
     let limit = if on_device {
         device::TIMEOUT
@@ -949,8 +958,24 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
             emulator.wait()?;
             return Err(format!("{name}: no result after {limit:?}").into());
         }
+        // A master that has found something wrong ends the run.
+        if master.as_ref().is_some_and(modbus::Master::ended)
+            && let Some(ended) = master.take()
+        {
+            match ended.finish() {
+                Ok(said) => measured = Some(said),
+                Err(wrong) => {
+                    emulator.kill()?;
+                    emulator.wait()?;
+                    return Err(format!("{name}: {wrong}").into());
+                }
+            }
+        }
         thread::sleep(Duration::from_millis(20));
     };
+    if let Some(ended) = master.take() {
+        measured = Some(ended.finish().map_err(|wrong| format!("{name}: {wrong}"))?);
+    }
 
     let mut printed = fs::read_to_string(&output)?;
     if on_device {
@@ -958,7 +983,13 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
     }
     // What the UART of the device sent comes another way than what was
     // printed; an emulator has put both into one file.
-    let sent = listener.map_or(Ok(Vec::new()), Listener::heard)?;
+    let mut sent = listener.map_or(Ok(Vec::new()), Listener::heard)?;
+    // What the slave sent was for the master. When the master sent depends
+    // on the computer, so only the order of the kernel entries is compared.
+    if mastered {
+        sent.clear();
+        printed = untimed(&printed);
+    }
     let expected = fs::read(expected_path)?;
     if !device::merged(&expected, printed.as_bytes(), &sent) {
         let sent = String::from_utf8_lossy(&sent);
@@ -985,8 +1016,21 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
         let said = if deep { "never went" } else { "went" };
         return Err(format!("{name}: the device {said} into Stop").into());
     }
-    println!("{name}: as expected");
+    match measured {
+        Some(said) => println!("{name}: as expected; measured {said}"),
+        None => println!("{name}: as expected"),
+    }
     Ok(())
+}
+
+/// `printed` without the time at which each kernel entry was made: each
+/// line without its first word, where that is a number.
+fn untimed(printed: &str) -> String {
+    let lines = printed.lines().map(|line| match line.split_once(' ') {
+        Some((time, rest)) if time.parse::<u64>().is_ok() => rest,
+        _ => line,
+    });
+    lines.map(|line| format!("{line}\n")).collect()
 }
 
 /// Writes a new private key to `file`, which must not exist: a key that

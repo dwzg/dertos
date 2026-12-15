@@ -161,11 +161,14 @@ const ICACHE_ON: u32 = 1;
 /// Port A and the UART have a clock.
 const GPIOAEN: u32 = 1;
 const USART1EN: u32 = 1 << 14;
-/// Pin 9 is one of two bits per pin, which are both set after a reset:
-/// without the lower one the pin belongs to a device, and of the sixteen
-/// devices it can belong to, the UART is the seventh.
+/// Pins 9 and 10, on which the UART sends and hears, are each two bits,
+/// which are both set after a reset: without the lower one the pin belongs
+/// to a device, and of the sixteen devices it can belong to, the UART is
+/// the seventh.
 const PIN_9_ANALOG: u32 = 1 << 18;
 const PIN_9_OF_UART: u32 = 7 << 4;
+const PIN_10_ANALOG: u32 = 1 << 20;
+const PIN_10_OF_UART: u32 = 7 << 8;
 /// The clock of the UART is that of the processor: 160 MHz by 694 is
 /// 230 400 bits a second, to a part in a thousand.
 const RATE: u32 = 694;
@@ -374,13 +377,17 @@ fn supply() {
     change(PWR_SVMCR, PVDLS | PVDE, PVDLS_2_8_V | PVDE);
 }
 
-/// Lets the UART send to the debug probe, and marks where what it sends
-/// begins.
+/// Lets the UART send to the debug probe and hear from it, and marks where
+/// what it sends begins.
 fn serial() {
     set(RCC_AHB2ENR1, GPIOAEN, GPIOAEN);
     set(RCC_APB2ENR, USART1EN, USART1EN);
-    set(GPIOA_AFRH, PIN_9_OF_UART, PIN_9_OF_UART);
-    change(GPIOA_MODER, PIN_9_ANALOG, 0);
+    set(
+        GPIOA_AFRH,
+        PIN_9_OF_UART | PIN_10_OF_UART,
+        PIN_9_OF_UART | PIN_10_OF_UART,
+    );
+    change(GPIOA_MODER, PIN_9_ANALOG | PIN_10_ANALOG, 0);
     write(USART1_BRR, RATE);
     write(USART1_CR1, UART_SENDS);
     for byte in MARK {

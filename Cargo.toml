@@ -21,6 +21,7 @@ members = [
     "crates/dertos-core",
     "crates/dertos-kernel",
     "crates/dertos-model",
+    "crates/dertos-modbus",
     "crates/dertos-semihosting",
     "crates/dertos-user",
     "xtask",
@@ -39,6 +40,7 @@ default-members = [
     "crates/dertos-core",
     "crates/dertos-kernel",
     "crates/dertos-model",
+    "crates/dertos-modbus",
     "xtask",
 ]
 

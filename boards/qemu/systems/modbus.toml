@@ -1,0 +1,30 @@
+# The tasks of the `modbus` scenario (tasks/src/bin/modbus-*.rs), which only
+# the device runs: a slave of Modbus RTU on the UART that the debug probe
+# passes on to the USB port, where `cargo xtask board` is the master (ADR
+# 0048). The slave asks the task that has the sensor for a measurement, and
+# the task that has the key for its tag.
+
+[[task]]
+name = "keeper"
+priority = 0
+criticality = 0
+stack = 2048
+code = 8192
+devices = [{ device = "key" }]
+
+[[task]]
+name = "measurer"
+priority = 1
+criticality = 0
+stack = 1024
+code = 4096
+devices = [{ device = "i2c" }]
+
+[[task]]
+name = "slave"
+priority = 2
+criticality = 0
+stack = 2048
+code = 8192
+devices = [{ device = "uart", bits = 0b1 }]
+sends = ["keeper", "measurer"]

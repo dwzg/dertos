@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-DeRTOS is built in phases. Phases 0 to 3 are complete: the tools, boot and scheduling, isolation, and communication between tasks. Of phases 4, 5 and 6 (energy, safety mechanisms, security) everything is built that an emulator allows; what is left needs a real board, and the phase on one (a NUCLEO-U575ZI-Q) has begun. Phase 8 (assurance) has its first versions, phase 9 (qualifying the tools ourselves) is in work with its research step paused, and phase 7 (the sensor stack) has its first example driver, on the board, HMAC in the proven core, and a key that one task keeps. This document says for each phase what was built, where the decision is recorded, and what was left open. The short form is the roadmap in `README.md`.
+DeRTOS is built in phases. Phases 0 to 3 are complete: the tools, boot and scheduling, isolation, and communication between tasks. Of phases 4, 5 and 6 (energy, safety mechanisms, security) everything is built that an emulator allows; what is left needs a real board, and the phase on one (a NUCLEO-U575ZI-Q) has begun. Phase 8 (assurance) has its first versions, phase 9 (qualifying the tools ourselves) is in work with its research step paused, and phase 7 (the sensor stack) has its first example driver, on the board, HMAC in the proven core, a key that one task keeps, and a slave of Modbus RTU whose answers carry a tag. This document says for each phase what was built, where the decision is recorded, and what was left open. The short form is the roadmap in `README.md`.
 
 ## ELI5
 
@@ -124,8 +124,17 @@ application.
   with HMAC tags bound to the asking task, and any other task that reads
   the page is stopped. Scenario `keys` on three emulated boards and the
   device. The key that `cargo xtask` writes there is public.
-- Open: Modbus RTU, driver interfaces, a bus shared by several sensors, a
-  reference application.
+- Done (ADR 0048, 2026-12-15): Modbus RTU. The library `dertos-modbus`
+  answers function 4 and the exceptions, and ignores a wrong check or
+  another address. On the device a slave task hears a frame whole (the
+  UART keeps eight bytes and counts the silence that ends a frame) and
+  answers with a new measurement of the SHT45, its number and a tag from
+  the keeper of the key. `cargo xtask board modbus` is the master on the
+  probe's serial port and checks every answer and silence itself; only
+  the order of kernel entries is compared there. Controls: another key,
+  and a slave without its check, each fail.
+- Open: driver interfaces, a bus shared by several sensors, a reference
+  application; a number of measurements kept across starts (THR-16).
 
 ## Phase 8: assurance (first versions, 2026-12-08)
 

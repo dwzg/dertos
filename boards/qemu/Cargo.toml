@@ -52,6 +52,10 @@ name = "timer"
 required-features = ["device"]
 
 [[bin]]
+name = "modbus"
+required-features = ["device"]
+
+[[bin]]
 name = "alone"
 required-features = ["device"]
 

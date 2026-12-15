@@ -631,6 +631,32 @@ another task says. `cargo xtask` puts a key that is no secret there."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-MOD-001"
+title = "A slave of Modbus RTU answers a frame as the standard says"
+text = """
+The library answers a frame received whole for the slave with an address: \
+nothing to a frame whose CRC-16 is wrong or that is for another address; to \
+a request to read input registers (function 4) that the slave has, the \
+registers, each most significant byte first, which it reads only then; and \
+otherwise the exception that the standard gives: 1 for another function, 3 \
+for a count of 0 or more than 125 or a frame of another length, 2 for \
+registers that the slave does not have, 4 when it cannot read them now."""
+verification = ["test"]
+
+[[requirement]]
+id = "REQ-MOD-002"
+title = "On the device a slave answers a master on the serial line with tagged measurements"
+text = """
+On the NUCLEO-U575ZI-Q a task that has the UART hears a frame whole, ended \
+by 1.75 ms of silence, and sends its answer without a pause. In the \
+scenario `modbus` it answers each request to read its twelve input \
+registers with a new measurement of the sensor: temperature and humidity \
+in hundredths, the number of the measurement since the system started, \
+and the tag of the three that the task that keeps the key makes for it \
+(REQ-KEY-001)."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-LMS-001"
 title = "A signature is accepted exactly if it is valid as RFC 8554 defines"
 text = """

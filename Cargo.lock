@@ -112,6 +112,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "dertos-modbus"
+version = "0.0.0"
+
+[[package]]
 name = "dertos-model"
 version = "0.0.0"
 dependencies = [
@@ -166,6 +170,7 @@ version = "0.0.0"
 dependencies = [
  "dertos-config",
  "dertos-core",
+ "dertos-modbus",
  "dertos-qemu-counter",
  "dertos-qemu-i2c",
  "dertos-qemu-keys",
@@ -457,6 +462,7 @@ version = "0.0.0"
 dependencies = [
  "dertos-config",
  "dertos-constructs",
+ "dertos-core",
  "rustc-demangle",
  "serde",
  "syn",

@@ -1,0 +1,11 @@
+[package]
+name = "dertos-modbus"
+description = "The slave side of Modbus RTU for a DeRTOS task: frames, their check, and the answer to reading input registers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

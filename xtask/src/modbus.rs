@@ -1,0 +1,294 @@
+//! The master of Modbus RTU in the scenario `modbus` of the device (ADR
+//! 0048).
+//!
+//! The slave on the device has the UART that the debug probe passes on to
+//! the serial port of the computer. While the scenario runs, the master
+//! writes seven frames to that port and reads what comes back from the file
+//! into which the device's UART is copied: two frames ask for every input
+//! register and must be answered with a measurement and its tag; three must
+//! be answered with an exception; two must not be answered. What the
+//! master checks is written here a second time, apart from the code on the
+//! device: the check of a frame, the order of the registers, and the tag,
+//! which it makes with the key that `cargo xtask` gives the device.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::Path;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use crate::{Result, layout, root};
+
+/// The scenario.
+pub const SCENARIO: &str = "modbus";
+
+/// The address of the slave.
+const ADDRESS: u8 = 17;
+
+/// How many input registers the slave has, and the function that reads
+/// them.
+const REGISTERS: u8 = 12;
+const READ: u8 = 4;
+
+/// How long the master waits for the device to start after it has marked
+/// the start of what its UART sends, for an answer, and for the line to be
+/// quiet after a frame that is not answered or between two frames.
+const STARTING: Duration = Duration::from_millis(1500);
+const ANSWERING: Duration = Duration::from_secs(2);
+const QUIET: Duration = Duration::from_millis(400);
+
+/// How long the device may take from the start of the run to marking that
+/// its UART sends: the probe writes its flash first.
+const FLASHING: Duration = Duration::from_secs(120);
+
+/// What the UART of the device sends first at each start.
+const MARK: &[u8] = b"uart\n";
+
+/// The master while it works.
+pub struct Master(JoinHandle<std::result::Result<String, String>>);
+
+impl Master {
+    /// Begins to be the master of the slave that is task `slave` of its
+    /// system, on serial port `port`, reading the device's UART from
+    /// `heard`.
+    pub fn start(port: &str, heard: &Path) -> Result<Self> {
+        let slave = slave()?;
+        let port = OpenOptions::new().write(true).open(port)?;
+        let heard = heard.to_path_buf();
+        Ok(Self(thread::spawn(move || ask(port, &heard, slave))))
+    }
+
+    /// Whether the master has done all it does.
+    pub fn ended(&self) -> bool {
+        self.0.is_finished()
+    }
+
+    /// What the slave measured, as the master says it, once the master has
+    /// ended; or what was wrong.
+    pub fn finish(self) -> std::result::Result<String, String> {
+        self.0
+            .join()
+            .unwrap_or_else(|_| Err("the master failed".to_owned()))
+    }
+}
+
+/// The number of the task `slave` in its system.
+fn slave() -> Result<usize> {
+    let description = root().join("boards/qemu/systems").join(SCENARIO);
+    let description = fs::read_to_string(description.with_extension("toml"))?;
+    let names = dertos_config::names(&description)?;
+    let slave = names.iter().position(|name| name == "slave");
+    Ok(slave.ok_or("the scenario has a task `slave`")?)
+}
+
+/// What the master sends, and what must come back: a frame of that many
+/// bytes, or nothing.
+fn frames() -> [(Vec<u8>, Option<usize>); 7] {
+    let all = [ADDRESS, READ, 0, 0, 0, REGISTERS];
+    let mut unchecked = checked(&all);
+    if let Some(last) = unchecked.last_mut() {
+        *last ^= 1;
+    }
+    let answer = Some(usize::from(REGISTERS).saturating_mul(2).saturating_add(5));
+    [
+        (checked(&all), answer),
+        (unchecked, None),
+        (checked(&[ADDRESS + 1, READ, 0, 0, 0, REGISTERS]), None),
+        (checked(&[ADDRESS, 3, 0, 0, 0, 1]), Some(5)),
+        (checked(&[ADDRESS, READ, 0, REGISTERS - 2, 0, 4]), Some(5)),
+        // Writing two registers: longer than the eight bytes that the
+        // slave can hear whole.
+        (checked(&[ADDRESS, 16, 0, 0, 0, 2, 4, 0, 1, 0, 2]), None),
+        (checked(&all), answer),
+    ]
+}
+
+/// Sends the frames once the device has started, and checks what comes
+/// back.
+// TESTS: REQ-MOD-001
+// TESTS: REQ-MOD-002
+fn ask(mut port: std::fs::File, heard: &Path, slave: usize) -> std::result::Result<String, String> {
+    let started = Instant::now();
+    let begun = loop {
+        let all = fs::read(heard).map_err(|error| error.to_string())?;
+        if let Some(at) = all.windows(MARK.len()).position(|bytes| bytes == MARK) {
+            break at.saturating_add(MARK.len());
+        }
+        if started.elapsed() > FLASHING {
+            return Err("the device did not start".to_owned());
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    thread::sleep(STARTING);
+    let mut said = Vec::new();
+    let mut count = 0_u32;
+    for (number, (frame, answer)) in (1..).zip(frames()) {
+        let before = length(heard)?;
+        port.write_all(&frame).map_err(|error| error.to_string())?;
+        let came = match answer {
+            Some(bytes) => waited(heard, before.saturating_add(bytes))?,
+            None => {
+                thread::sleep(QUIET);
+                length(heard)?
+            }
+        };
+        thread::sleep(QUIET);
+        let all = fs::read(heard).map_err(|error| error.to_string())?;
+        let back = all.get(before.max(begun)..).unwrap_or(&[]);
+        if back.len() != came.saturating_sub(before)
+            || answer != (!back.is_empty()).then_some(back.len())
+        {
+            return Err(format!("frame {number}: answered with {back:02x?}"));
+        }
+        match frame.get(1) {
+            _ if back.is_empty() => {}
+            Some(&READ) if back.len() > 5 => {
+                count = count.saturating_add(1);
+                said.push(
+                    measured(back, slave, count).map_err(|why| format!("frame {number}: {why}"))?,
+                );
+            }
+            Some(&function) => {
+                let refused = [
+                    ADDRESS,
+                    function | 0x80,
+                    if function == READ { 2 } else { 1 },
+                ];
+                if back != checked(&refused) {
+                    return Err(format!("frame {number}: answered with {back:02x?}"));
+                }
+            }
+            None => {}
+        }
+    }
+    Ok(said.join(", then "))
+}
+
+/// How many bytes the device's UART has sent.
+fn length(heard: &Path) -> std::result::Result<usize, String> {
+    fs::metadata(heard)
+        .map(|file| usize::try_from(file.len()).unwrap_or(usize::MAX))
+        .map_err(|error| error.to_string())
+}
+
+/// Waits until the device's UART has sent `bytes` bytes, or the time for an
+/// answer is over; how many it has sent.
+fn waited(heard: &Path, bytes: usize) -> std::result::Result<usize, String> {
+    let asked = Instant::now();
+    loop {
+        let length = length(heard)?;
+        if length >= bytes || asked.elapsed() > ANSWERING {
+            return Ok(length);
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// What an answer with every register says, if it is one: a temperature
+/// and a humidity that the sensor can measure, the `count`th measurement,
+/// and the tag of the three that the keeper makes for task `slave`.
+fn measured(answer: &[u8], slave: usize, count: u32) -> std::result::Result<String, String> {
+    let length = answer.len().saturating_sub(2);
+    let (frame, check) = answer.split_at(length);
+    if crc(frame).to_le_bytes() != check {
+        return Err("the check is wrong".to_owned());
+    }
+    let Some(([ADDRESS, READ, 24], registers)) =
+        frame.split_first_chunk::<3>().map(|(a, b)| (*a, b))
+    else {
+        return Err(format!("the frame begins with {:02x?}", frame.get(..3)));
+    };
+    let word = |at: usize| {
+        registers
+            .get(at..at.saturating_add(2))
+            .map_or(0, |pair| u16::from_be_bytes([pair[0], pair[1]]))
+    };
+    let temperature = i32::from(i16::from_be_bytes(word(0).to_be_bytes()));
+    let humidity = u32::from(word(2));
+    let counted = u32::from(word(4)) << 16 | u32::from(word(6));
+    let tag = registers.get(8..).unwrap_or(&[]);
+    if !(-4500..=13000).contains(&temperature) || humidity > 10_000 {
+        return Err(format!("{temperature} and {humidity} cannot be measured"));
+    }
+    if counted != count {
+        return Err(format!("measurement {counted}, not {count}"));
+    }
+    let slave = u32::try_from(slave).map_err(|error| error.to_string())?;
+    let said = [
+        slave,
+        count,
+        u32::from_le_bytes(temperature.to_le_bytes()),
+        humidity,
+        0,
+    ];
+    let bytes: Vec<u8> = said.iter().flat_map(|word| word.to_le_bytes()).collect();
+    let made = dertos_core::hmac::hmac(&layout::TEST_KEY, &bytes);
+    if made.get(..16) != Some(tag) {
+        return Err("the tag is wrong".to_owned());
+    }
+    let (whole, hundredths) = (temperature.div_euclid(100), temperature.rem_euclid(100));
+    let (wet, wet_hundredths) = (humidity / 100, humidity % 100);
+    Ok(format!(
+        "{whole}.{hundredths:02} °C and {wet}.{wet_hundredths:02} %"
+    ))
+}
+
+/// `said` and its check.
+fn checked(said: &[u8]) -> Vec<u8> {
+    let mut frame = said.to_vec();
+    frame.extend(crc(said).to_le_bytes());
+    frame
+}
+
+/// CRC-16 of Modbus: the polynomial x^16 + x^15 + x^2 + 1, bits taken
+/// least significant first, from all ones.
+fn crc(bytes: &[u8]) -> u16 {
+    bytes.iter().fold(0xFFFF, |crc: u16, byte| {
+        (0..8).fold(crc ^ u16::from(*byte), |crc, _| {
+            (crc >> 1) ^ if crc & 1 == 1 { 0xA001 } else { 0 }
+        })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_check_is_that_of_modbus() {
+        assert_eq!(crc(b"123456789"), 0x4B37);
+        assert_eq!(
+            checked(&[0x11, 0x04, 0x00, 0x08, 0x00, 0x01])[6..],
+            [0xB2, 0x98]
+        );
+    }
+
+    #[test]
+    fn an_answer_is_read_as_the_slave_writes_it() {
+        let (temperature, humidity, count, slave) = (-1234_i32, 4567_u32, 3_u32, 2_usize);
+        let said = [
+            2,
+            3,
+            u32::from_le_bytes(temperature.to_le_bytes()),
+            humidity,
+            0,
+        ];
+        let bytes: Vec<u8> = said.iter().flat_map(|word| word.to_le_bytes()).collect();
+        let tag = dertos_core::hmac::hmac(&layout::TEST_KEY, &bytes);
+        let mut frame = vec![ADDRESS, READ, 24];
+        frame.extend((temperature as i16).to_be_bytes());
+        frame.extend((humidity as u16).to_be_bytes());
+        frame.extend(count.to_be_bytes());
+        frame.extend(&tag[..16]);
+        let answer = checked(&frame);
+        assert_eq!(
+            measured(&answer, slave, count),
+            Ok("-13.66 °C and 45.67 %".to_owned())
+        );
+        assert!(measured(&answer, slave + 1, count).is_err());
+        assert!(measured(&answer, slave, count + 1).is_err());
+        let mut changed = answer.clone();
+        changed[3] ^= 1;
+        assert!(measured(&changed, slave, count).is_err());
+    }
+}

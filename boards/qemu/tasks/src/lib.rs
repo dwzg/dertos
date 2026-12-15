@@ -151,10 +151,53 @@ pub mod clocks {
     }
 }
 
+/// The tasks of the scenario `modbus`, as its system numbers them, and what
+/// its slave and the master on the line agree on (ADR 0048).
+#[cfg(feature = "device")]
+pub mod modbus {
+    include!(concat!(env!("OUT_DIR"), "/modbus.rs"));
+
+    use dertos_user::Message;
+
+    /// The interrupt of the UART: a frame has ended.
+    pub const HEARD: u32 = 0b1;
+
+    /// The address of the slave on the line.
+    pub const ADDRESS: u8 = 17;
+
+    /// The silence that ends a frame, in bits: 1.75 milliseconds, which
+    /// the standard sets for every rate above 19 200 bits a second, at the
+    /// 230 400 of the device.
+    pub const SILENCE: u32 = 404;
+
+    /// How many frames the slave hears before the scenario ends.
+    pub const FRAMES: usize = 7;
+
+    /// What the measurer is asked.
+    pub const MEASURE: Message = [1, 0, 0, 0];
+}
+
 /// The tasks of the scenario `window`, as its system numbers them.
 #[cfg(feature = "device")]
 pub mod window {
     include!(concat!(env!("OUT_DIR"), "/window.rs"));
+}
+
+/// What the task that has the device's key does (ADR 0047): makes the key
+/// ready, then answers each message with its tag, until one tells it to
+/// stop.
+pub fn keep() -> ! {
+    let key = dertos_core::hmac::keyed(&dertos_qemu_keys::key());
+    loop {
+        // No task may notify this one.
+        let Received::Message { from, message } = receive() else {
+            stop()
+        };
+        if message == QUIT {
+            stop()
+        }
+        dertos_user::reply(from, dertos_qemu_keys::tag(&key, from, message));
+    }
 }
 
 /// Clock ticks per second; the clock rate differs between machines.

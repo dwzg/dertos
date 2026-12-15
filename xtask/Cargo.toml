@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 dertos-constructs = { path = "../crates/dertos-constructs" }
 dertos-config = { path = "../crates/dertos-config" }
+dertos-core = { path = "../crates/dertos-core" }
 serde = { version = "1", features = ["derive"] }
 toml = "1"
 rustc-demangle = "0.1"

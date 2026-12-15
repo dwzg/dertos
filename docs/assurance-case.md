@@ -133,7 +133,7 @@ about a real device.
 | | |
 |---|---|
 | Argument | The hazard analysis and the threat model list what can go wrong, with the mechanism and the requirements for each, and say what is not covered. Every requirement is named in one of them, and they change with the code |
-| Evidence | `docs/safety/hazard-analysis.md` (26 hazards), `docs/security/threat-model.md` (14 threats) |
+| Evidence | `docs/safety/hazard-analysis.md` (27 hazards), `docs/security/threat-model.md` (16 threats) |
 | Check | `cargo xtask trace` fails for a requirement that neither names |
 | Rests on | The lists being complete. They were made by the developer and the assistant |
 | Open | No review from outside. No analysis of a product: the hazards of a real sensor are its maker's. No mapping to the clauses of IEC 61508 and IEC 62443 (needs the texts) |

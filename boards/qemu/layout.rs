@@ -407,9 +407,10 @@ pub const SCENARIOS: &[&str] = &[
 /// 0035); in one the interrupt of a timer finds its task waiting (ADR
 /// 0032); in one the supply is said to fall (ADR 0042); in one a task
 /// plants wrong bits in its memory, which runs only where the chip checks
-/// it, and so only on request (ADR 0045).
+/// it, and so only on request (ADR 0045); in one a slave of Modbus RTU
+/// answers `cargo xtask board` on the serial line (ADR 0048).
 const NUCLEO: &[&str] = &[
-    BITTEN[0], BITTEN[1], "clocks", "sensor", "timer", "supply", PLANTED,
+    BITTEN[0], BITTEN[1], "clocks", "sensor", "timer", "supply", "modbus", PLANTED,
 ];
 
 /// The scenario in which wrong bits are planted in memory that the chip

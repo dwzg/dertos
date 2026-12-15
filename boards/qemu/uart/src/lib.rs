@@ -4,7 +4,8 @@
 //! The two emulated Arm machines have another UART than the RISC-V
 //! machine, and the chip on the desk has a third. Each sends a byte and
 //! raises its interrupt when the byte is out; the task takes the interrupt
-//! back before it lets the kernel pass the line on again.
+//! back before it lets the kernel pass the line on again. The chip's can
+//! also listen for frames of Modbus RTU (ADR 0048).
 //!
 //! A task contains no unsafe code (ADR 0014), and a register is not
 //! reached without. So this library does it for the task, behind functions
@@ -24,7 +25,11 @@
 include!(concat!(env!("OUT_DIR"), "/uart.rs"));
 
 /// The UART of the STM32U575: registers of a word each. The board has
-/// given it its pin and its rate before a task runs.
+/// given it its pins and its rate before a task runs.
+///
+/// To listen, it is told to keep what it hears in its queue of eight
+/// bytes, and to count the bits that the line is silent after a byte: its
+/// interrupt then says that a frame has ended (ADR 0048).
 ///
 /// An emulated UART has sent a byte when the byte is written, so its
 /// interrupt comes while the task that wrote runs. A real byte takes 43
@@ -68,6 +73,82 @@ mod registers {
         let uart = BASE as *mut u32;
         // SAFETY: as in `send`.
         unsafe { core::ptr::write_volatile(uart.add(CONTROL), ON | TRANSMIT) };
+    }
+
+    const SETTINGS: usize = 1;
+    const SILENCE: usize = 5;
+    const REQUESTS: usize = 6;
+    const CLEAR: usize = 8;
+    const RECEIVED: usize = 9;
+
+    const RECEIVE: u32 = 1 << 2;
+    const SILENCE_INTERRUPT: u32 = 1 << 26;
+    const QUEUED: u32 = 1 << 29;
+    const SILENCE_COUNTED: u32 = 1 << 23;
+    const OVERRUN: u32 = 1 << 3;
+    const ARRIVED: u32 = 1 << 5;
+    const ROOM: u32 = 1 << 7;
+    const SILENT: u32 = 1 << 11;
+    const EMPTY_QUEUE: u32 = 1 << 3;
+
+    pub fn listen(silence: u32) {
+        let uart = BASE as *mut u32;
+        // SAFETY: as in `send`. What follows the first write can only be
+        // changed while the UART is off.
+        unsafe {
+            core::ptr::write_volatile(uart.add(CONTROL), 0);
+            core::ptr::write_volatile(uart.add(SETTINGS), SILENCE_COUNTED);
+            core::ptr::write_volatile(uart.add(SILENCE), silence);
+            let on = ON | TRANSMIT | RECEIVE | SILENCE_INTERRUPT | QUEUED;
+            core::ptr::write_volatile(uart.add(CONTROL), on);
+        }
+    }
+
+    pub fn heard(into: &mut [u8]) -> Option<usize> {
+        let uart = BASE as *mut u32;
+        let mut count = 0_usize;
+        let mut whole = true;
+        // SAFETY: as in `send`.
+        unsafe {
+            // One more than `into` has room for, to find a frame too long.
+            for _ in 0..into.len().saturating_add(1) {
+                if core::ptr::read_volatile(uart.add(STATUS)) & ARRIVED == 0 {
+                    break;
+                }
+                let byte = core::ptr::read_volatile(uart.add(RECEIVED)).to_le_bytes()[0];
+                match into.get_mut(count) {
+                    Some(place) => *place = byte,
+                    None => whole = false,
+                }
+                count = count.saturating_add(1);
+            }
+            if core::ptr::read_volatile(uart.add(STATUS)) & OVERRUN != 0 {
+                whole = false;
+            }
+            core::ptr::write_volatile(uart.add(REQUESTS), EMPTY_QUEUE);
+            core::ptr::write_volatile(uart.add(CLEAR), OVERRUN | SILENT);
+        }
+        whole.then_some(count)
+    }
+
+    pub fn write(bytes: &[u8]) {
+        let uart = BASE as *mut u32;
+        // SAFETY: as in `send`.
+        unsafe {
+            for byte in bytes {
+                for _ in 0..PATIENCE {
+                    if core::ptr::read_volatile(uart.add(STATUS)) & ROOM != 0 {
+                        break;
+                    }
+                }
+                core::ptr::write_volatile(uart.add(DATA), u32::from(*byte));
+            }
+            for _ in 0..PATIENCE {
+                if core::ptr::read_volatile(uart.add(STATUS)) & SENT != 0 {
+                    break;
+                }
+            }
+        }
     }
 }
 
@@ -136,4 +217,31 @@ pub fn send(byte: u8) {
 /// Takes the interrupt of the UART back.
 pub fn acknowledge() {
     registers::acknowledge();
+}
+
+/// Has the UART of the device listen, and raise its interrupt when the
+/// line has been silent for `silence` bits after a byte: the end of a
+/// frame. It keeps up to eight bytes for the task, and sends no interrupt
+/// when it has sent a byte.
+// IMPLEMENTS: REQ-MOD-002
+#[cfg(nucleo)]
+pub fn listen(silence: u32) {
+    registers::listen(silence);
+}
+
+/// Takes what the UART has heard into `into`, and takes the interrupt
+/// back: how many bytes, or none if it heard more than it or `into` could
+/// keep. What it keeps is then gone.
+// IMPLEMENTS: REQ-MOD-002
+#[cfg(nucleo)]
+pub fn heard(into: &mut [u8]) -> Option<usize> {
+    registers::heard(into)
+}
+
+/// Sends `bytes` one after the other without a pause between them, and
+/// waits until they are out, for a UART that listens.
+// IMPLEMENTS: REQ-MOD-002
+#[cfg(nucleo)]
+pub fn write(bytes: &[u8]) {
+    registers::write(bytes);
 }
