@@ -502,3 +502,5 @@ waits for something from outside:
 
 The paper about the work so far, with the logs of the runs it quotes, is
 in `publication/` (2026-12-15).
+The repository is public again since 2026-12-15, and the hosted checks run
+again, each to its end.

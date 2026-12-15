@@ -11,9 +11,11 @@ on:
 permissions:
   contents: read
 
+# A run that has started finishes; of the changes pushed meanwhile, the
+# newest waits for its turn (verification plan).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   ci:
