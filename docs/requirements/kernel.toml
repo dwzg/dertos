@@ -658,6 +658,19 @@ number zero answers exception 4."""
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-APP-001"
+title = "The reference application measures, answers, and goes to its safe state when it stops working"
+text = """
+On the NUCLEO-U575ZI-Q the system of the scenario `node` measures the \
+sensor every 500 ms and answers each request to read its fourteen input \
+registers as REQ-MOD-002 says, with the last measurement. It feeds the \
+watchdog at the end of every 500 ms only if the task that measures has \
+measured in that time and the watchdog's oscillator has counted 500 ms, \
+give or take a tenth; otherwise, and when the supply falls, it goes to its \
+safe state."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-LMS-001"
 title = "A signature is accepted exactly if it is valid as RFC 8554 defines"
 text = """

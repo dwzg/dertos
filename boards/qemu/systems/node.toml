@@ -1,0 +1,60 @@
+# The reference application (ADR 0049), the scenario `node`, which only the
+# device runs: a sensor node of the kind DeRTOS is for. It measures twice a
+# second, answers a master of Modbus RTU with the last measurement and a
+# tag, and goes to its safe state when its supply falls, when it stops
+# measuring, or when its two clocks do not agree. The tasks are the
+# programs `node-*` in `tasks/`.
+#
+# `guard` has the interrupt of the supply monitor; `feeder` has the
+# watchdog and a counter of the watchdog's oscillator, and feeds it while
+# `measurer` gives a sign of life and the counter agrees with the kernel's
+# clock. Either stopping means the safe state, and no other task is as
+# critical. `keeper` has the device's key, `measurer` the I2C bus to the
+# sensor, `slave` the UART and the number of the start. Every quarter of a
+# second the kernel checks the next 2 KiB of the images again.
+
+check = { every = 250000, bytes = 2048 }
+
+[[task]]
+name = "guard"
+priority = 0
+criticality = 2
+stack = 1024
+code = 4096
+devices = [{ device = "supply", bits = 0b1 }]
+fault = "halt"
+
+[[task]]
+name = "feeder"
+priority = 1
+criticality = 2
+stack = 1024
+code = 4096
+devices = [{ device = "watchdog" }, { device = "counter" }]
+fault = "halt"
+
+[[task]]
+name = "keeper"
+priority = 2
+criticality = 1
+stack = 2048
+code = 8192
+devices = [{ device = "key" }]
+
+[[task]]
+name = "measurer"
+priority = 3
+criticality = 1
+stack = 1024
+code = 4096
+devices = [{ device = "i2c" }]
+notifies = [{ task = "feeder", bits = 0b1 }]
+
+[[task]]
+name = "slave"
+priority = 4
+criticality = 0
+stack = 2048
+code = 8192
+devices = [{ device = "uart", bits = 0b1 }, { device = "start" }]
+sends = ["keeper", "measurer"]

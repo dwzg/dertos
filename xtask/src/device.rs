@@ -28,7 +28,10 @@
 //! serial line (`crate::modbus`, ADR 0048): what the UART sends there is
 //! for the master, which checks it, and only the order of the kernel
 //! entries is compared, since when the master sends depends on the
-//! computer.
+//! computer. In the reference application, the scenario `node` (ADR 0049),
+//! it is the master too, and even that order depends on the computer: only
+//! a summary is compared, which tasks ran, how deep the chip slept and how
+//! the system ended.
 //!
 //! While the probe is connected it keeps the clocks of the chip on in
 //! Stop, so one run goes without it: the chip is started, left alone, and

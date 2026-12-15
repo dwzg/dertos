@@ -56,6 +56,10 @@ name = "modbus"
 required-features = ["device"]
 
 [[bin]]
+name = "node"
+required-features = ["device"]
+
+[[bin]]
 name = "alone"
 required-features = ["device"]
 

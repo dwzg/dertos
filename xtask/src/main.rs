@@ -32,6 +32,7 @@ mod trace;
 mod twins;
 
 use device::{DEVICE, Listener, PROBE_ENDS};
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::fs::File;
 use std::io::{Read, Write};
@@ -937,9 +938,9 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
         .spawn()
         .map_err(|error| format!("cannot run {}: {error}", board.runner))?;
     // In one scenario of the device this is the master on its serial line.
-    let mastered = on_device && scenario == modbus::SCENARIO;
+    let mastered = on_device && modbus::SCENARIOS.contains(&scenario);
     let mut master = mastered
-        .then(|| modbus::Master::start(&device::serial()?, &heard))
+        .then(|| modbus::Master::start(scenario, &device::serial()?, &heard))
         .transpose()?;
     let mut measured = None;
 
@@ -990,6 +991,10 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
         sent.clear();
         printed = untimed(&printed);
     }
+    // In the reference application the order itself depends on that.
+    if scenario == SUMMARIZED {
+        printed = summary(&printed);
+    }
     let expected = fs::read(expected_path)?;
     if !device::merged(&expected, printed.as_bytes(), &sent) {
         let sent = String::from_utf8_lossy(&sent);
@@ -1010,8 +1015,10 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
     }
     // A reset forgets that the chip was in Stop, so only a run that ends
     // without one says.
-    let deepest = format!(" - {}\n", board.laid_out().machine.sleeps.len());
-    let deep = String::from_utf8_lossy(&expected).contains(&deepest);
+    let deepest = format!("- {}", board.laid_out().machine.sleeps.len());
+    let deep = String::from_utf8_lossy(&expected)
+        .lines()
+        .any(|line| line == deepest || line.ends_with(&format!(" {deepest}")));
     if on_device && !bites && device::stopped()? != deep {
         let said = if deep { "never went" } else { "went" };
         return Err(format!("{name}: the device {said} into Stop").into());
@@ -1021,6 +1028,21 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
         None => println!("{name}: as expected"),
     }
     Ok(())
+}
+
+/// The scenario whose output is compared as a summary: the reference
+/// application (ADR 0049).
+const SUMMARIZED: &str = "node";
+
+/// What `printed`, without times, says in the end: each line once, in
+/// order, and of the last the end without how many kernel entries it took.
+/// So which tasks ran, how deep the machine slept, and how it ended.
+fn summary(printed: &str) -> String {
+    let lines: BTreeSet<&str> = printed
+        .lines()
+        .map(|line| line.split_once(" after ").map_or(line, |(end, _)| end))
+        .collect();
+    lines.into_iter().map(|line| format!("{line}\n")).collect()
 }
 
 /// `printed` without the time at which each kernel entry was made: each
@@ -1243,4 +1265,16 @@ fn files(dir: &Path, ends: &[&str], found: &mut Vec<PathBuf>) -> Result {
 fn path_str(path: &Path) -> Result<&str> {
     path.to_str()
         .ok_or_else(|| format!("path is not valid UTF-8: {}", path.display()).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::summary;
+
+    // TESTS: REQ-APP-001
+    #[test]
+    fn a_summary_says_what_ran_and_how_it_ended() {
+        let printed = "0\n- 2\n3\n0\n- 1\n- 2\nsafe state after 812 kernel entries\n";
+        assert_eq!(summary(printed), "- 1\n- 2\n0\n3\nsafe state\n");
+    }
 }

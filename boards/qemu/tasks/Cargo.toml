@@ -88,5 +88,25 @@ required-features = ["device"]
 name = "ram-tester"
 required-features = ["device"]
 
+[[bin]]
+name = "node-guard"
+required-features = ["device"]
+
+[[bin]]
+name = "node-feeder"
+required-features = ["device"]
+
+[[bin]]
+name = "node-keeper"
+required-features = ["device"]
+
+[[bin]]
+name = "node-measurer"
+required-features = ["device"]
+
+[[bin]]
+name = "node-slave"
+required-features = ["device"]
+
 [lints]
 workspace = true

@@ -140,9 +140,18 @@ application.
   backup register. The Modbus answers carry it under the tag, so an answer
   from an earlier start is refused (THR-16). Five million starts before the
   two pages wear out.
-- Open: driver interfaces, a bus shared by several sensors, a reference
-  application; a challenge from the master, for answers that must be
-  recent.
+- Done (ADR 0049, 2026-12-15): a reference application, the scenario
+  `node` on the device. Five tasks: the measurer measures every 500 ms and
+  answers with the last measurement; the slave of Modbus RTU and the
+  keeper of the key are those of `modbus`; the feeder feeds the watchdog
+  only on the measurer's sign of life and while the clocks agree; the
+  guard waits for the supply to fall. It sleeps in Stop in between and
+  ends in its safe state when measuring stops. Since the master's timing
+  varies, only a summary of the output is compared: which tasks ran, the
+  sleep depths, the end.
+- Open: driver interfaces, a bus shared by several sensors (needs more
+  sensors on the board); a challenge from the master, for answers that
+  must be recent.
 
 ## Phase 8: assurance (first versions, 2026-12-08)
 

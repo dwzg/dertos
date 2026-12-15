@@ -1,5 +1,5 @@
 //! The master of Modbus RTU in the scenario `modbus` of the device (ADR
-//! 0048).
+//! 0048), and in the reference application, the scenario `node` (ADR 0049).
 //!
 //! The slave on the device has the UART that the debug probe passes on to
 //! the serial port of the computer. While the scenario runs, the master
@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 
 use crate::{Result, layout, root};
 
-/// The scenario.
-pub const SCENARIO: &str = "modbus";
+/// The scenarios with a slave on the line.
+pub const SCENARIOS: &[&str] = &["modbus", "node"];
 
 /// The address of the slave.
 const ADDRESS: u8 = 17;
@@ -49,11 +49,11 @@ const MARK: &[u8] = b"uart\n";
 pub struct Master(JoinHandle<std::result::Result<String, String>>);
 
 impl Master {
-    /// Begins to be the master of the slave that is task `slave` of its
-    /// system, on serial port `port`, reading the device's UART from
-    /// `heard`.
-    pub fn start(port: &str, heard: &Path) -> Result<Self> {
-        let slave = slave()?;
+    /// Begins to be the master of the slave that is task `slave` of the
+    /// system of `scenario`, on serial port `port`, reading the device's
+    /// UART from `heard`.
+    pub fn start(scenario: &str, port: &str, heard: &Path) -> Result<Self> {
+        let slave = slave(scenario)?;
         let port = OpenOptions::new().write(true).open(port)?;
         let heard = heard.to_path_buf();
         Ok(Self(thread::spawn(move || ask(port, &heard, slave))))
@@ -73,9 +73,9 @@ impl Master {
     }
 }
 
-/// The number of the task `slave` in its system.
-fn slave() -> Result<usize> {
-    let description = root().join("boards/qemu/systems").join(SCENARIO);
+/// The number of the task `slave` in the system of `scenario`.
+fn slave(scenario: &str) -> Result<usize> {
+    let description = root().join("boards/qemu/systems").join(scenario);
     let description = fs::read_to_string(description.with_extension("toml"))?;
     let names = dertos_config::names(&description)?;
     let slave = names.iter().position(|name| name == "slave");
@@ -108,6 +108,7 @@ fn frames() -> [(Vec<u8>, Option<usize>); 7] {
 /// back.
 // TESTS: REQ-MOD-001
 // TESTS: REQ-MOD-002
+// TESTS: REQ-APP-001
 fn ask(mut port: std::fs::File, heard: &Path, slave: usize) -> std::result::Result<String, String> {
     let started = Instant::now();
     let begun = loop {

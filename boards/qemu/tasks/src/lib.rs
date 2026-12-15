@@ -152,12 +152,19 @@ pub mod clocks {
 }
 
 /// The tasks of the scenario `modbus`, as its system numbers them, and what
-/// its slave and the master on the line agree on (ADR 0048).
+/// a slave and the master on the line agree on (ADR 0048), and what the
+/// slave and the measurer of that scenario and of the scenario `node` do.
 #[cfg(feature = "device")]
 pub mod modbus {
     include!(concat!(env!("OUT_DIR"), "/modbus.rs"));
 
-    use dertos_user::Message;
+    use dertos_modbus::{LONGEST, answer};
+    use dertos_qemu_i2c::{read, write};
+    use dertos_qemu_uart::{LINE, heard, listen};
+    use dertos_qemu_update::this_start;
+    use dertos_user::{Message, Received, enable, receive, send, stop};
+
+    use crate::{QUIT, check};
 
     /// The interrupt of the UART: a frame has ended.
     pub const HEARD: u32 = 0b1;
@@ -175,6 +182,106 @@ pub mod modbus {
 
     /// What the measurer is asked.
     pub const MEASURE: Message = [1, 0, 0, 0];
+
+    /// How often the sensor is asked for what it measured before it counts
+    /// as failed. It does not answer while it measures, for up to 9 ms, and
+    /// a read that it does not answer takes a tenth of a millisecond.
+    const TRIES: u32 = 1000;
+
+    // TESTS: REQ-MOD-002
+    // TESTS: REQ-BOOT-010
+    /// What the slave does, which may send to `keeper` and `measurer`:
+    /// listens on the line, and answers each frame that asks it for its
+    /// input registers: a measurement of the sensor, the number of this
+    /// start of the device, how many measurements it has answered with
+    /// since, and the tag of the four that the keeper of the key makes. The
+    /// two numbers tell the answer from every earlier one of the device. A
+    /// start without a number has no measurements to give. After `FRAMES`
+    /// frames it tells the other two to stop, and stops.
+    pub fn serve(keeper: usize, measurer: usize) -> ! {
+        let start = this_start();
+        listen(SILENCE);
+        let mut frame = [0; LONGEST];
+        let mut count = 0_u32;
+        for _ in 0..FRAMES {
+            check(matches!(receive(), Received::Notifications(HEARD)));
+            let length = heard(&mut frame);
+            enable(LINE);
+            let request = length.and_then(|length| frame.get(..length));
+            let answer = answer(request.unwrap_or(&[]), ADDRESS, || {
+                if start == 0 {
+                    return None;
+                }
+                let [1, temperature, humidity, _] = send(measurer, MEASURE)? else {
+                    return None;
+                };
+                count = count.checked_add(1)?;
+                let said = [count, temperature, humidity, start];
+                Some(registers(said, send(keeper, said)?))
+            });
+            if let Some(answer) = answer {
+                dertos_qemu_uart::write(answer.bytes());
+            }
+        }
+        check(send(measurer, QUIT).is_none() && send(keeper, QUIT).is_none());
+        stop()
+    }
+
+    /// The input registers: the temperature and the humidity in
+    /// hundredths, the number of the start and that of the measurement in
+    /// two registers each, and the 16 bytes of the tag of the four, two in
+    /// each register. A register is sent with its higher byte first.
+    fn registers(said: Message, tag: Message) -> [u16; 14] {
+        let [count, temperature, humidity, start] = said;
+        let [t0, t1, ..] = temperature.to_le_bytes();
+        let [h0, h1, ..] = humidity.to_le_bytes();
+        let [s0, s1, s2, s3] = start.to_le_bytes();
+        let [c0, c1, c2, c3] = count.to_le_bytes();
+        let mut bytes = [0; 28];
+        let (head, tagged) = bytes.split_at_mut(12);
+        head.copy_from_slice(&[t1, t0, h1, h0, s3, s2, s1, s0, c3, c2, c1, c0]);
+        for (place, word) in tagged.as_chunks_mut::<4>().0.iter_mut().zip(tag) {
+            *place = word.to_le_bytes();
+        }
+        let mut registers = [0; 14];
+        for (register, pair) in registers.iter_mut().zip(bytes.as_chunks::<2>().0) {
+            *register = u16::from_be_bytes(*pair);
+        }
+        registers
+    }
+
+    /// A measurement of the sensor: 1, the temperature and the humidity,
+    /// in hundredths; or nothing, when the sensor gave none.
+    #[must_use]
+    pub fn measured() -> Message {
+        let mut answer = [0; 6];
+        if write(dertos_qemu_sht45::ADDRESS, &[dertos_qemu_sht45::MEASURE]).is_ok() {
+            for _ in 0..TRIES {
+                if read(dertos_qemu_sht45::ADDRESS, &mut answer).is_ok() {
+                    let Some(reading) = dertos_qemu_sht45::reading(answer) else {
+                        break;
+                    };
+                    let temperature = u32::from_le_bytes(reading.temperature.to_le_bytes());
+                    return [1, temperature, reading.humidity, 0];
+                }
+            }
+        }
+        [0; 4]
+    }
+}
+
+/// The tasks of the reference application, the scenario `node`, as its
+/// system numbers them, and what they tell each other (ADR 0049).
+#[cfg(feature = "device")]
+pub mod node {
+    include!(concat!(env!("OUT_DIR"), "/node.rs"));
+
+    /// The sign of life of `measurer`, for `feeder`.
+    pub const MEASURED: u32 = 0b1;
+
+    /// How often `measurer` measures, and `feeder` looks at the clocks and
+    /// for a sign of life, in milliseconds.
+    pub const PERIOD: u16 = 500;
 }
 
 /// The tasks of the scenario `window`, as its system numbers them.
