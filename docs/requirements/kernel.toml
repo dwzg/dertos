@@ -623,10 +623,11 @@ text = """
 On every board a device keeps a key of 32 bytes in a page of flash that no \
 system's flash covers, given as the device `key` to at most one task of a \
 system; every other task that reads it is stopped. The task that has the \
-key answers a message of four words with its tag: the first 16 bytes of \
-HMAC-SHA-256 with the key (REQ-MAC-001) of the number of the task that \
-sent it and the four words, each in four bytes with the least significant \
-first. A task gets the tag of what it says itself, and none of what \
+key answers every message of four words with its tag, and no message stops \
+it. The tag is the first 16 bytes of HMAC-SHA-256 with the key \
+(REQ-MAC-001) of the number of the task that sent it and the four words, \
+each in four bytes with the least significant first; it is answered as \
+four words, each read the same way. A task gets the tag of what it says itself, and none of what \
 another task says. `cargo xtask` puts a key that is no secret there."""
 verification = ["test"]
 
@@ -998,7 +999,8 @@ text = """
 The shell requests the timer trap for the wake-up time the core decided, or \
 earlier if the timer cannot reach that far. If that time has passed or is \
 nearer than the timer can resolve, it requests the trap as soon as the timer \
-allows. The time the shell reports never goes backwards."""
+allows, or waits for that time and makes the trap pending itself. The time \
+the shell reports never goes backwards."""
 verification = ["model-check", "test"]
 
 [[requirement]]

@@ -19,7 +19,8 @@ def padded (key : List (BitVec 8)) (pad : BitVec 8) : List (BitVec 8) :=
 
 /-- HMAC-SHA-256 of `message` with `key`: the hash of the key joined with
 the outer pad and of the hash of the key joined with the inner pad and the
-message. -/
+message. It is HMAC for a key of at most 64 bytes; RFC 2104 hashes a longer
+key first, which this does not. -/
 def hmac (key message : List (BitVec 8)) : List (BitVec 8) :=
   sha256 (padded key 0x5c#8 ++ sha256 (padded key 0x36#8 ++ message))
 

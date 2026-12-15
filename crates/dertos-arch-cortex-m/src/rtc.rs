@@ -12,7 +12,7 @@
 //! is entered that often for nothing. At 32 768 Hz that is 18 hours.
 //!
 //! A new alarm takes effect a little after it is written, and the chip
-//! has no flag that says when. So an alarm that is due, or less than
+//! has no flag that says when. So an alarm that is due, or at most
 //! [`SETTLE`] ticks away, is the kernel's: the real-time clock's alarm is
 //! turned off, and the kernel waits for the time and makes the clock's
 //! line pending itself. It comes neither late nor early, and not twice.
@@ -56,7 +56,7 @@ pub fn reached(count: u32, target: u32, current: u32) -> bool {
 }
 
 /// Whether the alarm at `target` is waited for in the kernel: the counter,
-/// reading `current`, has reached it or is less than [`SETTLE`] ticks from
+/// reading `current`, has reached it or is at most [`SETTLE`] ticks from
 /// it.
 // IMPLEMENTS: REQ-CLK-001
 pub fn imminent(count: u32, target: u32, current: u32) -> bool {
@@ -148,7 +148,7 @@ mod proofs {
 
     /// Readings less than a wrap apart give the ticks between them; a
     /// target is reached exactly when the counter has come as far, and is
-    /// waited for exactly when it is reached or less than [`SETTLE`] ticks
+    /// waited for exactly when it is reached or at most [`SETTLE`] ticks
     /// ahead.
     // MODEL-CHECKS: REQ-CLK-001
     #[kani::proof]
@@ -159,5 +159,20 @@ mod proofs {
         assert!(reached(count, target, current) == (passed >= ahead));
         let near = passed < ahead && ahead - passed <= SETTLE;
         assert!(imminent(count, target, current) == (passed >= ahead || near));
+    }
+
+    /// From the decided wake-up to the alarm: the alarm set at `now`, when
+    /// the counter read `count`, is reached `passed` ticks later exactly
+    /// when the time has come to the wake-up, or to [`LONGEST`] ticks after
+    /// `now` if that is sooner. Never later, and never earlier.
+    // MODEL-CHECKS: REQ-CLK-001
+    #[kani::proof]
+    fn the_alarm_is_reached_exactly_at_the_wake_up() {
+        let (now, count, wake_at, passed): (u64, u32, Option<u64>, u32) = kani::any();
+        let latest = u128::from(now) + u128::from(LONGEST);
+        let when = wake_at.map_or(latest, |wake_at| u128::from(wake_at).min(latest));
+        let current = count.wrapping_add(passed);
+        let reached = reached(count, target(now, count, wake_at), current);
+        assert!(reached == (u128::from(now) + u128::from(passed) >= when));
     }
 }

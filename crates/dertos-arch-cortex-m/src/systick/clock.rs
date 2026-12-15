@@ -47,6 +47,7 @@ impl SysTick {
     }
 
     /// Stops the counter and returns the current kernel time.
+    // IMPLEMENTS: REQ-CLK-001
     pub fn now(&mut self) -> u64 {
         // SAFETY: these are the SysTick registers, present on every
         // Cortex-M and accessible in privileged mode, in which the
@@ -66,6 +67,7 @@ impl SysTick {
 
     /// Starts the counter so that it raises the SysTick exception at
     /// `wake_at`, or as late as it can if that is sooner.
+    // IMPLEMENTS: REQ-CLK-001
     pub fn set_alarm(&mut self, wake_at: Option<u64>) {
         self.period = ticks_until(self.now, wake_at);
         // SAFETY: as in `now`. Writing the current-value register clears

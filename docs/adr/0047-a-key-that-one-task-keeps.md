@@ -43,7 +43,9 @@ A notary keeps the office stamp in a drawer that only the notary can open. You b
    first 16 bytes, as RFC 4868 does for IPsec. The number comes from the
    kernel, not from the message, so a task cannot have a tag made in the
    name of another. Who may ask is said by the system's channels, as for
-   any message.
+   any message. No message stops the keeper, so a task that may ask
+   cannot keep the others from their tags (found by the second proof
+   audit, 2026-12-15).
 4. **The keeper makes the key ready once.** `dertos_core::hmac::keyed`
    hashes the key's two blocks, and `mac` takes it from there (RFC 2104,
    section 4): two blocks per tag instead of four. On the device a tag takes

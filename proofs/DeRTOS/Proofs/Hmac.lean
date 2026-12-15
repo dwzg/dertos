@@ -32,6 +32,20 @@ theorem hmac_jefe :
      0x9d#8, 0xec#8, 0x58#8, 0xb9#8, 0x64#8, 0xec#8, 0x38#8, 0x43#8] := by
   decide +kernel
 
+-- PROVES: REQ-MAC-001
+/-- A key with zeros at its end gives the HMAC of the key, as long as both
+fit in a block: so the key of 32 bytes that the core takes stands for every
+shorter key that is filled up with zeros. -/
+theorem hmac_zeros (key message : List (BitVec 8)) (n : Nat) (h : key.length + n ≤ 64) :
+    Spec.Hmac.hmac (key ++ List.replicate n 0#8) message = Spec.Hmac.hmac key message := by
+  have hpad : ∀ pad, padded (key ++ List.replicate n 0#8) pad = padded key pad := by
+    intro pad
+    simp only [padded, List.length_append, List.length_replicate, List.append_assoc,
+      List.replicate_append_replicate]
+    congr 3
+    omega
+  simp only [Spec.Hmac.hmac, hpad]
+
 /-- The block of a key of 32 bytes has 64. -/
 theorem length_padded (key : Array U8 32#usize) (pad : BitVec 8) :
     (padded (bs key) pad).length = 64 := by

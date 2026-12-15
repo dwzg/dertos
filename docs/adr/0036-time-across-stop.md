@@ -34,7 +34,13 @@ When the device has nothing to do, it can doze or fall into a deep sleep. In dee
     entered once more than on the emulators, and the scenario failed.
   - The real-time clock in binary mode: its sub-second register becomes a
     down-counter of 32 bits, which wraps after 36 hours. Its alarm A
-    compares all 32 bits. The debug unit can stop it while the probe holds
+    compares all 32 bits: the mask of the sub-second register, MASKSS, is
+    set to 32. The vendor's header gives that field four bits (24 to 27),
+    which cannot hold 32; on the chip it holds it (the register reads back
+    `0x20` in bits 24 to 31), and the alarm comes when it must, so the
+    field is wider than the header says. A match is an equality: an alarm
+    written after its target has passed comes a whole wrap later, which
+    is why a near one is the kernel's (decision 3). The debug unit can stop it while the probe holds
     the processor. Its settings are in the backup domain and outlive a
     reset.
 - Found on the chip while building it:
@@ -86,7 +92,7 @@ When the device has nothing to do, it can doze or fall into a deep sleep. In dee
    alarm is so near that the kernel waits for it.
 3. **The alarm is settled once per entry, where it is set.** A new alarm
    takes effect a little after it is written, and the chip has no flag
-   that says when. So an alarm less than four ticks away, or due, is the
+   that says when. So an alarm at most four ticks away, or due, is the
    kernel's: the real-time clock's alarm is turned off, the kernel waits
    for the time and makes the clock's line pending itself. Any other alarm
    is the real-time clock's: its flag is cleared, and what the line still

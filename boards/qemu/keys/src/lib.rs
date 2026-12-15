@@ -80,8 +80,8 @@ mod tests {
         .concat();
         let whole = hmac(&TEST, &said);
         let tag = tag(&keyed(&TEST), 7, message);
-        assert_eq!(tag[0].to_le_bytes(), whole[..4]);
-        assert_eq!(tag[3].to_le_bytes(), whole[12..16]);
+        let bytes: [[u8; 4]; 4] = tag.map(u32::to_le_bytes);
+        assert_eq!(bytes.as_flattened(), &whole[..16]);
     }
 
     // TESTS: REQ-KEY-001

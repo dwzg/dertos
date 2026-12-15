@@ -174,6 +174,12 @@ application.
   assurance case, after the hardware phase on one board: what runs on the
   chip and what was measured there, the devices that a product has to use,
   the wear of the flash in numbers, and what is still emulated only.
+- Done (2026-12-15): the proof audit a second time, of what was proven
+  or model-checked since the first: HMAC-SHA-256 and the real-time clock.
+  Ten findings, no wrong theorem: a theorem for keys shorter than 32
+  bytes, a model check from the wake-up to the alarm, a keeper of the key
+  that no message stops, a register field that the chip shows wider than
+  the vendor's header, and wording.
 - Open: the proof audit repeated before a release; a mapping to the
   clauses of IEC 61508-3 and IEC 62443-4-2; a review by someone
   independent of the project, which the project cannot do for itself.

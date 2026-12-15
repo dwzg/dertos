@@ -199,7 +199,7 @@ pub mod modbus {
     /// challenge. The numbers tell the answer from every earlier one of the
     /// device, and the challenge from every answer made before the master
     /// chose it. A start without a number has no measurements to give.
-    /// After `FRAMES` frames it tells the other two to stop, and stops.
+    /// After `FRAMES` frames it tells the measurer to stop, and stops.
     pub fn serve(keeper: usize, measurer: usize) -> ! {
         let start = this_start();
         listen(SILENCE);
@@ -231,7 +231,7 @@ pub mod modbus {
                 dertos_qemu_uart::write(answer.bytes());
             }
         }
-        check(send(measurer, QUIT).is_none() && send(keeper, QUIT).is_none());
+        check(send(measurer, QUIT).is_none());
         stop()
     }
 
@@ -298,8 +298,8 @@ pub mod window {
 }
 
 /// What the task that has the device's key does (ADR 0047): makes the key
-/// ready, then answers each message with its tag, until one tells it to
-/// stop.
+/// ready, then answers every message with its tag. No message stops it: a
+/// task that may ask for tags cannot take them from the others.
 pub fn keep() -> ! {
     let key = dertos_core::hmac::keyed(&dertos_qemu_keys::key());
     loop {
@@ -307,9 +307,6 @@ pub fn keep() -> ! {
         let Received::Message { from, message } = receive() else {
             stop()
         };
-        if message == QUIT {
-            stop()
-        }
         dertos_user::reply(from, dertos_qemu_keys::tag(&key, from, message));
     }
 }

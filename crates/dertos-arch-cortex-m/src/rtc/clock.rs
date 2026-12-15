@@ -102,6 +102,7 @@ impl Rtc {
     }
 
     /// Returns the current kernel time.
+    // IMPLEMENTS: REQ-CLK-001
     pub fn now(&mut self) -> u64 {
         let current = self.counter();
         if self.read {
@@ -121,6 +122,7 @@ impl Rtc {
     /// cleared. One that is near or due is the kernel's: the real-time
     /// clock's alarm is off, the kernel waits for it, and makes the line
     /// pending itself. So an alarm is neither lost nor taken twice.
+    // IMPLEMENTS: REQ-CLK-001
     pub fn set_alarm(&mut self, wake_at: Option<u64>) {
         let target = target(self.now, self.count, wake_at);
         let near = imminent(self.count, target, self.counter());

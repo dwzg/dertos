@@ -35,6 +35,4 @@
 2
 1
 2
-0
-2
-done after 56 kernel entries
+done after 54 kernel entries

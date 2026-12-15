@@ -1,11 +1,14 @@
 # Proof audit
 
-Status: first audit, 2026-12-08, when the work that needs no board was
-done. It is repeated before a release, and after the hardware phase.
+Status: first audit 2026-12-08, when the work that needs no board was
+done; second audit 2026-12-15, after the hardware phase, of what was proven
+or model-checked since. It is repeated before a release.
 
 ## TL;DR
 
 Lean checks that a proof proves its statement. Nothing checks that the statement says what the requirement says, so that was read: every proven requirement against its specification and its theorem statements, by two readers who had written none of them. Nothing was found that lets a proof cheat, and no theorem that is empty. Fourteen findings came of it. The most serious: what was proven of the update decision did not rule out settling on a new system without trying it. The code was right and the theorems said too little; they now state the decision case by case. Seven requirements said more or less than what is proven and were reworded, new or stronger theorems close seven gaps, and the build now refuses a specification that calls the code it specifies. What is still argued and not proven is listed at the end.
+
+The second audit read what came after the first: HMAC-SHA-256 and the clock of the real-time clock on the chip. It found no wrong theorem. One sentence of the HMAC requirement had no theorem (a shorter key is that key with zeros); it has one now. The keeper of a device's key stopped on one particular message, so a task that could ask for tags could also stop it; now no message stops it. A model check that runs from the decided wake-up to the moment the alarm is reached was added, and the chip showed that a register field is wider than the vendor's header says.
 
 ## ELI5
 
@@ -46,11 +49,11 @@ statements (safety plan, open items).
 
 | Question | Result | How it is kept true |
 |---|---|---|
-| Axioms | 2669 theorems, each resting on Lean's three axioms only | `Audit.lean`, in every build; tested with a planted gap and a planted axiom |
+| Axioms | 2672 theorems, each resting on Lean's three axioms only | `Audit.lean`, in every build; tested with a planted gap and a planted axiom |
 | Ways around a proof | None of `axiom`, `opaque`, `unsafe`, `partial`, `implemented_by`, `extern`, `native_decide`, `sorry` in `proofs/DeRTOS` | The audit above finds what any of them would do to a theorem |
-| Translation | Each of the 112 functions of the core is in the generated file, none as a mere declaration | `extract-check` regenerates and compares; Charon refuses what it cannot translate |
+| Translation | Each of the 116 functions of the core is in the generated file, none as a mere declaration | `extract-check` regenerates and compares; Charon refuses what it cannot translate |
 | A theorem for each function | Every generated function is named in the statement of a theorem. Left out are only what Lean and Aeneas derive for a type, and constants | `trace`: every public function has a theorem named after it. Private ones are covered through the public ones that call them |
-| Specifications on their own | 276 declarations, all of `Spec/` and every definition of `Proofs/` that a statement can use, take only types from the generated code | New: `Audit.lean` fails otherwise, tested with a planted specification that calls the scheduler |
+| Specifications on their own | 279 declarations, all of `Spec/` and every definition of `Proofs/` that a statement can use, take only types from the generated code | New: `Audit.lean` fails otherwise, tested with a planted specification that calls the scheduler |
 | Assumptions that can be true | A valid configuration with two tasks, a shared memory and a channel, and a consistent state of it in which one task waits for the other | New: `Proofs/Witness.lean` |
 
 ## What the readers found
@@ -82,9 +85,40 @@ recomputed from the primes; the parameters, the four domain constants,
 the checksum and both algorithms of RFC 8554 compared with its text),
 and all Kani harnesses but the one of finding 13.
 
+## The second audit, 2026-12-15
+
+Read by two fresh readers as before, one for HMAC-SHA-256 (REQ-MAC-001, and
+the part of REQ-KRN-001 and REQ-KEY-001 that rests on it) against RFC 2104,
+FIPS 198-1 and RFC 4231; the other for the model checks of the real-time
+clock (REQ-CLK-001), with the vendor's header for the registers. The
+programs above were run again; their numbers are the current ones.
+
+| # | Requirement | Finding | What was done |
+|---|---|---|---|
+| 15 | REQ-MAC-001 | "A shorter key is that key with zeros at its end" had no theorem; only the RFC's example with a key of four bytes tied the specification to such a key | Proven: a key with zeros at its end gives the HMAC of the key, while both fit in a block (`hmac_zeros`) |
+| 16 | REQ-KRN-001 | `hmac::mac` is proven for a key made ready by `keyed`; `assumptions.md` did not list that precondition | Listed, with why no other key made ready can occur |
+| 17 | REQ-MAC-001 | The specification's `hmac` is HMAC only for a key of at most a block; the module said so, the definition did not | Said at the definition |
+| 18 | REQ-KEY-001 | The keeper of the key stopped on the message of four words that are all ones, which the text did not say: a task that may ask for tags could stop the keeper for every other. The slave of `modbus` and `node` passes a challenge from the line in one of the words | No message stops the keeper; the scenarios `keys`, `modbus` and `node` end without it (expected outputs of `keys` and `modbus` two entries shorter) |
+| 19 | REQ-KEY-001 | The text did not say how the tag is answered; a test compared two of its four words | Text says four words, each read with the least significant byte first; the test compares all four |
+| 20 | REQ-MAC-001 | A test meant to show that all 32 bytes of a key are used compared two different messages, and then a key with itself | It changes the first and the last byte of the key and wants another HMAC |
+| 21 | REQ-CLK-001 | The real-time clock waits for an alarm that is at most four ticks away; its comments, its harness's comment, ADR 0036 and `assumptions.md` said "less than" | Said "at most" |
+| 22 | REQ-CLK-001 | Two of the harnesses' assertions hold by arithmetic alone; none tied the place of the alarm to when it is reached | New harness: the alarm set at `now` is reached exactly when the time has come to the wake-up, or to half a wrap after `now` if that is sooner. A planted wrong statement (`>` for `>=`) is refused |
+| 23 | REQ-CLK-001 | The text said "as soon as the timer allows" for a near alarm; the real-time clock instead waits for the time and makes the line pending itself. Its `now` and `set_alarm`, and those of SysTick, carried no tag | Text says both ways; the four functions carry the tag |
+| 24 | REQ-CLK-001 | The board sets the alarm's sub-second mask to 32; the vendor's header gives that field four bits, which cannot hold it | Read back on the chip: the field holds 32, so it is wider than the header says. In ADR 0036, with why a match is an equality |
+
+Examined and found to say what the text says: the specification of HMAC
+against RFC 2104 (the pads 0x36 and 0x5c, a block of 64 bytes, the key
+filled with zeros, the two hashes), its example against RFC 4231's second
+case byte for byte, the five cases of RFC 4231 in the tests, the
+statements of `keyed`, `mac` and `hmac` (no weakening, every input), the
+specification's use of generated types only; and the clock's harnesses:
+no assumption, no loop, every counter value, wake-up and time, the wrap
+included; the addresses and bits of the real-time clock against the
+header, but for finding 24.
+
 ## What the model checks leave out
 
-36 harnesses. None can pass for an empty reason: the assumptions that
+39 harnesses. None can pass for an empty reason: the assumptions that
 there are can be met, no loop is cut short without the run failing, and
 no comparison has the same code on both sides.
 
@@ -103,9 +137,14 @@ no comparison has the same code on both sides.
 - **The pure part only.** For REQ-CTX-002, REQ-IRQ-004, REQ-TIME-001 and
   REQ-BUD-003 the harness is about a value. That the shell then uses the
   value is tested.
-- **RISC-V timer.** REQ-CLK-001 is model-checked for SysTick. The RISC-V
-  timer takes the wake-up time as it is, in one write, and has no
-  harness.
+- **The real-time clock's registers.** On the device, where the alarm
+  goes and when it is reached are model-checked; that the alarm is written
+  the other way up, as the counter is read, and that a near alarm is
+  waited for and made pending by the kernel, are shown by the scenarios on
+  the chip only.
+- **RISC-V timer.** REQ-CLK-001 is model-checked for SysTick and the
+  real-time clock. The RISC-V timer takes the wake-up time as it is, in
+  one write, and has no harness.
 - **Before the compiler.** Kani, like the proofs, is about the program
   before machine code is made of it (`compiler.md`).
 
@@ -155,8 +194,10 @@ them in one place.
   code passes; the theorem then carries it to the specification.
 - **Registers of the hardware.** What the harnesses take a memory
   protection unit, an interrupt controller or a timer to do was compared
-  with the manuals by the author and by a reader from memory, and with
-  QEMU by the scenarios. A real board comes with the hardware phase.
+  with the manuals by the author and by a reader from memory, with the
+  vendor's header for the STM32U575, and by the scenarios: on QEMU for the
+  three processors, and on one STM32U575 for the Cortex-M33 (ADR 0032).
+  The Cortex-M4 and RISC-V ports have no real board.
 
 ## How to repeat it
 

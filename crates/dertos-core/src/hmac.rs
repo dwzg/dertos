@@ -159,19 +159,11 @@ mod tests {
     // TESTS: REQ-MAC-001
     #[test]
     fn a_key_of_32_bytes_is_used_whole() {
-        let mut longer = [0x0B; 32];
-        assert_ne!(
-            hmac(&longer, b"Hi There"),
-            hmac(&key(&[0x0B; 20]), b"Hi There")
-        );
-        longer[31] = 0;
-        assert_ne!(
-            hmac(&longer, b"Hi There"),
-            hmac(&key(&[0x0B; 31]), b"Hi Therf")
-        );
-        assert_eq!(
-            hmac(&longer, b"Hi There"),
-            hmac(&key(&[0x0B; 31]), b"Hi There")
-        );
+        let whole = [0x0B; 32];
+        for at in [0, 31] {
+            let mut changed = whole;
+            changed[at] = 0x0C;
+            assert_ne!(hmac(&whole, b"Hi There"), hmac(&changed, b"Hi There"));
+        }
     }
 }

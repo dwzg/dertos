@@ -57,8 +57,8 @@ So far each part was tried on its own: the thermometer, the radio, the alarm clo
    same code. The same goes for the measurement (`modbus::measured`). The
    master is the same, and checks the same twelve frames, challenges included.
 5. **The run ends as a product's would end when it stops working.** After
-   the master's frames, the slave tells the measurer and the keeper to
-   stop. The feeder finds no sign of life and stops, and the system goes
+   the master's frames, the slave tells the measurer to stop; no message
+   stops the keeper (ADR 0047). The feeder finds no sign of life and stops, and the system goes
    to its safe state. The end is the scenario's; a product's slave would
    not stop.
 6. **The output is compared as a summary** (`summary` in `xtask`). Of the
