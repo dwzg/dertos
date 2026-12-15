@@ -500,3 +500,5 @@ waits for something from outside:
 | Proving the machine code itself (Phase 9, step 3) | a new idea; paused on 2026-12-13 |
 | The Cortex-M4 and RISC-V ports on real hardware | boards for them |
 
+The paper about the work so far, with the logs of the runs it quotes, is
+in `publication/` (2026-12-15).

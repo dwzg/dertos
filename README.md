@@ -54,6 +54,9 @@ when one changes without the others, and the checks are themselves tested
 with planted faults. `docs/assurance-case.md` gives every claim with its
 evidence and with what is open.
 
+The paper about DeRTOS, how it was built and what it shows is
+`publication/dertos.pdf`.
+
 ## Roadmap
 
 | Phase | Content | State |

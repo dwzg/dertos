@@ -32,8 +32,7 @@ describes the environment, with every tool at its pinned version). There
 Kani checks two harnesses side by side instead of four (`KANI_JOBS=2`): the
 largest one needs 5 GiB of memory, and a hosted runner has 16.
 
-Since 2026-12-08 the hosted checks are switched off, for as long as the
-repository is not public. Until they or a second machine run the checks
+Since 2026-12-08 the hosted checks are switched off. Until they or a second machine run the checks
 again, `cargo xtask ci` runs on the development machine before every
 change is pushed, and `cargo xtask deep` before a change of the core, the
 shell or the checks is. What is lost meanwhile is the second machine: a

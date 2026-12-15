@@ -1,0 +1,8 @@
+The paper in this folder (main.tex, refs.bib, dertos.pdf) and the logs in
+logs/ are licensed under the Creative Commons Attribution 4.0 International
+licence (CC BY 4.0): https://creativecommons.org/licenses/by/4.0/
+
+Copyright 2026 Dennis Witzig
+
+The code of the repository is licensed separately, under Apache-2.0 OR MIT
+(see the repository's root).

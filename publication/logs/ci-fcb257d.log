@@ -1,0 +1,2730 @@
+
+==== stage: sources ====
+
+== fmt ==
+$ cargo fmt --all --check
+
+== tools ==
+the tools are the documented versions, with the documented settings
+
+== deny ==
+$ cargo deny check
+advisories ok, bans ok, licenses ok, sources ok
+
+== lint ==
+$ cargo clippy --all-targets -- -D warnings
+    Checking dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling libc v0.2.191
+   Compiling serde_core v1.0.230
+   Compiling winnow v1.0.5
+    Checking rand_core v0.10.1
+   Compiling getrandom v0.4.3
+   Compiling autocfg v1.5.1
+    Checking cfg-if v1.0.5
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+   Compiling num-traits v0.2.19
+   Compiling dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+    Checking dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+    Checking toml_writer v1.2.0+spec-1.1.0
+    Checking rand v0.10.4
+    Checking chacha20 v0.10.2
+    Checking rand_xorshift v0.5.0
+    Checking unicode-ident v1.0.27
+    Checking core_detect v1.0.0
+   Compiling dertos-arch-riscv32 v0.0.0 (<work tree>/crates/dertos-arch-riscv32)
+    Checking bitflags v2.13.2
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+    Checking unarray v0.1.4
+    Checking regex-syntax v0.8.12
+    Checking proc-macro2 v1.0.107
+    Checking syn v3.0.10
+    Checking toml_datetime v1.1.3+spec-1.1.0
+    Checking serde_spanned v1.1.3
+    Checking toml v1.2.3+spec-1.1.0
+    Checking serde v1.0.230
+    Checking rustc-demangle v0.1.28
+    Checking dertos-config v0.0.0 (<work tree>/crates/dertos-config)
+    Checking dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+    Checking proptest v1.12.0
+    Checking dertos-qemu-sht45 v0.0.0 (<work tree>/boards/qemu/sht45)
+    Checking dertos-modbus v0.0.0 (<work tree>/crates/dertos-modbus)
+    Checking xtask v0.0.0 (<work tree>/xtask)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.92s
+$ cargo clippy -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv8m.main-none-eabi -- -D warnings
+   Compiling proc-macro2 v1.0.107
+   Compiling serde_core v1.0.230
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling winnow v1.0.5
+   Compiling serde v1.0.230
+   Compiling dertos-user v0.0.0 (<work tree>/crates/dertos-user)
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+    Checking dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+    Checking dertos-semihosting v0.0.0 (<work tree>/crates/dertos-semihosting)
+    Checking dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+   Compiling syn v3.0.10
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling serde_spanned v1.1.3
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling serde_derive v1.0.230
+   Compiling dertos-config v0.0.0 (<work tree>/crates/dertos-config)
+   Compiling dertos-qemu-update v0.0.0 (<work tree>/boards/qemu/update)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+   Compiling dertos-qemu-uart v0.0.0 (<work tree>/boards/qemu/uart)
+   Compiling dertos-board-qemu v0.0.0 (<work tree>/boards/qemu)
+   Compiling dertos-qemu-tasks v0.0.0 (<work tree>/boards/qemu/tasks)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 5.86s
+$ cargo clippy -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv7em-none-eabi -- -D warnings
+    Checking dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+    Checking dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+    Checking dertos-semihosting v0.0.0 (<work tree>/crates/dertos-semihosting)
+   Compiling dertos-user v0.0.0 (<work tree>/crates/dertos-user)
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+   Compiling dertos-qemu-update v0.0.0 (<work tree>/boards/qemu/update)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+   Compiling dertos-qemu-uart v0.0.0 (<work tree>/boards/qemu/uart)
+   Compiling dertos-qemu-tasks v0.0.0 (<work tree>/boards/qemu/tasks)
+   Compiling dertos-board-qemu v0.0.0 (<work tree>/boards/qemu)
+    Checking dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+    Checking dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+    Checking dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.08s
+$ cargo clippy -p dertos-board-qemu -p dertos-qemu-tasks --target riscv32imac-unknown-none-elf -- -D warnings
+    Checking dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling dertos-arch-riscv32 v0.0.0 (<work tree>/crates/dertos-arch-riscv32)
+    Checking dertos-semihosting v0.0.0 (<work tree>/crates/dertos-semihosting)
+    Checking dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+   Compiling dertos-user v0.0.0 (<work tree>/crates/dertos-user)
+   Compiling dertos-qemu-update v0.0.0 (<work tree>/boards/qemu/update)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+   Compiling dertos-qemu-uart v0.0.0 (<work tree>/boards/qemu/uart)
+   Compiling dertos-qemu-tasks v0.0.0 (<work tree>/boards/qemu/tasks)
+   Compiling dertos-board-qemu v0.0.0 (<work tree>/boards/qemu)
+    Checking dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+    Checking dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+    Checking dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.17s
+$ cargo clippy -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv8m.main-none-eabi --target-dir <work tree>/target/nucleo-u575 --features dertos-board-qemu/device,dertos-qemu-tasks/device -- -D warnings
+   Compiling serde_core v1.0.230
+   Compiling proc-macro2 v1.0.107
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling winnow v1.0.5
+   Compiling serde v1.0.230
+   Compiling dertos-user v0.0.0 (<work tree>/crates/dertos-user)
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+   Compiling dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+   Compiling toml_parser v1.1.7+spec-1.1.0
+    Checking dertos-qemu-sht45 v0.0.0 (<work tree>/boards/qemu/sht45)
+    Checking dertos-modbus v0.0.0 (<work tree>/crates/dertos-modbus)
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+    Checking dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+    Checking dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+    Checking dertos-semihosting v0.0.0 (<work tree>/crates/dertos-semihosting)
+   Compiling syn v3.0.10
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling serde_spanned v1.1.3
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling serde_derive v1.0.230
+   Compiling dertos-config v0.0.0 (<work tree>/crates/dertos-config)
+   Compiling dertos-qemu-watchdog v0.0.0 (<work tree>/boards/qemu/watchdog)
+   Compiling dertos-qemu-counter v0.0.0 (<work tree>/boards/qemu/counter)
+   Compiling dertos-qemu-update v0.0.0 (<work tree>/boards/qemu/update)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+   Compiling dertos-qemu-uart v0.0.0 (<work tree>/boards/qemu/uart)
+   Compiling dertos-qemu-supply v0.0.0 (<work tree>/boards/qemu/supply)
+   Compiling dertos-qemu-ram v0.0.0 (<work tree>/boards/qemu/ram)
+   Compiling dertos-qemu-i2c v0.0.0 (<work tree>/boards/qemu/i2c)
+   Compiling dertos-qemu-timer v0.0.0 (<work tree>/boards/qemu/timer)
+   Compiling dertos-board-qemu v0.0.0 (<work tree>/boards/qemu)
+   Compiling dertos-qemu-tasks v0.0.0 (<work tree>/boards/qemu/tasks)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.66s
+
+== rustdoc ==
+$ cargo doc --no-deps --document-private-items
+    Checking dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+   Compiling dertos-arch-riscv32 v0.0.0 (<work tree>/crates/dertos-arch-riscv32)
+    Checking dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+ Documenting dertos-modbus v0.0.0 (<work tree>/crates/dertos-modbus)
+ Documenting dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+ Documenting dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+ Documenting dertos-qemu-sht45 v0.0.0 (<work tree>/boards/qemu/sht45)
+    Checking dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+    Checking dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+    Checking dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+ Documenting dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+ Documenting dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+ Documenting dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+ Documenting dertos-arch-riscv32 v0.0.0 (<work tree>/crates/dertos-arch-riscv32)
+ Documenting dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+    Checking dertos-config v0.0.0 (<work tree>/crates/dertos-config)
+ Documenting dertos-config v0.0.0 (<work tree>/crates/dertos-config)
+ Documenting xtask v0.0.0 (<work tree>/xtask)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+ Documenting dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.55s
+   Generated <work tree>/target/doc/dertos_arch_cortex_m/index.html and 11 other files
+
+== tasks ==
+75 files of tasks without unsafe code, 20 listed exceptions
+
+== core-surface ==
+the core has no dependencies and uses only ["core.clone.Clone", "core.marker.Copy", "core.num.U32.rotate_right", "core.num.U32.wrapping_add", "core.num.U64.wrapping_add"]
+
+== trace ==
+requirement    impl  proof  model  test  title
+REQ-KRN-001    yes   yes    -      yes   The kernel core is free of runtime errors
+REQ-SCHED-001  yes   yes    yes    yes   The most urgent runnable task is selected
+REQ-SCHED-002  yes   yes    yes    yes   The kernel idles when nothing is runnable
+REQ-TIME-001   yes   yes    yes    yes   The next wake-up is the earliest deadline
+REQ-TIME-002   yes   yes    yes    yes   Exactly the tasks whose time has come are woken
+REQ-MPU-001    yes   -      yes    yes   ARMv8-M region registers grant exactly the requested access
+REQ-MPU-002    yes   -      yes    yes   No memory region is both writable and executable
+REQ-MPU-003    yes   -      yes    yes   ARMv7-M region registers grant exactly the requested access
+REQ-MPU-004    yes   -      yes    yes   RISC-V protection entries grant exactly the requested access
+REQ-MPU-005    yes   -      -      yes   A task can reach its own regions and no other memory
+REQ-MPU-006    yes   -      -      yes   The kernel notices when the protection unit no longer holds what it was given
+REQ-KRN-002    yes   yes    yes    yes   Every kernel entry applies the event, wakes the tasks that are due and decides
+REQ-KRN-003    yes   yes    yes    yes   The kernel halts if its state is not as every entry leaves it
+REQ-KRN-004    yes   -      -      yes   What the kernel and a board keep between two entries is kept twice
+REQ-SYS-001    yes   yes    yes    yes   System calls are decoded exactly; unknown calls are faults
+REQ-IPC-001    yes   yes    yes    yes   A message is handed over once, along a channel, most urgent sender first
+REQ-IPC-002    yes   yes    yes    yes   An answer goes to the task that waits for it
+REQ-IPC-003    yes   yes    yes    yes   No task keeps waiting for a task that has faulted
+REQ-IPC-004    yes   yes    -      yes   A task waits only for a more urgent task
+REQ-IPC-005    yes   -      -      yes   A message is four words, handed over between registers that the kernel keeps
+REQ-IPC-006    yes   yes    yes    yes   A task can wait for a message until a time, and runs again at that time
+REQ-IPC-007    yes   -      -      yes   A wait that ends at its time changes no register of the task
+REQ-NTF-001    yes   yes    yes    yes   A notification is set only as a signal allows, and nobody waits for it
+REQ-NTF-002    yes   yes    yes    yes   Notifications are taken before a message, and all at once
+REQ-NTF-003    yes   yes    yes    yes   No task waits for a message while a notification is kept for it
+REQ-NTF-004    yes   -      -      yes   Notifications are 32 bits, kept by the kernel and handed over in a register
+REQ-IRQ-001    yes   yes    yes    yes   An interrupt notifies the task that it belongs to, and changes no other
+REQ-IRQ-002    yes   yes    yes    yes   Only the task that an interrupt belongs to has it let through again
+REQ-IRQ-003    yes   -      -      yes   An interrupt is held back from when it is taken until its task has it let through
+REQ-IRQ-004    yes   -      yes    yes   Each architecture holds back and lets through exactly the line that is named
+REQ-SUP-001    yes   yes    yes    yes   A fault is dealt with as the configuration says for that task
+REQ-SUP-002    yes   yes    yes    yes   Only its supervisor restarts a task, and only one that has faulted
+REQ-SUP-003    yes   -      -      yes   A restarted task starts as it first started, and the safe state stops the system
+REQ-SLP-001    yes   yes    yes    yes   While no task runs the processor sleeps as deep as it may, and no deeper
+REQ-SLP-002    yes   yes    yes    yes   The timer is set early by the time that waking takes
+REQ-SLP-003    yes   yes    yes    yes   The kernel says when no task can run again
+REQ-SLP-004    yes   -      -      yes   The shell tells the board how deep to sleep, and halts when no task can run again
+REQ-SLP-005    yes   -      -      yes   On the device, the chip sleeps as deep as the kernel decides, and its clock runs on
+REQ-BUD-001    yes   yes    yes    yes   The task that ran pays for the time since the entry before
+REQ-BUD-002    yes   yes    yes    yes   A task that still runs when its budget is used up has faulted
+REQ-BUD-003    yes   yes    yes    yes   The timer ends a budget
+REQ-BUD-004    yes   yes    yes    yes   A task restarted with nothing left starts when its period is over
+REQ-BUD-005    yes   -      -      yes   The shell keeps the accounts and says when the kernel was last entered
+REQ-IMG-001    yes   yes    yes    yes   The checksum of an image is CRC-32C
+REQ-SHA-001    yes   yes    -      yes   The hash of a sequence of bytes is SHA-256
+REQ-MAC-001    yes   yes    -      yes   The code that authenticates a message with a key is HMAC-SHA-256
+REQ-KEY-001    yes   -      -      yes   A device's key is read by one task, which answers others with tags
+REQ-MOD-001    yes   -      -      yes   A slave of Modbus RTU answers a frame as the standard says
+REQ-MOD-002    yes   -      -      yes   On the device a slave answers a master on the serial line with tagged measurements
+REQ-APP-001    yes   -      -      yes   The reference application measures, answers, and goes to its safe state when it stops working
+REQ-LMS-001    yes   yes    -      yes   A signature is accepted exactly if it is valid as RFC 8554 defines
+REQ-IMG-002    yes   yes    -      yes   A change within one byte of an image changes its checksum
+REQ-IMG-003    yes   -      -      yes   A code region ends in the length and the checksum of its image
+REQ-IMG-004    yes   -      -      yes   No task runs unless every image is intact
+REQ-CHK-001    yes   -      -      yes   The kernel checks the images and the registers of every task again, a part at a time
+REQ-CHK-002    yes   -      -      yes   The kernel is entered when a check is due
+REQ-BOOT-001   yes   -      -      yes   A place holds a system only if the list of its images is signed
+REQ-BOOT-002   yes   -      -      yes   A place holds a system only if every image is the one that its list names
+REQ-BOOT-003   yes   -      -      yes   The list of a system names its version, the image of the kernel and that of every task
+REQ-BOOT-004   yes   -      -      yes   No leaf of a key signs twice
+REQ-BOOT-005   yes   -      -      yes   The first stage starts the system that the decision names, and keeps what it must
+REQ-BOOT-006   yes   -      -      yes   What the first stage keeps survives a loss of power at any moment
+REQ-BOOT-010   yes   -      -      yes   Every start of a device has a number greater than every start before
+REQ-BOOT-007   yes   -      -      yes   Only the first stage writes the list of a system, when a system asks
+REQ-BOOT-008   yes   -      -      yes   A place in flash that cannot be read does not stop the first stage
+REQ-BOOT-009   yes   -      -      yes   On the device, the first stage works while the chip protects it against writing
+REQ-UPD-001    yes   yes    yes    yes   Only a system that is there and not older than allowed starts
+REQ-UPD-002    yes   yes    yes    yes   The oldest version that may start never falls
+REQ-UPD-003    yes   yes    yes    yes   While a system may start, one starts
+REQ-UPD-004    yes   yes    yes    yes   A new system is tried when asked for, and settled on only if it says that it runs well
+REQ-SHL-001    yes   -      -      yes   The shell executes the decisions of the core exactly
+REQ-CLK-001    yes   -      yes    yes   The timer is never requested later than the decided wake-up
+REQ-PORT-001   yes   -      -      yes   The kernel behaves identically on every supported architecture
+REQ-PORT-002   yes   -      -      yes   The kernel behaves on the device as on the emulated boards
+REQ-WDG-001    yes   -      -      yes   On the device, a task can have the watchdog reset the chip
+REQ-WDG-002    yes   -      -      yes   On the device, a task can compare the watchdog's clock with the kernel's
+REQ-WDG-003    yes   -      -      yes   On the device, a system starts while the chip runs the watchdog from the reset on
+REQ-SET-001    yes   -      -      yes   On Cortex-M, the kernel notices when a setting that never changes has changed
+REQ-PWR-001    yes   -      -      yes   On the device, a task is told when the supply falls
+REQ-RAM-001    yes   -      -      yes   On the device, a system's memory is in RAM that the chip can check
+REQ-SNS-001    yes   -      -      yes   On the device, a task reads the sensor and keeps only answers that can be right
+REQ-FLT-001    yes   yes    yes    yes   A faulted task runs again only if its supervisor restarts it
+REQ-FLT-002    yes   -      -      yes   A task that misbehaves is stopped, and only that task
+REQ-FLT-003    yes   -      -      yes   A failure that the hardware reports halts the system
+REQ-CFG-001    yes   yes    yes    yes   An accepted configuration keeps tasks out of each other's memory
+REQ-CFG-002    yes   yes    yes    yes   Every task's stack is private, writable memory of that task
+REQ-CFG-003    yes   yes    yes    yes   A less critical task is never more urgent than a more critical one
+REQ-CFG-006    yes   yes    yes    yes   No memory is writable through one region and executable through another
+REQ-CFG-007    yes   yes    yes    yes   A task sends messages only to a more urgent task
+REQ-CFG-004    yes   -      -      yes   No task runs under a configuration that the validator refuses
+REQ-CFG-005    yes   -      -      yes   The generator lays a described system out in the machine's memory
+REQ-CFG-008    yes   -      -      yes   A device of the machine belongs to at most one task, with its interrupt
+REQ-CFG-009    yes   yes    yes    yes   The fault of a task stops or restarts no more critical task
+REQ-CFG-010    yes   -      -      yes   The generator turns what a fault is described to mean into the tables
+REQ-CFG-011    yes   -      -      yes   The generator works out how deep each task lets the machine sleep
+REQ-CFG-012    yes   yes    yes    yes   A budget is some time, and no more than its period
+REQ-CFG-013    yes   -      -      yes   The generator turns a described budget into ticks
+REQ-CFG-014    yes   -      -      yes   The generator turns the described time between two checks into ticks
+REQ-TSK-001    yes   -      -      yes   A task starts at the first address of its own code
+REQ-TSK-002    yes   -      -      yes   The variables of a task are set up before its function runs
+REQ-CTX-001    yes   -      -      yes   The kernel keeps the registers of a task in its own memory
+REQ-CTX-002    yes   yes    yes    yes   A task whose stack pointer has left its stack is stopped
+
+== seeds ==
+
+
+== documents ==
+63 documents start with ## TL;DR and ## ELI5
+
+== constructs ==
+149 kinds of syntax in the shipped code: 120 have a test that contains them and passes, 29 have a reason for none (target/constructs.md)
+
+==== stage: sources: 24 s ====
+
+==== stage: build ====
+
+== build ==
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv8m.main-none-eabi --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+   Compiling proc-macro2 v1.0.107
+   Compiling serde_core v1.0.230
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling winnow v1.0.5
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling serde v1.0.230
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+   Compiling dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+   Compiling dertos-user v0.0.0 (<work tree>/crates/dertos-user)
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+   Compiling dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+   Compiling dertos-semihosting v0.0.0 (<work tree>/crates/dertos-semihosting)
+   Compiling dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+   Compiling syn v3.0.10
+   Compiling serde_spanned v1.1.3
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling serde_derive v1.0.230
+   Compiling dertos-config v0.0.0 (<work tree>/crates/dertos-config)
+   Compiling dertos-qemu-update v0.0.0 (<work tree>/boards/qemu/update)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+   Compiling dertos-qemu-uart v0.0.0 (<work tree>/boards/qemu/uart)
+   Compiling dertos-board-qemu v0.0.0 (<work tree>/boards/qemu)
+   Compiling dertos-qemu-tasks v0.0.0 (<work tree>/boards/qemu/tasks)
+    Finished `release` profile [optimized + debuginfo] target(s) in 8.13s
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv7em-none-eabi --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling dertos-semihosting v0.0.0 (<work tree>/crates/dertos-semihosting)
+   Compiling dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+   Compiling dertos-user v0.0.0 (<work tree>/crates/dertos-user)
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+   Compiling dertos-qemu-update v0.0.0 (<work tree>/boards/qemu/update)
+   Compiling dertos-qemu-uart v0.0.0 (<work tree>/boards/qemu/uart)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+   Compiling dertos-qemu-tasks v0.0.0 (<work tree>/boards/qemu/tasks)
+   Compiling dertos-board-qemu v0.0.0 (<work tree>/boards/qemu)
+   Compiling dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+   Compiling dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+    Finished `release` profile [optimized + debuginfo] target(s) in 3.73s
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target riscv32imac-unknown-none-elf --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling dertos-arch-riscv32 v0.0.0 (<work tree>/crates/dertos-arch-riscv32)
+   Compiling dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+   Compiling dertos-semihosting v0.0.0 (<work tree>/crates/dertos-semihosting)
+   Compiling dertos-user v0.0.0 (<work tree>/crates/dertos-user)
+   Compiling dertos-qemu-update v0.0.0 (<work tree>/boards/qemu/update)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+   Compiling dertos-qemu-uart v0.0.0 (<work tree>/boards/qemu/uart)
+   Compiling dertos-qemu-tasks v0.0.0 (<work tree>/boards/qemu/tasks)
+   Compiling dertos-board-qemu v0.0.0 (<work tree>/boards/qemu)
+   Compiling dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+   Compiling dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+    Finished `release` profile [optimized + debuginfo] target(s) in 3.77s
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv8m.main-none-eabi --target-dir <work tree>/target/nucleo-u575 --features dertos-board-qemu/device,dertos-qemu-tasks/device --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+   Compiling proc-macro2 v1.0.107
+   Compiling serde_core v1.0.230
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling winnow v1.0.5
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling serde v1.0.230
+   Compiling dertos-user v0.0.0 (<work tree>/crates/dertos-user)
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+   Compiling dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling dertos-qemu-sht45 v0.0.0 (<work tree>/boards/qemu/sht45)
+   Compiling dertos-modbus v0.0.0 (<work tree>/crates/dertos-modbus)
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+   Compiling dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+   Compiling dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+   Compiling dertos-semihosting v0.0.0 (<work tree>/crates/dertos-semihosting)
+   Compiling syn v3.0.10
+   Compiling serde_spanned v1.1.3
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling serde_derive v1.0.230
+   Compiling dertos-config v0.0.0 (<work tree>/crates/dertos-config)
+   Compiling dertos-qemu-watchdog v0.0.0 (<work tree>/boards/qemu/watchdog)
+   Compiling dertos-qemu-counter v0.0.0 (<work tree>/boards/qemu/counter)
+   Compiling dertos-qemu-update v0.0.0 (<work tree>/boards/qemu/update)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+   Compiling dertos-qemu-ram v0.0.0 (<work tree>/boards/qemu/ram)
+   Compiling dertos-qemu-i2c v0.0.0 (<work tree>/boards/qemu/i2c)
+   Compiling dertos-qemu-timer v0.0.0 (<work tree>/boards/qemu/timer)
+   Compiling dertos-qemu-uart v0.0.0 (<work tree>/boards/qemu/uart)
+   Compiling dertos-qemu-supply v0.0.0 (<work tree>/boards/qemu/supply)
+   Compiling dertos-board-qemu v0.0.0 (<work tree>/boards/qemu)
+   Compiling dertos-qemu-tasks v0.0.0 (<work tree>/boards/qemu/tasks)
+    Finished `release` profile [optimized + debuginfo] target(s) in 10.30s
+
+== qualifiable ==
+$ rustup run 1.97.0 cargo build --release --ignore-rust-version -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv8m.main-none-eabi --target-dir <work tree>/target/qualifiable/mps2-an505
+   Compiling proc-macro2 v1.0.107
+   Compiling serde_core v1.0.230
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling winnow v1.0.5
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling serde v1.0.230
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+   Compiling dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling dertos-user v0.0.0 (<work tree>/crates/dertos-user)
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+   Compiling dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+   Compiling dertos-semihosting v0.0.0 (<work tree>/crates/dertos-semihosting)
+   Compiling dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+   Compiling syn v3.0.10
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling serde_spanned v1.1.3
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling serde_derive v1.0.230
+   Compiling dertos-config v0.0.0 (<work tree>/crates/dertos-config)
+   Compiling dertos-qemu-update v0.0.0 (<work tree>/boards/qemu/update)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+   Compiling dertos-qemu-uart v0.0.0 (<work tree>/boards/qemu/uart)
+   Compiling dertos-board-qemu v0.0.0 (<work tree>/boards/qemu)
+   Compiling dertos-qemu-tasks v0.0.0 (<work tree>/boards/qemu/tasks)
+    Finished `release` profile [optimized + debuginfo] target(s) in 8.56s
+$ rustup run 1.97.0 cargo build --release --ignore-rust-version -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv7em-none-eabi --target-dir <work tree>/target/qualifiable/mps2-an386
+   Compiling proc-macro2 v1.0.107
+   Compiling serde_core v1.0.230
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling serde v1.0.230
+   Compiling winnow v1.0.5
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling dertos-user v0.0.0 (<work tree>/crates/dertos-user)
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+   Compiling dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+   Compiling dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+   Compiling dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+   Compiling dertos-semihosting v0.0.0 (<work tree>/crates/dertos-semihosting)
+   Compiling syn v3.0.10
+   Compiling serde_spanned v1.1.3
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling serde_derive v1.0.230
+   Compiling dertos-config v0.0.0 (<work tree>/crates/dertos-config)
+   Compiling dertos-qemu-update v0.0.0 (<work tree>/boards/qemu/update)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+   Compiling dertos-qemu-uart v0.0.0 (<work tree>/boards/qemu/uart)
+   Compiling dertos-board-qemu v0.0.0 (<work tree>/boards/qemu)
+   Compiling dertos-qemu-tasks v0.0.0 (<work tree>/boards/qemu/tasks)
+    Finished `release` profile [optimized + debuginfo] target(s) in 8.34s
+$ rustup run 1.97.0 cargo build --release --ignore-rust-version -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv8m.main-none-eabi --target-dir <work tree>/target/qualifiable/nucleo-u575 --features dertos-board-qemu/device,dertos-qemu-tasks/device
+   Compiling proc-macro2 v1.0.107
+   Compiling serde_core v1.0.230
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling winnow v1.0.5
+   Compiling serde v1.0.230
+   Compiling dertos-user v0.0.0 (<work tree>/crates/dertos-user)
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+   Compiling dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling dertos-qemu-sht45 v0.0.0 (<work tree>/boards/qemu/sht45)
+   Compiling dertos-modbus v0.0.0 (<work tree>/crates/dertos-modbus)
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+   Compiling dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+   Compiling dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+   Compiling dertos-semihosting v0.0.0 (<work tree>/crates/dertos-semihosting)
+   Compiling syn v3.0.10
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling serde_spanned v1.1.3
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling serde_derive v1.0.230
+   Compiling dertos-config v0.0.0 (<work tree>/crates/dertos-config)
+   Compiling dertos-qemu-counter v0.0.0 (<work tree>/boards/qemu/counter)
+   Compiling dertos-qemu-watchdog v0.0.0 (<work tree>/boards/qemu/watchdog)
+   Compiling dertos-qemu-update v0.0.0 (<work tree>/boards/qemu/update)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+   Compiling dertos-qemu-uart v0.0.0 (<work tree>/boards/qemu/uart)
+   Compiling dertos-qemu-ram v0.0.0 (<work tree>/boards/qemu/ram)
+   Compiling dertos-qemu-timer v0.0.0 (<work tree>/boards/qemu/timer)
+   Compiling dertos-qemu-supply v0.0.0 (<work tree>/boards/qemu/supply)
+   Compiling dertos-qemu-i2c v0.0.0 (<work tree>/boards/qemu/i2c)
+   Compiling dertos-board-qemu v0.0.0 (<work tree>/boards/qemu)
+   Compiling dertos-qemu-tasks v0.0.0 (<work tree>/boards/qemu/tasks)
+    Finished `release` profile [optimized + debuginfo] target(s) in 9.99s
+the programs of mps2-an505, mps2-an386, nucleo-u575 build with Rust 1.97.0
+
+==== stage: build: 53 s ====
+
+==== stage: images, tests and proofs ====
+
+== size ==
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv8m.main-none-eabi --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.05s
+mps2-an505   schedule   12932 bytes of flash
+mps2-an505   faults     13224 bytes of flash
+mps2-an505   isolation  13470 bytes of flash
+mps2-an505   ipc        13246 bytes of flash
+mps2-an505   notify     13292 bytes of flash
+mps2-an505   irq        13204 bytes of flash
+mps2-an505   supervisor  13266 bytes of flash
+mps2-an505   sleep      12990 bytes of flash
+mps2-an505   budget     12954 bytes of flash
+mps2-an505   timeout    12936 bytes of flash
+mps2-an505   image      11170 bytes of flash
+mps2-an505   check      13074 bytes of flash
+mps2-an505   selftest   39242 bytes of flash
+mps2-an505   keys       12940 bytes of flash
+mps2-an505   update     11228 bytes of flash
+mps2-an505   updated    11228 bytes of flash
+mps2-an505   first       6382 bytes of flash
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv7em-none-eabi --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.04s
+mps2-an386   schedule   12914 bytes of flash
+mps2-an386   faults     13216 bytes of flash
+mps2-an386   isolation  13444 bytes of flash
+mps2-an386   ipc        13222 bytes of flash
+mps2-an386   notify     13284 bytes of flash
+mps2-an386   irq        13202 bytes of flash
+mps2-an386   supervisor  13284 bytes of flash
+mps2-an386   sleep      12992 bytes of flash
+mps2-an386   budget     12954 bytes of flash
+mps2-an386   timeout    12942 bytes of flash
+mps2-an386   image      11320 bytes of flash
+mps2-an386   check      13212 bytes of flash
+mps2-an386   selftest   39236 bytes of flash
+mps2-an386   keys       12938 bytes of flash
+mps2-an386   update     11380 bytes of flash
+mps2-an386   updated    11380 bytes of flash
+mps2-an386   first       6366 bytes of flash
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target riscv32imac-unknown-none-elf --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.04s
+riscv32-virt schedule   12282 bytes of flash
+riscv32-virt faults     12498 bytes of flash
+riscv32-virt isolation  12698 bytes of flash
+riscv32-virt ipc        12530 bytes of flash
+riscv32-virt notify     12562 bytes of flash
+riscv32-virt irq        12418 bytes of flash
+riscv32-virt supervisor  12450 bytes of flash
+riscv32-virt sleep      12362 bytes of flash
+riscv32-virt budget     12322 bytes of flash
+riscv32-virt timeout    12298 bytes of flash
+riscv32-virt image      10274 bytes of flash
+riscv32-virt check      11946 bytes of flash
+riscv32-virt selftest   41802 bytes of flash
+riscv32-virt keys       12290 bytes of flash
+riscv32-virt update     10346 bytes of flash
+riscv32-virt updated    10346 bytes of flash
+riscv32-virt first       6272 bytes of flash
+
+== stack ==
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv8m.main-none-eabi --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.04s
+mps2-an505   schedule    2104 bytes of stack: 2104 to start, 1948 at a trap
+mps2-an505   faults      2712 bytes of stack: 2712 to start, 2364 at a trap
+mps2-an505   isolation   3016 bytes of stack: 3016 to start, 2572 at a trap
+mps2-an505   ipc         2712 bytes of stack: 2712 to start, 2364 at a trap
+mps2-an505   notify      2712 bytes of stack: 2712 to start, 2364 at a trap
+mps2-an505   irq         2408 bytes of stack: 2408 to start, 2156 at a trap
+mps2-an505   supervisor  2408 bytes of stack: 2408 to start, 2156 at a trap
+mps2-an505   sleep       2104 bytes of stack: 2104 to start, 1948 at a trap
+mps2-an505   budget      2104 bytes of stack: 2104 to start, 1948 at a trap
+mps2-an505   timeout     2104 bytes of stack: 2104 to start, 1948 at a trap
+mps2-an505   image       1612 bytes of stack: 1272 to start, 1612 at a trap
+mps2-an505   check       1808 bytes of stack: 1808 to start, 1756 at a trap
+mps2-an505   keys        2104 bytes of stack: 2104 to start, 1948 at a trap
+mps2-an505   update      1612 bytes of stack: 1272 to start, 1612 at a trap
+mps2-an505   updated     1612 bytes of stack: 1272 to start, 1612 at a trap
+mps2-an505   first       1656 bytes of stack: 1656 to start, 176 at a trap
+mps2-an505   the deepest: dertos_init, <dertos_board_qemu::Qemu as dertos_kernel::Board>::halt, dertos_board_qemu::stop, <dertos_semihosting::Console>::number, __aeabi_memcpy8, compiler_builtins::mem::memcpy
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv7em-none-eabi --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.04s
+mps2-an386   schedule    2104 bytes of stack: 2104 to start, 1956 at a trap
+mps2-an386   faults      2712 bytes of stack: 2712 to start, 2372 at a trap
+mps2-an386   isolation   3016 bytes of stack: 3016 to start, 2580 at a trap
+mps2-an386   ipc         2712 bytes of stack: 2712 to start, 2372 at a trap
+mps2-an386   notify      2712 bytes of stack: 2712 to start, 2372 at a trap
+mps2-an386   irq         2408 bytes of stack: 2408 to start, 2164 at a trap
+mps2-an386   supervisor  2408 bytes of stack: 2408 to start, 2164 at a trap
+mps2-an386   sleep       2104 bytes of stack: 2104 to start, 1956 at a trap
+mps2-an386   budget      2104 bytes of stack: 2104 to start, 1956 at a trap
+mps2-an386   timeout     2104 bytes of stack: 2104 to start, 1956 at a trap
+mps2-an386   image       1612 bytes of stack: 1272 to start, 1612 at a trap
+mps2-an386   check       1808 bytes of stack: 1808 to start, 1756 at a trap
+mps2-an386   keys        2104 bytes of stack: 2104 to start, 1956 at a trap
+mps2-an386   update      1612 bytes of stack: 1272 to start, 1612 at a trap
+mps2-an386   updated     1612 bytes of stack: 1272 to start, 1612 at a trap
+mps2-an386   first       1656 bytes of stack: 1656 to start, 176 at a trap
+mps2-an386   the deepest: dertos_init, <dertos_board_qemu::Qemu as dertos_kernel::Board>::halt, dertos_board_qemu::stop, <dertos_semihosting::Console>::number, __aeabi_memcpy8, compiler_builtins::mem::memcpy
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target riscv32imac-unknown-none-elf --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.04s
+riscv32-virt schedule    2944 bytes of stack: 2944 to start, 1856 at a trap
+riscv32-virt faults      4128 bytes of stack: 4128 to start, 2272 at a trap
+riscv32-virt isolation   4720 bytes of stack: 4720 to start, 2496 at a trap
+riscv32-virt ipc         4128 bytes of stack: 4128 to start, 2272 at a trap
+riscv32-virt notify      4128 bytes of stack: 4128 to start, 2272 at a trap
+riscv32-virt irq         3536 bytes of stack: 3536 to start, 2064 at a trap
+riscv32-virt supervisor  3536 bytes of stack: 3536 to start, 2064 at a trap
+riscv32-virt sleep       2944 bytes of stack: 2944 to start, 1856 at a trap
+riscv32-virt budget      2944 bytes of stack: 2944 to start, 1856 at a trap
+riscv32-virt timeout     2944 bytes of stack: 2944 to start, 1856 at a trap
+riscv32-virt image       1600 bytes of stack: 1248 to start, 1600 at a trap
+riscv32-virt check       2352 bytes of stack: 2352 to start, 1696 at a trap
+riscv32-virt keys        2944 bytes of stack: 2944 to start, 1856 at a trap
+riscv32-virt update      1600 bytes of stack: 1248 to start, 1600 at a trap
+riscv32-virt updated     1600 bytes of stack: 1248 to start, 1600 at a trap
+riscv32-virt first       1680 bytes of stack: 1680 to start, 160 at a trap
+riscv32-virt the deepest: dertos_init, <dertos_board_qemu::Qemu as dertos_kernel::Board>::halt, dertos_board_qemu::stop, <dertos_semihosting::Console>::number, memcpy, compiler_builtins::mem::memcpy
+
+== certified ==
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv8m.main-none-eabi --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.04s
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv7em-none-eabi --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.04s
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv8m.main-none-eabi --target-dir <work tree>/target/nucleo-u575 --features dertos-board-qemu/device,dertos-qemu-tasks/device --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.06s
+the 226 programs for the Arm boards use of `core` only what Ferrocene certifies, 2 exceptions aside, and of `compiler_builtins` only what copies, fills or compares memory
+
+== hoisted ==
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target riscv32imac-unknown-none-elf --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.04s
+none of the 79 programs and libraries for riscv32imac-unknown-none-elf has a multiplication that the code generator gets wrong
+
+== reproducible ==
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv8m.main-none-eabi --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.04s
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv8m.main-none-eabi --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+   Compiling proc-macro2 v1.0.107
+   Compiling serde_core v1.0.230
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling winnow v1.0.5
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling serde v1.0.230
+   Compiling dertos-user v0.0.0 (<work tree>/crates/dertos-user)
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+   Compiling dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+   Compiling dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+   Compiling dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+   Compiling dertos-semihosting v0.0.0 (<work tree>/crates/dertos-semihosting)
+   Compiling syn v3.0.10
+   Compiling serde_spanned v1.1.3
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling serde_derive v1.0.230
+   Compiling dertos-config v0.0.0 (<work tree>/crates/dertos-config)
+   Compiling dertos-qemu-update v0.0.0 (<work tree>/boards/qemu/update)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+   Compiling dertos-qemu-uart v0.0.0 (<work tree>/boards/qemu/uart)
+   Compiling dertos-board-qemu v0.0.0 (<work tree>/boards/qemu)
+   Compiling dertos-qemu-tasks v0.0.0 (<work tree>/boards/qemu/tasks)
+    Finished `release` profile [optimized + debuginfo] target(s) in 8.25s
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv7em-none-eabi --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.05s
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv7em-none-eabi --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+   Compiling dertos-semihosting v0.0.0 (<work tree>/crates/dertos-semihosting)
+   Compiling dertos-user v0.0.0 (<work tree>/crates/dertos-user)
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+   Compiling dertos-qemu-update v0.0.0 (<work tree>/boards/qemu/update)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+   Compiling dertos-qemu-uart v0.0.0 (<work tree>/boards/qemu/uart)
+   Compiling dertos-qemu-tasks v0.0.0 (<work tree>/boards/qemu/tasks)
+   Compiling dertos-board-qemu v0.0.0 (<work tree>/boards/qemu)
+   Compiling dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+   Compiling dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+    Finished `release` profile [optimized + debuginfo] target(s) in 3.76s
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target riscv32imac-unknown-none-elf --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.05s
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target riscv32imac-unknown-none-elf --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling dertos-arch-riscv32 v0.0.0 (<work tree>/crates/dertos-arch-riscv32)
+   Compiling dertos-semihosting v0.0.0 (<work tree>/crates/dertos-semihosting)
+   Compiling dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+   Compiling dertos-user v0.0.0 (<work tree>/crates/dertos-user)
+   Compiling dertos-qemu-update v0.0.0 (<work tree>/boards/qemu/update)
+   Compiling dertos-qemu-uart v0.0.0 (<work tree>/boards/qemu/uart)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+   Compiling dertos-qemu-tasks v0.0.0 (<work tree>/boards/qemu/tasks)
+   Compiling dertos-board-qemu v0.0.0 (<work tree>/boards/qemu)
+   Compiling dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+   Compiling dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+    Finished `release` profile [optimized + debuginfo] target(s) in 3.75s
+two builds give identical images
+
+== test ==
+$ cargo test -p dertos-core -p dertos-kernel -p dertos-arch-cortex-m -p dertos-arch-riscv32 -p dertos-config -p dertos-boot -p dertos-qemu-sht45 -p dertos-qemu-keys -p dertos-modbus -p dertos-model -p dertos-constructs -p xtask
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling rand_core v0.10.1
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling serde_core v1.0.230
+   Compiling proc-macro2 v1.0.107
+   Compiling cfg-if v1.0.5
+   Compiling libc v0.2.191
+   Compiling toml_writer v1.2.0+spec-1.1.0
+   Compiling rand_xorshift v0.5.0
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+   Compiling dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+   Compiling dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+   Compiling quote v1.0.47
+   Compiling chacha20 v0.10.2
+   Compiling num-traits v0.2.19
+   Compiling regex-syntax v0.8.12
+   Compiling unarray v0.1.4
+   Compiling syn v3.0.10
+   Compiling core_detect v1.0.0
+   Compiling bitflags v2.13.2
+   Compiling getrandom v0.4.3
+   Compiling dertos-constructs v0.0.0 (<work tree>/crates/dertos-constructs)
+   Compiling rand v0.10.4
+   Compiling dertos-arch-riscv32 v0.0.0 (<work tree>/crates/dertos-arch-riscv32)
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+   Compiling dertos-modbus v0.0.0 (<work tree>/crates/dertos-modbus)
+   Compiling rustc-demangle v0.1.28
+   Compiling dertos-qemu-sht45 v0.0.0 (<work tree>/boards/qemu/sht45)
+   Compiling proptest v1.12.0
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling serde_spanned v1.1.3
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling serde_derive v1.0.230
+   Compiling serde v1.0.230
+   Compiling dertos-config v0.0.0 (<work tree>/crates/dertos-config)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+   Compiling xtask v0.0.0 (<work tree>/xtask)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.94s
+     Running unittests src/lib.rs (target/debug/build/dertos-arch-cortex-m/76b888118780d73b/out/dertos_arch_cortex_m-76b888118780d73b)
+
+running 40 tests
+test mpu::tests::a_task_gets_its_own_regions_and_no_others ... ok
+test mpu::tests::regions_that_the_unit_cannot_hold_are_refused ... ok
+test mpu::v7::tests::rejects_requests_that_cannot_be_exact ... ok
+test mpu::v7::tests::no_kind_of_access_is_writable_and_executable ... ok
+test mpu::v7::tests::encodes_read_execute_code_region ... ok
+test mpu::v7::tests::encodes_read_write_data_region ... ok
+test mpu::tests::the_mirror_of_what_the_unit_holds_has_every_bit_inverted ... ok
+test mpu::v7::tests::encodes_read_only_region ... ok
+test mpu::v7::tests::the_largest_region_is_half_the_address_space ... ok
+test mpu::v7::tests::the_regions_of_a_task_are_encoded_one_by_one ... ok
+test mpu::v8::tests::encodes_read_execute_code_region ... ok
+test mpu::v8::tests::encodes_read_only_region ... ok
+test mpu::v8::tests::encodes_read_write_data_region ... ok
+test mpu::v8::tests::no_kind_of_access_is_writable_and_executable ... ok
+test mpu::v8::tests::region_may_end_at_top_of_address_space ... ok
+test mpu::v8::tests::rejects_requests_that_cannot_be_exact ... ok
+test mpu::v8::tests::the_regions_of_a_task_are_encoded_one_by_one ... ok
+test nvic::tests::a_line_has_one_bit_in_one_register ... ok
+test nvic::tests::an_exception_that_is_no_interrupt_line_has_none ... ok
+test nvic::tests::the_active_line_is_the_exception_number_less_sixteen ... ok
+test rtc::tests::a_due_alarm_is_set_where_the_counter_is ... ok
+test rtc::tests::a_far_or_absent_alarm_is_set_the_longest_ahead ... ok
+test rtc::tests::a_near_alarm_is_waited_for ... ok
+test rtc::tests::a_target_is_reached_when_the_counter_gets_there ... ok
+test rtc::tests::the_alarm_is_exact_within_reach ... ok
+test rtc::tests::the_counter_advances_across_its_top ... ok
+test settings::tests::a_change_of_any_bit_changes_the_number ... ok
+test settings::tests::each_word_is_turned_by_its_place ... ok
+test systick::tests::alarm_is_never_late ... ok
+test systick::tests::elapsed_adds_a_full_period_after_a_wrap ... ok
+test systick::tests::elapsed_counts_down_from_the_period ... ok
+test systick::tests::elapsed_is_zero_while_stopped ... ok
+test systick::tests::far_or_absent_alarm_uses_the_longest_interval ... ok
+test systick::tests::past_alarm_fires_as_soon_as_possible ... ok
+test trap::tests::a_task_starts_from_a_frame_at_the_top_of_its_stack ... ok
+test trap::tests::a_stack_that_cannot_hold_a_frame_is_refused ... ok
+test trap::tests::the_mirror_of_saved_registers_has_every_bit_inverted ... ok
+test trap::tests::the_program_counter_has_no_thumb_bit ... ok
+test trap::tests::the_words_of_a_system_call_are_six_registers_of_the_context ... ok
+test trap::tests::traps_are_decoded ... ok
+
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dertos-arch-riscv32/b3f84f9385ab7131/out/dertos_arch_riscv32-b3f84f9385ab7131)
+
+running 16 tests
+test plic::tests::a_source_has_one_bit_in_one_register ... ok
+test pmp::tests::encodes_read_write_data_region ... ok
+test pmp::tests::encodes_read_execute_code_region ... ok
+test pmp::tests::a_task_gets_its_own_regions_and_no_others ... ok
+test plic::tests::what_is_no_source_has_none ... ok
+test pmp::tests::no_kind_of_access_is_writable_and_executable ... ok
+test pmp::tests::encodes_the_smallest_read_only_region ... ok
+test pmp::tests::regions_that_the_entries_cannot_hold_are_refused ... ok
+test pmp::tests::rejects_requests_that_cannot_be_exact ... ok
+test pmp::tests::the_largest_region_is_half_the_address_space ... ok
+test pmp::tests::the_mirror_of_what_the_unit_holds_has_every_bit_inverted ... ok
+test trap::tests::a_stack_that_ends_where_no_stack_may_end_is_refused ... ok
+test trap::tests::a_task_starts_at_the_top_of_its_stack_which_is_left_alone ... ok
+test trap::tests::the_mirror_of_saved_registers_has_every_bit_inverted ... ok
+test trap::tests::the_words_of_a_system_call_are_six_registers_of_the_context ... ok
+test trap::tests::traps_are_decoded ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dertos-boot/5c85973cca34ff1b/out/dertos_boot-5c85973cca34ff1b)
+
+running 18 tests
+test pages::tests::erased_flash_holds_no_record ... ok
+test pages::tests::a_start_after_the_greatest_number_has_none ... ok
+test pages::tests::a_record_that_the_flash_does_not_take_goes_elsewhere ... ok
+test pages::tests::a_start_whose_pair_the_flash_takes_nowhere_has_no_number ... ok
+test pages::tests::a_changed_record_is_made_up_for_by_the_other_of_its_pair ... ok
+test pages::tests::every_start_writes_a_pair_with_a_greater_number ... ok
+test pages::tests::what_is_kept_is_read_back ... ok
+test tests::an_update_is_tried_called_good_and_settled_on ... ok
+test tests::an_update_that_is_not_called_good_is_left_for_the_system_before ... ok
+test tests::what_the_system_left_is_taken_back_before_anything_is_kept ... ok
+test tests::when_no_system_starts_each_place_has_its_reason ... ok
+test tests::a_list_has_room_for_sixteen_images_and_no_more ... ok
+test tests::a_system_signed_with_another_key_is_refused ... ok
+test tests::a_signed_system_is_started_at_its_first_image ... ok
+test tests::a_byte_changed_in_any_image_keeps_the_system_from_starting ... ok
+test tests::a_list_that_is_changed_after_it_was_signed_is_refused ... ok
+test tests::a_signed_list_that_makes_no_sense_is_refused ... ok
+test pages::tests::a_loss_of_power_leaves_the_old_words_or_the_new ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.54s
+
+     Running unittests src/lib.rs (target/debug/build/dertos-config/49b387ffa52db998/out/dertos_config-49b387ffa52db998)
+
+running 30 tests
+test release::tests::a_list_names_every_image_with_its_place_its_length_and_its_hash ... ok
+test tests::a_budget_is_in_ticks_and_one_that_cannot_be_kept_is_refused ... ok
+test release::tests::what_is_no_key_is_refused_with_the_reason ... ok
+test tests::a_less_critical_task_that_is_more_urgent_is_refused_by_name ... ok
+test tests::a_name_is_a_word ... ok
+test tests::a_description_with_anything_unknown_or_missing_is_refused ... ok
+test tests::a_part_is_aligned_to_its_size ... ok
+test tests::a_system_without_tasks_is_all_kernel ... ok
+test tests::a_task_allows_the_sleep_that_its_devices_and_its_latency_allow ... ok
+test tests::a_task_names_the_devices_that_are_its_own ... ok
+test tests::a_task_names_the_tasks_it_notifies_and_with_what ... ok
+test tests::a_task_names_the_tasks_it_sends_to ... ok
+test tests::a_task_says_what_its_fault_means ... ok
+test tests::every_part_is_a_power_of_two_and_not_too_small ... ok
+test tests::memory_may_end_where_the_address_space_ends ... ok
+test tests::memory_that_does_not_exist_is_refused ... ok
+test tests::parts_that_leave_the_kernel_nothing_are_refused ... ok
+test tests::registers_that_no_task_can_be_given_are_told_apart ... ok
+test tests::tasks_lie_at_the_top_of_ram_and_flash_and_the_kernel_gets_the_rest ... ok
+test tests::the_sleep_table_is_in_ticks_that_are_no_shorter_than_waking_takes ... ok
+test tests::the_tables_are_printed_as_rust_source ... ok
+test tests::the_time_between_two_checks_is_in_ticks_that_are_no_longer_than_described ... ok
+test tests::the_version_of_a_system_is_the_described_one_or_the_first ... ok
+test tests::what_a_program_is_linked_into_is_printed_for_the_linker ... ok
+test tests::a_trailer_is_the_length_and_the_checksum_of_an_image ... ok
+test release::tests::while_one_signature_is_made_no_other_is ... ok
+test release::tests::a_key_whose_leaves_are_used_up_signs_nothing_more ... ok
+test release::tests::a_key_that_only_its_owner_reads_stays_so_when_it_is_counted ... ok
+test release::tests::a_key_that_is_reused_signs_the_same_every_time_and_is_not_counted ... ok
+test release::tests::every_signature_is_valid_and_uses_a_leaf_of_its_own ... ok
+
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.57s
+
+     Running unittests src/lib.rs (target/debug/build/dertos-constructs/fc0890f6689c20d1/out/dertos_constructs-fc0890f6689c20d1)
+
+running 1 test
+test tests::every_test_passes ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dertos-core/54a9ca43d0279b99/out/dertos_core-54a9ca43d0279b99)
+
+running 124 tests
+test budget::tests::the_limit_is_the_end_of_the_budget_or_of_the_period ... ok
+test budget::tests::nobody_is_charged_without_a_budget_or_when_no_task_ran ... ok
+test budget::tests::a_task_is_overdrawn_when_it_has_a_budget_and_nothing_left ... ok
+test budget::tests::a_task_is_charged_for_the_time_that_it_ran ... ok
+test checksum::tests::the_checksum_is_crc_32c ... ok
+test budget::tests::a_new_period_begins_when_the_task_runs_after_the_old_one_has_ended ... ok
+test checksum::tests::a_checksum_is_taken_byte_by_byte ... ok
+test config::tests::a_budget_is_more_than_nothing_and_no_more_than_its_period ... ok
+test config::tests::a_less_critical_task_is_never_more_urgent ... ok
+test config::tests::a_fault_stops_or_restarts_no_more_critical_task ... ok
+test config::tests::a_region_must_exist_and_have_an_owner_that_exists ... ok
+test config::tests::a_stack_is_private_writable_memory_of_its_task ... ok
+test config::tests::a_stack_is_the_stack_of_one_task ... ok
+test config::tests::a_stack_holds_what_lies_between_its_ends ... ok
+test config::tests::a_stack_may_end_where_the_address_space_ends ... ok
+test config::tests::a_task_may_overlap_its_own_regions ... ok
+test config::tests::every_channel_is_checked ... ok
+test config::tests::no_memory_is_written_through_one_region_and_executed_through_another ... ok
+test config::tests::a_task_sends_only_to_a_more_urgent_task ... ok
+test config::tests::no_task_reaches_into_the_kernel_or_into_another_task ... ok
+test config::tests::separate_regions_are_valid ... ok
+test config::tests::shared_memory_is_writable_only_from_the_more_critical_side ... ok
+test hmac::tests::the_fifth_case_of_rfc_4231_cut_to_128_bits ... ok
+test checksum::tests::every_change_of_one_byte_changes_the_checksum ... ok
+test hmac::tests::a_key_made_ready_gives_the_same_as_the_key ... ok
+test hmac::tests::the_first_case_of_rfc_4231 ... ok
+test hmac::tests::the_second_case_of_rfc_4231 ... ok
+test hmac::tests::the_fourth_case_of_rfc_4231 ... ok
+test hmac::tests::the_third_case_of_rfc_4231 ... ok
+test idle::tests::a_task_that_waits_for_a_message_limits_the_sleep ... ok
+test idle::tests::a_machine_without_sleep_states_waits ... ok
+test idle::tests::nothing_can_run_again_unless_a_task_waits_for_a_time_or_for_its_device ... ok
+test hmac::tests::a_key_of_32_bytes_is_used_whole ... ok
+test idle::tests::the_deepest_sleep_that_ends_before_the_wake_up_time_is_chosen ... ok
+test kernel::tests::a_call_in_the_name_of_a_task_that_waits_is_ignored ... ok
+test kernel::tests::a_fault_notifies_the_supervisor_of_the_task ... ok
+test kernel::tests::a_fault_that_has_nobody_to_tell_tells_nobody ... ok
+test kernel::tests::a_fault_that_means_the_safe_state_halts_the_system ... ok
+test kernel::tests::a_faulted_task_cannot_be_revived ... ok
+test kernel::tests::a_message_ends_a_wait_before_its_time ... ok
+test kernel::tests::a_message_goes_to_a_receiver_that_waits_and_the_answer_comes_back ... ok
+test kernel::tests::a_message_that_waits_is_taken_whatever_the_time_limit ... ok
+test kernel::tests::a_message_to_a_task_that_has_faulted_fails_at_once ... ok
+test kernel::tests::a_notification_goes_at_once_to_a_task_that_waits_for_a_message ... ok
+test kernel::tests::a_notification_for_a_task_that_has_faulted_is_dropped ... ok
+test kernel::tests::a_notification_is_kept_until_the_task_asks_for_a_message ... ok
+test kernel::tests::a_notification_wakes_no_task_that_waits_for_something_else ... ok
+test kernel::tests::a_sender_waits_until_its_message_is_taken ... ok
+test kernel::tests::a_state_that_no_step_leaves_is_not_consistent ... ok
+test kernel::tests::a_step_leaves_a_consistent_state ... ok
+test kernel::tests::a_task_lets_an_interrupt_of_its_own_through_again ... ok
+test kernel::tests::a_supervisor_restarts_a_task_that_has_faulted ... ok
+test kernel::tests::a_task_restarted_with_nothing_left_starts_when_its_period_is_over ... ok
+test kernel::tests::a_task_that_answers_a_task_that_does_not_wait_for_it_is_stopped ... ok
+test kernel::tests::a_task_that_asks_for_an_interrupt_of_another_is_stopped ... ok
+test kernel::tests::a_task_that_notifies_as_no_signal_lets_it_is_stopped ... ok
+test kernel::tests::a_task_that_restarts_a_task_of_another_is_stopped ... ok
+test kernel::tests::a_task_that_still_runs_when_its_budget_is_used_up_has_faulted ... ok
+test kernel::tests::a_task_that_sends_where_it_has_no_channel_is_stopped ... ok
+test kernel::tests::a_task_that_stops_in_time_keeps_what_is_left_until_its_period_ends ... ok
+test kernel::tests::a_task_that_waits_although_it_has_a_notification_is_not_consistent ... ok
+test kernel::tests::a_task_that_waits_for_a_message_until_a_time_runs_again_at_that_time ... ok
+test kernel::tests::a_task_that_waits_where_it_has_no_channel_is_not_consistent ... ok
+test kernel::tests::a_wait_whose_time_had_passed_or_with_a_notification_is_not_consistent ... ok
+test kernel::tests::a_wait_until_a_time_that_has_come_does_not_wait ... ok
+test kernel::tests::an_interrupt_notifies_the_task_that_it_belongs_to ... ok
+test kernel::tests::an_interrupt_that_belongs_to_no_task_changes_nothing ... ok
+test kernel::tests::event_from_unknown_task_changes_nothing ... ok
+test kernel::tests::event_in_the_name_of_a_sleeping_task_is_ignored ... ok
+test kernel::tests::faults_and_restarts_leave_a_consistent_state ... ok
+test kernel::tests::everyone_faulted_means_idle_forever ... ok
+test kernel::tests::interrupts_leave_a_consistent_state ... ok
+test kernel::tests::messages_leave_a_consistent_state ... ok
+test kernel::tests::notifications_are_taken_before_a_message ... ok
+test kernel::tests::notifications_end_a_wait_before_its_time_and_are_taken_first ... ok
+test kernel::tests::sleep_call_becomes_sleep_event ... ok
+test kernel::tests::notifications_leave_a_consistent_state ... ok
+test kernel::tests::sleeping_until_the_past_keeps_running ... ok
+test kernel::tests::sleeping_hands_over_to_the_next_task ... ok
+test kernel::tests::the_call_for_an_interrupt_names_its_line ... ok
+test kernel::tests::the_call_to_restart_names_the_task ... ok
+test kernel::tests::the_calls_for_messages_name_their_partner ... ok
+test kernel::tests::the_fault_of_a_task_lets_those_continue_that_wait_for_it ... ok
+test kernel::tests::the_message_of_the_most_urgent_sender_is_taken_first ... ok
+test kernel::tests::the_processor_sleeps_while_no_task_runs_and_wakes_in_time ... ok
+test kernel::tests::the_timer_is_set_for_a_wake_up_time_that_is_before_the_end_of_the_budget ... ok
+test kernel::tests::timer_wakes_and_preempts ... ok
+test kernel::tests::unknown_call_is_a_fault ... ok
+test kernel::tests::with_nothing_left_no_call_lets_a_task_run_on_and_only_an_interrupt_is_not_its_fault ... ok
+test lms::tests::a_key_or_a_signature_of_another_length_is_refused ... ok
+test lms::tests::a_leaf_that_the_tree_does_not_have_is_refused ... ok
+test lms::tests::another_type_of_signature_or_of_tree_is_refused ... ok
+test lms::tests::the_digits_of_a_hash_and_of_its_checksum_are_four_bits_each ... ok
+test lms::tests::the_five_heights_of_the_rfc_are_known_and_no_other ... ok
+test lms::tests::the_form_of_a_key_and_a_signature_gives_the_height_and_the_leaf ... ok
+test lms::tests::a_number_is_read_and_hashed_with_its_most_significant_byte_first ... ok
+test sched::tests::empty_table_idles ... ok
+test sched::tests::equal_priority_lowest_index_wins ... ok
+test sched::tests::most_urgent_runnable_wins ... ok
+test sched::tests::nothing_runnable_idles ... ok
+test sha256::tests::no_bytes_have_a_hash ... ok
+test sha256::tests::the_examples_of_the_standard_have_their_hashes ... ok
+test sha256::tests::the_padding_takes_a_block_of_its_own_when_the_last_one_is_too_full ... ok
+test task::tests::a_state_is_restored_as_it_was_stored ... ok
+test task::tests::a_partner_where_none_belongs_is_noticed ... ok
+test timer::tests::a_wait_for_a_message_until_a_time_is_a_deadline_too ... ok
+test task::tests::a_time_where_none_belongs_is_noticed ... ok
+test timer::tests::earliest_deadline_is_reported ... ok
+test timer::tests::no_sleepers_no_deadline ... ok
+test timer::tests::only_expired_sleepers_wake ... ok
+test update::tests::a_new_device_settles_on_the_system_that_it_has ... ok
+test update::tests::a_newer_system_that_is_asked_for_starts_on_trial ... ok
+test update::tests::a_system_is_good_only_if_it_was_on_trial ... ok
+test update::tests::a_system_older_than_what_may_start_does_not_start ... ok
+test update::tests::a_trial_can_be_asked_for_again_and_end_at_the_start_of_the_next ... ok
+test update::tests::a_trial_that_is_not_said_to_have_gone_well_ends_with_the_system_before ... ok
+test update::tests::a_trial_that_went_well_is_settled_on_and_the_older_system_starts_no_more ... ok
+test task::tests::a_changed_bit_in_the_kind_is_noticed ... ok
+test update::tests::nothing_is_tried_that_is_not_asked_for_not_newer_or_not_there ... ok
+test update::tests::the_system_that_was_settled_on_starts_whatever_else_is_there ... ok
+test update::tests::when_the_settled_system_is_gone_the_newer_of_what_may_start_is_settled_on ... ok
+test update::tests::whatever_is_kept_said_and_there_a_start_keeps_its_promises ... ok
+test lms::tests::a_bit_changed_at_the_end_of_the_key_or_of_the_signature_makes_it_none ... ok
+test lms::tests::the_signature_of_the_rfc_is_one_of_its_message_and_of_no_other ... ok
+
+test result: ok. 124 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/lib.rs (target/debug/build/dertos-kernel/3bbe75578943ed5a/out/dertos_kernel-3bbe75578943ed5a)
+
+running 68 tests
+test tests::a_faulting_task_never_runs_again ... ok
+test tests::a_message_and_notifications_reach_a_task_that_waits_until_a_time ... ok
+test tests::a_message_and_its_answer_travel_between_the_registers_that_the_kernel_keeps ... ok
+test tests::a_message_waits_in_the_registers_of_its_sender_until_it_is_taken ... ok
+test tests::a_changed_bit_anywhere_in_an_image_or_its_trailer_is_noticed ... ok
+test tests::a_part_that_is_later_than_the_time_between_two_is_not_made_up_for ... ok
+test tests::a_state_that_the_kernel_left_is_accepted ... ok
+test tests::a_supervisor_is_told_of_a_fault_and_the_task_it_restarts_starts_anew ... ok
+test tests::a_system_call_made_with_a_stray_stack_pointer_is_not_carried_out ... ok
+test tests::a_system_that_is_never_checked_again_sets_no_timer_for_a_check ... ok
+test tests::a_task_is_charged_from_entry_to_entry_and_stopped_when_its_budget_is_used_up ... ok
+test tests::a_task_lets_its_interrupt_through_again_and_no_other ... ok
+test tests::a_task_resumes_with_all_the_registers_it_was_interrupted_with ... ok
+test tests::a_task_starts_where_its_code_starts ... ok
+test tests::a_state_that_the_scheduler_would_not_have_left_halts_the_system ... ok
+test tests::a_task_that_notifies_as_no_signal_lets_it_is_stopped ... ok
+test tests::a_task_that_sends_where_it_has_no_channel_is_stopped ... ok
+test tests::a_task_whose_message_failed_finds_its_registers_as_they_were ... ok
+test tests::a_task_whose_stack_pointer_has_left_its_stack_is_stopped ... ok
+test tests::a_task_that_waits_as_the_kernel_would_not_have_let_it_halts_the_system ... ok
+test tests::a_wait_that_ends_at_its_time_leaves_the_registers_as_they_were ... ok
+test tests::a_time_that_the_kernel_would_not_have_left_halts_the_system ... ok
+test tests::an_image_with_its_length_and_checksum_is_intact ... ok
+test tests::an_interrupt_is_held_back_and_its_task_notified ... ok
+test tests::an_interrupt_that_finds_a_stray_stack_pointer_is_left_to_come_again ... ok
+test tests::an_interrupt_while_nothing_runs_wakes_its_task ... ok
+test tests::an_unknown_system_call_is_a_fault_of_the_caller ... ok
+test tests::boots_when_the_image_of_every_code_region_is_intact ... ok
+test tests::a_changed_bit_in_the_kind_of_a_state_halts_the_system ... ok
+test tests::changed_registers_of_a_task_that_does_not_run_halt_the_system_at_the_next_check - should panic ... ok
+test tests::each_task_starts_on_the_stack_of_its_own_region ... ok
+test tests::a_change_to_one_copy_of_what_is_kept_halts_the_system ... ok
+test tests::changed_registers_halt_the_system_when_they_are_needed ... ok
+test tests::halts_before_a_task_is_prepared_when_an_image_has_changed - should panic ... ok
+test tests::halts_on_a_fault_outside_any_task - should panic ... ok
+test tests::halts_when_a_task_cannot_start_on_its_stack - should panic ... ok
+test tests::a_task_that_waits_for_a_message_although_it_has_a_notification_halts_the_system ... ok
+test tests::a_trailer_that_changes_while_its_image_is_read_is_noticed ... ok
+test tests::halts_when_a_task_may_send_to_a_less_urgent_one - should panic ... ok
+test tests::halts_on_a_configuration_that_the_validator_refuses - should panic ... ok
+test tests::halts_when_a_task_that_is_restarted_cannot_start_again - should panic ... ok
+test tests::halts_when_no_task_can_ever_run_again - should panic ... ok
+test tests::memory_that_holds_no_image_is_not_intact ... ok
+test tests::halts_when_the_only_task_that_waits_has_no_interrupt - should panic ... ok
+test tests::no_more_of_an_image_is_read_at_once_than_declared ... ok
+test tests::nothing_is_checked_again_before_its_time_has_come ... ok
+test tests::notifications_reach_the_registers_of_a_task_that_waits_for_a_message ... ok
+test tests::notifications_are_kept_by_the_kernel_until_the_task_asks_for_a_message ... ok
+test tests::runs_what_the_core_selects_and_programs_the_timer ... ok
+test tests::registers_that_are_written_anew_need_not_be_as_they_were ... ok
+test tests::the_board_is_told_how_deep_the_machine_may_sleep_whenever_no_task_runs ... ok
+test tests::the_kernel_waits_without_a_timer_while_only_a_device_can_make_a_task_run ... ok
+test tests::the_mirror_of_how_far_the_check_has_come_is_every_bit_of_it_inverted ... ok
+test tests::the_mirror_of_what_is_kept_of_a_task_has_every_bit_inverted ... ok
+test tests::the_regions_of_a_task_are_those_it_owns ... ok
+test tests::the_mirror_of_the_tables_shows_where_each_is_and_how_long ... ok
+test tests::the_stack_may_be_used_up_to_both_ends ... ok
+test tests::the_time_of_a_call_is_two_words_low_half_first ... ok
+test tests::the_system_stops_when_the_fault_of_a_task_means_the_safe_state - should panic ... ok
+test tests::the_time_to_the_next_part_counts_from_when_the_last_one_was_due ... ok
+test tests::the_timer_is_set_for_the_next_check_or_for_a_task_that_is_due_before ... ok
+test tests::the_timer_preempts_a_less_urgent_task ... ok
+test twice::tests::a_changed_bit_in_either_copy_is_noticed ... ok
+test twice::tests::copies_that_have_become_the_same_are_noticed ... ok
+test twice::tests::a_value_is_read_as_it_was_written ... ok
+test twice::tests::the_mirror_of_a_number_has_every_bit_inverted ... ok
+test tests::a_changed_bit_in_the_running_task_halts_the_system ... ok
+test tests::a_change_is_found_when_the_image_has_been_read_to_its_end_after_it ... ok
+
+test result: ok. 68 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/lib.rs (target/debug/build/dertos-modbus/3d786e3f62703366/out/dertos_modbus-3d786e3f62703366)
+
+running 10 tests
+test tests::a_holding_register_is_written_and_the_request_repeated ... ok
+test tests::a_frame_with_a_wrong_check_or_for_another_slave_is_not_answered ... ok
+test tests::input_registers_are_read_for_what_the_holding_registers_hold ... ok
+test tests::registers_are_answered_most_significant_byte_first ... ok
+test tests::registers_that_cannot_be_read_now_are_a_failure_of_the_slave ... ok
+test tests::the_check_is_crc_16_of_modbus ... ok
+test tests::registers_are_read_only_for_a_request_answered_with_them ... ok
+test tests::the_example_of_the_standard_is_answered_as_there ... ok
+test tests::the_most_registers_fit_a_frame ... ok
+test tests::what_the_slave_cannot_do_is_answered_with_an_exception ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dertos-model/f62bfc4ab2092899/out/dertos_model-f62bfc4ab2092899)
+
+running 22 tests
+test checksum::tests::the_model_is_crc_32c ... ok
+test config::tests::the_ranges_looked_for_lie_in_a_stack_and_outside ... ok
+test config::tests::the_configuration_that_is_changed_is_valid ... ok
+test exhaustive::tests::every_kind_of_task_is_enumerated ... ok
+test exhaustive::tests::the_tables_that_are_left_out_leave_no_kind_of_task_out ... ok
+test hmac::tests::the_model_gives_the_first_case_of_rfc_4231 ... ok
+test checksum::tests::core_agrees_with_model_on_some_images ... ok
+test hmac::tests::the_core_agrees_with_the_model ... ok
+test config::tests::core_agrees_with_model_on_every_small_change_of_a_valid_configuration ... ok
+test lms::tests::the_core_checks_what_the_model_says_is_valid_for_every_height ... ok
+test sha256::tests::core_agrees_with_model_on_messages_of_every_length_up_to_three_blocks ... ok
+test sha256::tests::the_constants_are_the_roots_of_the_first_primes ... ok
+test sha256::tests::the_model_is_sha_256 ... ok
+test update::tests::core_agrees_with_model_on_every_small_case ... ok
+test update::tests::the_model_tries_settles_and_goes_back ... ok
+test sha256::tests::a_million_bytes_have_the_hash_of_the_standard_in_the_core_and_in_the_model ... ok
+test lms::tests::a_signature_cut_short_or_made_longer_is_refused ... ok
+test lms::tests::a_bit_changed_anywhere_in_a_part_of_a_signature_makes_it_none ... ok
+test lms::tests::a_signature_is_of_one_message_and_one_key_only ... ok
+test lms::tests::the_core_accepts_the_signature_of_every_leaf_it_looks_at ... ok
+test exhaustive::tests::core_agrees_with_model_on_every_enumerated_case ... ok
+test lms::tests::the_model_signs_as_the_rfc_does_and_the_core_accepts_it ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 22.39s
+
+     Running tests/random.rs (target/debug/build/dertos-model/b66bd85c471925a7/out/random-b66bd85c471925a7)
+
+running 3 tests
+test syscall_decoding_follows_the_model ... ok
+test core_follows_the_model_through_a_sequence_of_events ... ok
+test kernel_glue_carries_out_what_the_model_decides ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+
+     Running unittests src/lib.rs (target/debug/build/dertos-qemu-keys/0529ec1bbeb19b17/out/dertos_qemu_keys-0529ec1bbeb19b17)
+
+running 3 tests
+test tests::a_number_too_large_for_a_word_is_said_as_the_largest ... ok
+test tests::a_tag_is_the_start_of_the_hmac_of_the_task_and_the_message ... ok
+test tests::the_same_message_from_another_task_or_with_another_key_has_another_tag ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/dertos-qemu-sht45/5afd9fba3ab7f81a/out/dertos_qemu_sht45-5afd9fba3ab7f81a)
+
+running 6 tests
+test tests::a_temperature_at_which_the_sensor_does_not_work_is_no_reading ... ok
+test tests::readings_follow_the_formulas_of_the_data_sheet ... ok
+test tests::the_checksum_is_that_of_the_data_sheet ... ok
+test tests::the_serial_number_of_the_sensor_on_the_desk_is_read ... ok
+test tests::the_humidity_is_cut_to_what_can_be ... ok
+test tests::a_wrong_checksum_in_either_word_is_no_answer ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (target/debug/build/xtask/9a1e15ef4ac50fbe/out/xtask-9a1e15ef4ac50fbe)
+
+running 41 tests
+test device::tests::two_texts_laid_into_each_other_are_told_from_others ... ok
+test certified::tests::only_the_memory_functions_may_be_added ... ok
+test assurance::tests::a_setting_of_its_table_is_found ... ok
+test device::tests::a_record_ends_where_the_upper_half_of_its_address_does ... ok
+test device::tests::a_hex_file_says_where_each_byte_goes ... ok
+test assurance::tests::another_value_another_table_or_a_second_setting_is_refused ... ok
+test device::tests::what_the_uart_sent_is_taken_from_every_start ... ok
+test documents::tests::accepts_a_document_that_opens_with_both_sections ... ok
+test documents::tests::rejects_a_missing_or_misplaced_section ... ok
+test modbus::tests::the_check_is_that_of_modbus ... ok
+test stack::tests::a_symbol_is_found_by_its_whole_name ... ok
+test modbus::tests::an_answer_is_read_as_the_slave_writes_it ... ok
+test certified::tests::names_compare_without_their_generic_arguments ... ok
+test stack::tests::cortex_m_instructions_that_lower_the_stack_pointer_are_counted ... ok
+test stack::tests::cortex_m_instructions_that_raise_or_read_the_stack_pointer_count_nothing ... ok
+test stack::tests::cortex_m_instructions_that_the_check_cannot_follow_are_refused ... ok
+test stack::tests::riscv_instructions_that_lower_the_stack_pointer_are_counted ... ok
+test stack::tests::an_image_without_the_entries_of_a_kernel_has_no_bound ... ok
+test stack::tests::riscv_instructions_that_the_check_cannot_follow_are_refused ... ok
+test stack::tests::a_chain_without_an_end_has_no_bound ... ok
+test stack::tests::the_lines_of_a_disassembly_are_told_apart ... ok
+test stack::tests::the_start_counts_when_it_goes_deeper_than_a_trap ... ok
+test stack::tests::the_bound_is_the_deepest_chain_and_what_lies_around_it ... ok
+test tasks::tests::crates_start_where_cargo_looks_for_them ... ok
+test tasks::tests::a_task_that_forbids_unsafe_code_and_has_none_is_in_order ... ok
+test tasks::tests::a_task_that_does_not_forbid_unsafe_code_is_refused ... ok
+test tasks::tests::the_word_is_refused_wherever_it_is_code ... ok
+test tests::a_summary_says_what_ran_and_how_it_ended ... ok
+test stack::tests::where_a_first_stage_leaves_for_the_kernel_its_stack_ends ... ok
+test trace::tests::a_model_check_tag_needs_a_kani_harness ... ok
+test trace::tests::a_proof_tag_needs_a_theorem_among_the_proofs ... ok
+test trace::tests::a_tag_belongs_to_the_item_below_its_comments_and_attributes ... ok
+test stack::tests::an_instruction_that_cannot_be_followed_counts_only_where_the_kernel_reaches_it ... ok
+test trace::tests::a_public_core_function_needs_its_theorem ... ok
+test trace::tests::a_tag_on_nothing_is_a_problem ... ok
+test trace::tests::a_test_tag_needs_a_test_a_scenario_or_a_check ... ok
+test trace::tests::an_analysis_row_needs_a_known_requirement_or_a_phase ... ok
+test trace::tests::missing_evidence_and_unknown_requirements_are_problems ... ok
+test trace::tests::an_ignored_test_is_a_problem ... ok
+test trace::tests::several_tags_can_share_one_item ... ok
+test trace::tests::the_lock_changes_with_a_statement_a_text_or_a_specification ... ok
+
+test result: ok. 41 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dertos_arch_cortex_m
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dertos_arch_riscv32
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dertos_boot
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dertos_config
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dertos_constructs
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dertos_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dertos_kernel
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dertos_modbus
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dertos_model
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dertos_qemu_keys
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dertos_qemu_sht45
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+== coverage ==
+$ cargo llvm-cov --fail-under-lines 95 --summary-only -p dertos-core -p dertos-kernel -p dertos-arch-cortex-m -p dertos-arch-riscv32 -p dertos-config -p dertos-boot -p dertos-qemu-sht45 -p dertos-qemu-keys -p dertos-modbus -p dertos-model
+info: cargo-llvm-cov currently setting cfg(coverage); you can opt-out it by passing --no-cfg-coverage
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling proc-macro2 v1.0.107
+   Compiling serde_core v1.0.230
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling libc v0.2.191
+   Compiling rand_core v0.10.1
+   Compiling serde v1.0.230
+   Compiling winnow v1.0.5
+   Compiling getrandom v0.4.3
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+   Compiling autocfg v1.5.1
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling cfg-if v1.0.5
+   Compiling dertos-boot v0.0.0 (<work tree>/crates/dertos-boot)
+   Compiling num-traits v0.2.19
+   Compiling dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+   Compiling chacha20 v0.10.2
+   Compiling rand_xorshift v0.5.0
+   Compiling unarray v0.1.4
+   Compiling regex-syntax v0.8.12
+   Compiling core_detect v1.0.0
+   Compiling syn v3.0.10
+   Compiling bitflags v2.13.2
+   Compiling dertos-arch-riscv32 v0.0.0 (<work tree>/crates/dertos-arch-riscv32)
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+   Compiling rand v0.10.4
+   Compiling dertos-qemu-sht45 v0.0.0 (<work tree>/boards/qemu/sht45)
+   Compiling dertos-modbus v0.0.0 (<work tree>/crates/dertos-modbus)
+   Compiling serde_spanned v1.1.3
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling proptest v1.12.0
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling serde_derive v1.0.230
+   Compiling dertos-config v0.0.0 (<work tree>/crates/dertos-config)
+   Compiling dertos-qemu-keys v0.0.0 (<work tree>/boards/qemu/keys)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.18s
+     Running unittests src/lib.rs (target/llvm-cov-target/debug/build/dertos-arch-cortex-m/76b888118780d73b/out/dertos_arch_cortex_m-76b888118780d73b)
+
+running 40 tests
+test mpu::v7::tests::no_kind_of_access_is_writable_and_executable ... ok
+test mpu::tests::a_task_gets_its_own_regions_and_no_others ... ok
+test mpu::tests::regions_that_the_unit_cannot_hold_are_refused ... ok
+test mpu::v7::tests::encodes_read_execute_code_region ... ok
+test mpu::v7::tests::encodes_read_only_region ... ok
+test mpu::v7::tests::encodes_read_write_data_region ... ok
+test mpu::tests::the_mirror_of_what_the_unit_holds_has_every_bit_inverted ... ok
+test mpu::v7::tests::rejects_requests_that_cannot_be_exact ... ok
+test mpu::v7::tests::the_largest_region_is_half_the_address_space ... ok
+test mpu::v8::tests::encodes_read_execute_code_region ... ok
+test mpu::v7::tests::the_regions_of_a_task_are_encoded_one_by_one ... ok
+test mpu::v8::tests::encodes_read_only_region ... ok
+test mpu::v8::tests::encodes_read_write_data_region ... ok
+test mpu::v8::tests::no_kind_of_access_is_writable_and_executable ... ok
+test mpu::v8::tests::region_may_end_at_top_of_address_space ... ok
+test mpu::v8::tests::rejects_requests_that_cannot_be_exact ... ok
+test mpu::v8::tests::the_regions_of_a_task_are_encoded_one_by_one ... ok
+test nvic::tests::a_line_has_one_bit_in_one_register ... ok
+test nvic::tests::an_exception_that_is_no_interrupt_line_has_none ... ok
+test nvic::tests::the_active_line_is_the_exception_number_less_sixteen ... ok
+test rtc::tests::a_due_alarm_is_set_where_the_counter_is ... ok
+test rtc::tests::a_far_or_absent_alarm_is_set_the_longest_ahead ... ok
+test rtc::tests::a_near_alarm_is_waited_for ... ok
+test rtc::tests::a_target_is_reached_when_the_counter_gets_there ... ok
+test rtc::tests::the_alarm_is_exact_within_reach ... ok
+test rtc::tests::the_counter_advances_across_its_top ... ok
+test settings::tests::a_change_of_any_bit_changes_the_number ... ok
+test settings::tests::each_word_is_turned_by_its_place ... ok
+test systick::tests::alarm_is_never_late ... ok
+test systick::tests::elapsed_adds_a_full_period_after_a_wrap ... ok
+test systick::tests::elapsed_counts_down_from_the_period ... ok
+test systick::tests::elapsed_is_zero_while_stopped ... ok
+test systick::tests::far_or_absent_alarm_uses_the_longest_interval ... ok
+test systick::tests::past_alarm_fires_as_soon_as_possible ... ok
+test trap::tests::a_stack_that_cannot_hold_a_frame_is_refused ... ok
+test trap::tests::a_task_starts_from_a_frame_at_the_top_of_its_stack ... ok
+test trap::tests::the_program_counter_has_no_thumb_bit ... ok
+test trap::tests::the_mirror_of_saved_registers_has_every_bit_inverted ... ok
+test trap::tests::the_words_of_a_system_call_are_six_registers_of_the_context ... ok
+test trap::tests::traps_are_decoded ... ok
+
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/llvm-cov-target/debug/build/dertos-arch-riscv32/b3f84f9385ab7131/out/dertos_arch_riscv32-b3f84f9385ab7131)
+
+running 16 tests
+test plic::tests::a_source_has_one_bit_in_one_register ... ok
+test plic::tests::what_is_no_source_has_none ... ok
+test pmp::tests::encodes_read_execute_code_region ... ok
+test pmp::tests::encodes_read_write_data_region ... ok
+test pmp::tests::encodes_the_smallest_read_only_region ... ok
+test pmp::tests::no_kind_of_access_is_writable_and_executable ... ok
+test pmp::tests::a_task_gets_its_own_regions_and_no_others ... ok
+test pmp::tests::regions_that_the_entries_cannot_hold_are_refused ... ok
+test pmp::tests::rejects_requests_that_cannot_be_exact ... ok
+test pmp::tests::the_largest_region_is_half_the_address_space ... ok
+test pmp::tests::the_mirror_of_what_the_unit_holds_has_every_bit_inverted ... ok
+test trap::tests::a_task_starts_at_the_top_of_its_stack_which_is_left_alone ... ok
+test trap::tests::a_stack_that_ends_where_no_stack_may_end_is_refused ... ok
+test trap::tests::the_mirror_of_saved_registers_has_every_bit_inverted ... ok
+test trap::tests::the_words_of_a_system_call_are_six_registers_of_the_context ... ok
+test trap::tests::traps_are_decoded ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/llvm-cov-target/debug/build/dertos-boot/5c85973cca34ff1b/out/dertos_boot-5c85973cca34ff1b)
+
+running 18 tests
+test pages::tests::a_start_after_the_greatest_number_has_none ... ok
+test pages::tests::erased_flash_holds_no_record ... ok
+test pages::tests::a_record_that_the_flash_does_not_take_goes_elsewhere ... ok
+test pages::tests::a_start_whose_pair_the_flash_takes_nowhere_has_no_number ... ok
+test pages::tests::every_start_writes_a_pair_with_a_greater_number ... ok
+test pages::tests::a_changed_record_is_made_up_for_by_the_other_of_its_pair ... ok
+test pages::tests::what_is_kept_is_read_back ... ok
+test tests::an_update_is_tried_called_good_and_settled_on ... ok
+test tests::an_update_that_is_not_called_good_is_left_for_the_system_before ... ok
+test tests::what_the_system_left_is_taken_back_before_anything_is_kept ... ok
+test tests::when_no_system_starts_each_place_has_its_reason ... ok
+test tests::a_system_signed_with_another_key_is_refused ... ok
+test tests::a_list_has_room_for_sixteen_images_and_no_more ... ok
+test tests::a_signed_system_is_started_at_its_first_image ... ok
+test tests::a_byte_changed_in_any_image_keeps_the_system_from_starting ... ok
+test tests::a_list_that_is_changed_after_it_was_signed_is_refused ... ok
+test tests::a_signed_list_that_makes_no_sense_is_refused ... ok
+test pages::tests::a_loss_of_power_leaves_the_old_words_or_the_new ... ok
+
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.92s
+
+     Running unittests src/lib.rs (target/llvm-cov-target/debug/build/dertos-config/5fa3a61e29297ffc/out/dertos_config-5fa3a61e29297ffc)
+
+running 30 tests
+test release::tests::a_list_names_every_image_with_its_place_its_length_and_its_hash ... ok
+test tests::a_budget_is_in_ticks_and_one_that_cannot_be_kept_is_refused ... ok
+test release::tests::what_is_no_key_is_refused_with_the_reason ... ok
+test tests::a_description_with_anything_unknown_or_missing_is_refused ... ok
+test tests::a_less_critical_task_that_is_more_urgent_is_refused_by_name ... ok
+test tests::a_part_is_aligned_to_its_size ... ok
+test tests::a_system_without_tasks_is_all_kernel ... ok
+test tests::a_name_is_a_word ... ok
+test tests::a_task_names_the_tasks_it_notifies_and_with_what ... ok
+test tests::a_task_allows_the_sleep_that_its_devices_and_its_latency_allow ... ok
+test tests::a_task_names_the_devices_that_are_its_own ... ok
+test tests::a_task_names_the_tasks_it_sends_to ... ok
+test tests::a_task_says_what_its_fault_means ... ok
+test tests::memory_may_end_where_the_address_space_ends ... ok
+test tests::memory_that_does_not_exist_is_refused ... ok
+test tests::every_part_is_a_power_of_two_and_not_too_small ... ok
+test tests::registers_that_no_task_can_be_given_are_told_apart ... ok
+test tests::parts_that_leave_the_kernel_nothing_are_refused ... ok
+test tests::tasks_lie_at_the_top_of_ram_and_flash_and_the_kernel_gets_the_rest ... ok
+test tests::the_sleep_table_is_in_ticks_that_are_no_shorter_than_waking_takes ... ok
+test tests::the_tables_are_printed_as_rust_source ... ok
+test tests::the_time_between_two_checks_is_in_ticks_that_are_no_longer_than_described ... ok
+test tests::the_version_of_a_system_is_the_described_one_or_the_first ... ok
+test tests::what_a_program_is_linked_into_is_printed_for_the_linker ... ok
+test tests::a_trailer_is_the_length_and_the_checksum_of_an_image ... ok
+test release::tests::a_key_that_only_its_owner_reads_stays_so_when_it_is_counted ... ok
+test release::tests::while_one_signature_is_made_no_other_is ... ok
+test release::tests::a_key_whose_leaves_are_used_up_signs_nothing_more ... ok
+test release::tests::a_key_that_is_reused_signs_the_same_every_time_and_is_not_counted ... ok
+test release::tests::every_signature_is_valid_and_uses_a_leaf_of_its_own ... ok
+
+test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.75s
+
+     Running unittests src/lib.rs (target/llvm-cov-target/debug/build/dertos-core/54a9ca43d0279b99/out/dertos_core-54a9ca43d0279b99)
+
+running 124 tests
+test budget::tests::the_limit_is_the_end_of_the_budget_or_of_the_period ... ok
+test checksum::tests::the_checksum_is_crc_32c ... ok
+test budget::tests::a_task_is_charged_for_the_time_that_it_ran ... ok
+test budget::tests::a_new_period_begins_when_the_task_runs_after_the_old_one_has_ended ... ok
+test budget::tests::nobody_is_charged_without_a_budget_or_when_no_task_ran ... ok
+test budget::tests::a_task_is_overdrawn_when_it_has_a_budget_and_nothing_left ... ok
+test checksum::tests::a_checksum_is_taken_byte_by_byte ... ok
+test config::tests::a_budget_is_more_than_nothing_and_no_more_than_its_period ... ok
+test config::tests::a_fault_stops_or_restarts_no_more_critical_task ... ok
+test config::tests::a_less_critical_task_is_never_more_urgent ... ok
+test config::tests::a_region_must_exist_and_have_an_owner_that_exists ... ok
+test config::tests::a_stack_holds_what_lies_between_its_ends ... ok
+test config::tests::a_stack_is_the_stack_of_one_task ... ok
+test config::tests::a_stack_may_end_where_the_address_space_ends ... ok
+test config::tests::a_stack_is_private_writable_memory_of_its_task ... ok
+test config::tests::a_task_may_overlap_its_own_regions ... ok
+test config::tests::a_task_sends_only_to_a_more_urgent_task ... ok
+test config::tests::no_memory_is_written_through_one_region_and_executed_through_another ... ok
+test config::tests::no_task_reaches_into_the_kernel_or_into_another_task ... ok
+test config::tests::separate_regions_are_valid ... ok
+test config::tests::every_channel_is_checked ... ok
+test config::tests::shared_memory_is_writable_only_from_the_more_critical_side ... ok
+test checksum::tests::every_change_of_one_byte_changes_the_checksum ... ok
+test hmac::tests::the_second_case_of_rfc_4231 ... ok
+test hmac::tests::the_fifth_case_of_rfc_4231_cut_to_128_bits ... ok
+test idle::tests::a_machine_without_sleep_states_waits ... ok
+test hmac::tests::the_first_case_of_rfc_4231 ... ok
+test hmac::tests::the_fourth_case_of_rfc_4231 ... ok
+test idle::tests::a_task_that_waits_for_a_message_limits_the_sleep ... ok
+test hmac::tests::the_third_case_of_rfc_4231 ... ok
+test idle::tests::nothing_can_run_again_unless_a_task_waits_for_a_time_or_for_its_device ... ok
+test idle::tests::the_deepest_sleep_that_ends_before_the_wake_up_time_is_chosen ... ok
+test hmac::tests::a_key_of_32_bytes_is_used_whole ... ok
+test kernel::tests::a_call_in_the_name_of_a_task_that_waits_is_ignored ... ok
+test hmac::tests::a_key_made_ready_gives_the_same_as_the_key ... ok
+test kernel::tests::a_fault_notifies_the_supervisor_of_the_task ... ok
+test kernel::tests::a_fault_that_has_nobody_to_tell_tells_nobody ... ok
+test kernel::tests::a_fault_that_means_the_safe_state_halts_the_system ... ok
+test kernel::tests::a_faulted_task_cannot_be_revived ... ok
+test kernel::tests::a_message_ends_a_wait_before_its_time ... ok
+test kernel::tests::a_message_goes_to_a_receiver_that_waits_and_the_answer_comes_back ... ok
+test kernel::tests::a_message_that_waits_is_taken_whatever_the_time_limit ... ok
+test kernel::tests::a_message_to_a_task_that_has_faulted_fails_at_once ... ok
+test kernel::tests::a_notification_for_a_task_that_has_faulted_is_dropped ... ok
+test kernel::tests::a_notification_goes_at_once_to_a_task_that_waits_for_a_message ... ok
+test kernel::tests::a_notification_is_kept_until_the_task_asks_for_a_message ... ok
+test kernel::tests::a_notification_wakes_no_task_that_waits_for_something_else ... ok
+test kernel::tests::a_sender_waits_until_its_message_is_taken ... ok
+test kernel::tests::a_state_that_no_step_leaves_is_not_consistent ... ok
+test kernel::tests::a_step_leaves_a_consistent_state ... ok
+test kernel::tests::a_supervisor_restarts_a_task_that_has_faulted ... ok
+test kernel::tests::a_task_lets_an_interrupt_of_its_own_through_again ... ok
+test kernel::tests::a_task_restarted_with_nothing_left_starts_when_its_period_is_over ... ok
+test kernel::tests::a_task_that_answers_a_task_that_does_not_wait_for_it_is_stopped ... ok
+test kernel::tests::a_task_that_asks_for_an_interrupt_of_another_is_stopped ... ok
+test kernel::tests::a_task_that_notifies_as_no_signal_lets_it_is_stopped ... ok
+test kernel::tests::a_task_that_restarts_a_task_of_another_is_stopped ... ok
+test kernel::tests::a_task_that_sends_where_it_has_no_channel_is_stopped ... ok
+test kernel::tests::a_task_that_still_runs_when_its_budget_is_used_up_has_faulted ... ok
+test kernel::tests::a_task_that_stops_in_time_keeps_what_is_left_until_its_period_ends ... ok
+test kernel::tests::a_task_that_waits_although_it_has_a_notification_is_not_consistent ... ok
+test kernel::tests::a_task_that_waits_for_a_message_until_a_time_runs_again_at_that_time ... ok
+test kernel::tests::a_task_that_waits_where_it_has_no_channel_is_not_consistent ... ok
+test kernel::tests::a_wait_until_a_time_that_has_come_does_not_wait ... ok
+test kernel::tests::a_wait_whose_time_had_passed_or_with_a_notification_is_not_consistent ... ok
+test kernel::tests::an_interrupt_notifies_the_task_that_it_belongs_to ... ok
+test kernel::tests::an_interrupt_that_belongs_to_no_task_changes_nothing ... ok
+test kernel::tests::event_from_unknown_task_changes_nothing ... ok
+test kernel::tests::event_in_the_name_of_a_sleeping_task_is_ignored ... ok
+test kernel::tests::everyone_faulted_means_idle_forever ... ok
+test kernel::tests::faults_and_restarts_leave_a_consistent_state ... ok
+test kernel::tests::interrupts_leave_a_consistent_state ... ok
+test kernel::tests::messages_leave_a_consistent_state ... ok
+test kernel::tests::notifications_are_taken_before_a_message ... ok
+test kernel::tests::notifications_end_a_wait_before_its_time_and_are_taken_first ... ok
+test kernel::tests::notifications_leave_a_consistent_state ... ok
+test kernel::tests::sleep_call_becomes_sleep_event ... ok
+test kernel::tests::sleeping_hands_over_to_the_next_task ... ok
+test kernel::tests::sleeping_until_the_past_keeps_running ... ok
+test kernel::tests::the_call_for_an_interrupt_names_its_line ... ok
+test kernel::tests::the_call_to_restart_names_the_task ... ok
+test kernel::tests::the_calls_for_messages_name_their_partner ... ok
+test kernel::tests::the_fault_of_a_task_lets_those_continue_that_wait_for_it ... ok
+test kernel::tests::the_message_of_the_most_urgent_sender_is_taken_first ... ok
+test kernel::tests::the_processor_sleeps_while_no_task_runs_and_wakes_in_time ... ok
+test kernel::tests::the_timer_is_set_for_a_wake_up_time_that_is_before_the_end_of_the_budget ... ok
+test kernel::tests::timer_wakes_and_preempts ... ok
+test kernel::tests::unknown_call_is_a_fault ... ok
+test kernel::tests::with_nothing_left_no_call_lets_a_task_run_on_and_only_an_interrupt_is_not_its_fault ... ok
+test lms::tests::a_key_or_a_signature_of_another_length_is_refused ... ok
+test lms::tests::a_leaf_that_the_tree_does_not_have_is_refused ... ok
+test lms::tests::another_type_of_signature_or_of_tree_is_refused ... ok
+test lms::tests::the_digits_of_a_hash_and_of_its_checksum_are_four_bits_each ... ok
+test lms::tests::a_number_is_read_and_hashed_with_its_most_significant_byte_first ... ok
+test lms::tests::the_five_heights_of_the_rfc_are_known_and_no_other ... ok
+test lms::tests::the_form_of_a_key_and_a_signature_gives_the_height_and_the_leaf ... ok
+test sched::tests::empty_table_idles ... ok
+test sched::tests::equal_priority_lowest_index_wins ... ok
+test sched::tests::most_urgent_runnable_wins ... ok
+test sched::tests::nothing_runnable_idles ... ok
+test sha256::tests::no_bytes_have_a_hash ... ok
+test task::tests::a_state_is_restored_as_it_was_stored ... ok
+test sha256::tests::the_examples_of_the_standard_have_their_hashes ... ok
+test task::tests::a_partner_where_none_belongs_is_noticed ... ok
+test timer::tests::a_wait_for_a_message_until_a_time_is_a_deadline_too ... ok
+test timer::tests::earliest_deadline_is_reported ... ok
+test task::tests::a_time_where_none_belongs_is_noticed ... ok
+test timer::tests::no_sleepers_no_deadline ... ok
+test sha256::tests::the_padding_takes_a_block_of_its_own_when_the_last_one_is_too_full ... ok
+test timer::tests::only_expired_sleepers_wake ... ok
+test update::tests::a_new_device_settles_on_the_system_that_it_has ... ok
+test update::tests::a_newer_system_that_is_asked_for_starts_on_trial ... ok
+test update::tests::a_system_is_good_only_if_it_was_on_trial ... ok
+test update::tests::a_system_older_than_what_may_start_does_not_start ... ok
+test update::tests::a_trial_can_be_asked_for_again_and_end_at_the_start_of_the_next ... ok
+test update::tests::a_trial_that_is_not_said_to_have_gone_well_ends_with_the_system_before ... ok
+test update::tests::a_trial_that_went_well_is_settled_on_and_the_older_system_starts_no_more ... ok
+test update::tests::nothing_is_tried_that_is_not_asked_for_not_newer_or_not_there ... ok
+test task::tests::a_changed_bit_in_the_kind_is_noticed ... ok
+test update::tests::the_system_that_was_settled_on_starts_whatever_else_is_there ... ok
+test update::tests::when_the_settled_system_is_gone_the_newer_of_what_may_start_is_settled_on ... ok
+test update::tests::whatever_is_kept_said_and_there_a_start_keeps_its_promises ... ok
+test lms::tests::a_bit_changed_at_the_end_of_the_key_or_of_the_signature_makes_it_none ... ok
+test lms::tests::the_signature_of_the_rfc_is_one_of_its_message_and_of_no_other ... ok
+
+test result: ok. 124 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/lib.rs (target/llvm-cov-target/debug/build/dertos-kernel/3bbe75578943ed5a/out/dertos_kernel-3bbe75578943ed5a)
+
+running 68 tests
+test tests::a_faulting_task_never_runs_again ... ok
+test tests::a_message_and_its_answer_travel_between_the_registers_that_the_kernel_keeps ... ok
+test tests::a_message_and_notifications_reach_a_task_that_waits_until_a_time ... ok
+test tests::a_changed_bit_anywhere_in_an_image_or_its_trailer_is_noticed ... ok
+test tests::a_message_waits_in_the_registers_of_its_sender_until_it_is_taken ... ok
+test tests::a_part_that_is_later_than_the_time_between_two_is_not_made_up_for ... ok
+test tests::a_state_that_the_kernel_left_is_accepted ... ok
+test tests::a_system_call_made_with_a_stray_stack_pointer_is_not_carried_out ... ok
+test tests::a_supervisor_is_told_of_a_fault_and_the_task_it_restarts_starts_anew ... ok
+test tests::a_system_that_is_never_checked_again_sets_no_timer_for_a_check ... ok
+test tests::a_task_is_charged_from_entry_to_entry_and_stopped_when_its_budget_is_used_up ... ok
+test tests::a_task_lets_its_interrupt_through_again_and_no_other ... ok
+test tests::a_task_starts_where_its_code_starts ... ok
+test tests::a_task_resumes_with_all_the_registers_it_was_interrupted_with ... ok
+test tests::a_task_that_notifies_as_no_signal_lets_it_is_stopped ... ok
+test tests::a_state_that_the_scheduler_would_not_have_left_halts_the_system ... ok
+test tests::a_task_that_sends_where_it_has_no_channel_is_stopped ... ok
+test tests::a_task_that_waits_as_the_kernel_would_not_have_let_it_halts_the_system ... ok
+test tests::a_task_whose_message_failed_finds_its_registers_as_they_were ... ok
+test tests::a_task_whose_stack_pointer_has_left_its_stack_is_stopped ... ok
+test tests::a_time_that_the_kernel_would_not_have_left_halts_the_system ... ok
+test tests::a_wait_that_ends_at_its_time_leaves_the_registers_as_they_were ... ok
+test tests::an_image_with_its_length_and_checksum_is_intact ... ok
+test tests::an_interrupt_is_held_back_and_its_task_notified ... ok
+test tests::an_interrupt_that_finds_a_stray_stack_pointer_is_left_to_come_again ... ok
+test tests::an_interrupt_while_nothing_runs_wakes_its_task ... ok
+test tests::an_unknown_system_call_is_a_fault_of_the_caller ... ok
+test tests::boots_when_the_image_of_every_code_region_is_intact ... ok
+test tests::changed_registers_halt_the_system_when_they_are_needed ... ok
+test tests::changed_registers_of_a_task_that_does_not_run_halt_the_system_at_the_next_check - should panic ... ok
+test tests::a_changed_bit_in_the_kind_of_a_state_halts_the_system ... ok
+test tests::each_task_starts_on_the_stack_of_its_own_region ... ok
+test tests::halts_before_a_task_is_prepared_when_an_image_has_changed - should panic ... ok
+test tests::halts_on_a_configuration_that_the_validator_refuses - should panic ... ok
+test tests::halts_on_a_fault_outside_any_task - should panic ... ok
+test tests::halts_when_a_task_cannot_start_on_its_stack - should panic ... ok
+test tests::halts_when_a_task_may_send_to_a_less_urgent_one - should panic ... ok
+test tests::a_change_to_one_copy_of_what_is_kept_halts_the_system ... ok
+test tests::halts_when_a_task_that_is_restarted_cannot_start_again - should panic ... ok
+test tests::halts_when_no_task_can_ever_run_again - should panic ... ok
+test tests::memory_that_holds_no_image_is_not_intact ... ok
+test tests::no_more_of_an_image_is_read_at_once_than_declared ... ok
+test tests::halts_when_the_only_task_that_waits_has_no_interrupt - should panic ... ok
+test tests::notifications_are_kept_by_the_kernel_until_the_task_asks_for_a_message ... ok
+test tests::notifications_reach_the_registers_of_a_task_that_waits_for_a_message ... ok
+test tests::registers_that_are_written_anew_need_not_be_as_they_were ... ok
+test tests::runs_what_the_core_selects_and_programs_the_timer ... ok
+test tests::nothing_is_checked_again_before_its_time_has_come ... ok
+test tests::the_board_is_told_how_deep_the_machine_may_sleep_whenever_no_task_runs ... ok
+test tests::the_mirror_of_how_far_the_check_has_come_is_every_bit_of_it_inverted ... ok
+test tests::the_mirror_of_the_tables_shows_where_each_is_and_how_long ... ok
+test tests::the_mirror_of_what_is_kept_of_a_task_has_every_bit_inverted ... ok
+test tests::the_regions_of_a_task_are_those_it_owns ... ok
+test tests::the_kernel_waits_without_a_timer_while_only_a_device_can_make_a_task_run ... ok
+test tests::the_stack_may_be_used_up_to_both_ends ... ok
+test tests::the_time_of_a_call_is_two_words_low_half_first ... ok
+test tests::the_system_stops_when_the_fault_of_a_task_means_the_safe_state - should panic ... ok
+test tests::the_time_to_the_next_part_counts_from_when_the_last_one_was_due ... ok
+test tests::the_timer_is_set_for_the_next_check_or_for_a_task_that_is_due_before ... ok
+test tests::the_timer_preempts_a_less_urgent_task ... ok
+test twice::tests::a_changed_bit_in_either_copy_is_noticed ... ok
+test twice::tests::a_value_is_read_as_it_was_written ... ok
+test twice::tests::copies_that_have_become_the_same_are_noticed ... ok
+test twice::tests::the_mirror_of_a_number_has_every_bit_inverted ... ok
+test tests::a_task_that_waits_for_a_message_although_it_has_a_notification_halts_the_system ... ok
+test tests::a_trailer_that_changes_while_its_image_is_read_is_noticed ... ok
+test tests::a_changed_bit_in_the_running_task_halts_the_system ... ok
+test tests::a_change_is_found_when_the_image_has_been_read_to_its_end_after_it ... ok
+
+test result: ok. 68 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/lib.rs (target/llvm-cov-target/debug/build/dertos-modbus/3d786e3f62703366/out/dertos_modbus-3d786e3f62703366)
+
+running 10 tests
+test tests::a_holding_register_is_written_and_the_request_repeated ... ok
+test tests::the_check_is_crc_16_of_modbus ... ok
+test tests::registers_are_answered_most_significant_byte_first ... ok
+test tests::the_example_of_the_standard_is_answered_as_there ... ok
+test tests::registers_that_cannot_be_read_now_are_a_failure_of_the_slave ... ok
+test tests::input_registers_are_read_for_what_the_holding_registers_hold ... ok
+test tests::registers_are_read_only_for_a_request_answered_with_them ... ok
+test tests::a_frame_with_a_wrong_check_or_for_another_slave_is_not_answered ... ok
+test tests::the_most_registers_fit_a_frame ... ok
+test tests::what_the_slave_cannot_do_is_answered_with_an_exception ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/llvm-cov-target/debug/build/dertos-model/f62bfc4ab2092899/out/dertos_model-f62bfc4ab2092899)
+
+running 22 tests
+test config::tests::the_ranges_looked_for_lie_in_a_stack_and_outside ... ok
+test config::tests::the_configuration_that_is_changed_is_valid ... ok
+test checksum::tests::the_model_is_crc_32c ... ok
+test exhaustive::tests::every_kind_of_task_is_enumerated ... ok
+test exhaustive::tests::the_tables_that_are_left_out_leave_no_kind_of_task_out ... ok
+test hmac::tests::the_model_gives_the_first_case_of_rfc_4231 ... ok
+test checksum::tests::core_agrees_with_model_on_some_images ... ok
+test config::tests::core_agrees_with_model_on_every_small_change_of_a_valid_configuration ... ok
+test hmac::tests::the_core_agrees_with_the_model ... ok
+test lms::tests::the_core_checks_what_the_model_says_is_valid_for_every_height ... ok
+test sha256::tests::core_agrees_with_model_on_messages_of_every_length_up_to_three_blocks ... ok
+test sha256::tests::the_constants_are_the_roots_of_the_first_primes ... ok
+test sha256::tests::the_model_is_sha_256 ... ok
+test update::tests::core_agrees_with_model_on_every_small_case ... ok
+test update::tests::the_model_tries_settles_and_goes_back ... ok
+test sha256::tests::a_million_bytes_have_the_hash_of_the_standard_in_the_core_and_in_the_model ... ok
+test lms::tests::a_signature_cut_short_or_made_longer_is_refused ... ok
+test lms::tests::a_bit_changed_anywhere_in_a_part_of_a_signature_makes_it_none ... ok
+test lms::tests::a_signature_is_of_one_message_and_one_key_only ... ok
+test lms::tests::the_core_accepts_the_signature_of_every_leaf_it_looks_at ... ok
+test exhaustive::tests::core_agrees_with_model_on_every_enumerated_case ... ok
+test lms::tests::the_model_signs_as_the_rfc_does_and_the_core_accepts_it ... ok
+
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 27.99s
+
+     Running tests/random.rs (target/llvm-cov-target/debug/build/dertos-model/b66bd85c471925a7/out/random-b66bd85c471925a7)
+
+running 3 tests
+test syscall_decoding_follows_the_model ... ok
+test core_follows_the_model_through_a_sequence_of_events ... ok
+test kernel_glue_carries_out_what_the_model_decides ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
+
+     Running unittests src/lib.rs (target/llvm-cov-target/debug/build/dertos-qemu-keys/c8c0457221cc075c/out/dertos_qemu_keys-c8c0457221cc075c)
+
+running 3 tests
+test tests::a_number_too_large_for_a_word_is_said_as_the_largest ... ok
+test tests::a_tag_is_the_start_of_the_hmac_of_the_task_and_the_message ... ok
+test tests::the_same_message_from_another_task_or_with_another_key_has_another_tag ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/llvm-cov-target/debug/build/dertos-qemu-sht45/5afd9fba3ab7f81a/out/dertos_qemu_sht45-5afd9fba3ab7f81a)
+
+running 6 tests
+test tests::the_serial_number_of_the_sensor_on_the_desk_is_read ... ok
+test tests::a_temperature_at_which_the_sensor_does_not_work_is_no_reading ... ok
+test tests::the_checksum_is_that_of_the_data_sheet ... ok
+test tests::readings_follow_the_formulas_of_the_data_sheet ... ok
+test tests::the_humidity_is_cut_to_what_can_be ... ok
+test tests::a_wrong_checksum_in_either_word_is_no_answer ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Filename                                        Regions    Missed Regions     Cover   Functions  Missed Functions  Executed       Lines      Missed Lines     Cover    Branches   Missed Branches     Cover
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+boards/qemu/keys/src/lib.rs                          80                 0   100.00%           4                 0   100.00%          42                 0   100.00%           0                 0         -
+boards/qemu/sht45/src/lib.rs                        176                 1    99.43%          21                 0   100.00%         100                 0   100.00%           0                 0         -
+crates/dertos-arch-cortex-m/src/mpu.rs               99                 0   100.00%          11                 0   100.00%          51                 0   100.00%           0                 0         -
+crates/dertos-arch-cortex-m/src/mpu/v7.rs           157                 1    99.36%          13                 0   100.00%          88                 0   100.00%           0                 0         -
+crates/dertos-arch-cortex-m/src/mpu/v8.rs           162                 0   100.00%          12                 0   100.00%          84                 0   100.00%           0                 0         -
+crates/dertos-arch-cortex-m/src/nvic.rs              69                 0   100.00%           6                 0   100.00%          30                 0   100.00%           0                 0         -
+crates/dertos-arch-cortex-m/src/rtc.rs              129                 0   100.00%          12                 0   100.00%          52                 0   100.00%           0                 0         -
+crates/dertos-arch-cortex-m/src/settings.rs          35                 0   100.00%           4                 0   100.00%          17                 0   100.00%           0                 0         -
+crates/dertos-arch-cortex-m/src/systick.rs          102                 0   100.00%           9                 0   100.00%          45                 0   100.00%           0                 0         -
+crates/dertos-arch-cortex-m/src/trap.rs             172                 0   100.00%          15                 0   100.00%         104                 0   100.00%           0                 0         -
+crates/dertos-arch-riscv32/src/plic.rs               38                 0   100.00%           3                 0   100.00%          15                 0   100.00%           0                 0         -
+crates/dertos-arch-riscv32/src/pmp.rs               190                 1    99.47%          16                 0   100.00%         101                 0   100.00%           0                 0         -
+crates/dertos-arch-riscv32/src/trap.rs              133                 0   100.00%          15                 0   100.00%          86                 0   100.00%           0                 0         -
+crates/dertos-boot/src/lib.rs                       487                10    97.95%          31                 0   100.00%         250                 0   100.00%           0                 0         -
+crates/dertos-boot/src/pages.rs                     423                 0   100.00%          38                 0   100.00%         269                 0   100.00%           0                 0         -
+crates/dertos-config/src/lib.rs                    1542                35    97.73%         107                 2    98.13%         930                25    97.31%           0                 0         -
+crates/dertos-config/src/release.rs                 344                23    93.31%          28                 1    96.43%         199                 4    97.99%           0                 0         -
+crates/dertos-core/src/budget.rs                    250                 0   100.00%          12                 0   100.00%         115                 0   100.00%           0                 0         -
+crates/dertos-core/src/checksum.rs                   60                 0   100.00%           7                 0   100.00%          41                 0   100.00%           0                 0         -
+crates/dertos-core/src/config.rs                    821                 0   100.00%          54                 0   100.00%         432                 0   100.00%           0                 0         -
+crates/dertos-core/src/hmac.rs                      115                 0   100.00%          17                 0   100.00%          82                 0   100.00%           0                 0         -
+crates/dertos-core/src/idle.rs                      217                 0   100.00%          11                 0   100.00%         136                 0   100.00%           0                 0         -
+crates/dertos-core/src/kernel.rs                   2064                 0   100.00%         112                 0   100.00%        1423                 0   100.00%           0                 0         -
+crates/dertos-core/src/lms.rs                       484                 0   100.00%          30                 0   100.00%         256                 0   100.00%           0                 0         -
+crates/dertos-core/src/sched.rs                      75                 0   100.00%           8                 0   100.00%          63                 0   100.00%           0                 0         -
+crates/dertos-core/src/sha256.rs                    197                 0   100.00%          19                 0   100.00%         141                 0   100.00%           0                 0         -
+crates/dertos-core/src/task.rs                      113                 0   100.00%           9                 0   100.00%          88                 0   100.00%           0                 0         -
+crates/dertos-core/src/timer.rs                     132                 0   100.00%           9                 0   100.00%          90                 0   100.00%           0                 0         -
+crates/dertos-core/src/update.rs                    423                 0   100.00%          23                 0   100.00%         188                 0   100.00%           0                 0         -
+crates/dertos-kernel/src/lib.rs                    2383                27    98.87%         212                 5    97.64%        1401                23    98.36%           0                 0         -
+crates/dertos-kernel/src/twice.rs                    62                 0   100.00%          11                 0   100.00%          52                 0   100.00%           0                 0         -
+crates/dertos-modbus/src/lib.rs                     493                18    96.35%          31                 4    87.10%         217                14    93.55%           0                 0         -
+crates/dertos-model/src/checksum.rs                  52                 1    98.08%           7                 0   100.00%          38                 1    97.37%           0                 0         -
+crates/dertos-model/src/config.rs                   328                25    92.38%          46                 4    91.30%         227                30    86.78%           0                 0         -
+crates/dertos-model/src/exhaustive.rs               242                21    91.32%          34                 2    94.12%         157                10    93.63%           0                 0         -
+crates/dertos-model/src/hmac.rs                      52                 1    98.08%           7                 0   100.00%          33                 1    96.97%           0                 0         -
+crates/dertos-model/src/lib.rs                      672                11    98.36%          95                 0   100.00%         473                11    97.67%           0                 0         -
+crates/dertos-model/src/lms.rs                      392                 2    99.49%          27                 0   100.00%         214                 2    99.07%           0                 0         -
+crates/dertos-model/src/sha256.rs                   196                15    92.35%          18                 1    94.44%         131                13    90.08%           0                 0         -
+crates/dertos-model/src/update.rs                   124                 1    99.19%          11                 0   100.00%          61                 1    98.36%           0                 0         -
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+TOTAL                                             14285               193    98.65%        1155                19    98.35%        8522               135    98.42%           0                 0         -
+
+== miri ==
+$ rustup run nightly-2026-12-06 cargo miri test -p dertos-core -p dertos-kernel -p dertos-arch-cortex-m -p dertos-arch-riscv32
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+   Compiling dertos-arch-riscv32 v0.0.0 (<work tree>/crates/dertos-arch-riscv32)
+   Compiling dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+    Finished `test` profile [unoptimized + partial debuginfo] target(s) in 0.76s
+     Running unittests src/lib.rs (target/miri/aarch64-apple-darwin/debug/build/dertos-arch-cortex-m/1375d85a20a7a7a3/out/dertos_arch_cortex_m-1375d85a20a7a7a3)
+
+running 40 tests
+test mpu::tests::a_task_gets_its_own_regions_and_no_others ... ok
+test mpu::tests::regions_that_the_unit_cannot_hold_are_refused ... ok
+test mpu::tests::the_mirror_of_what_the_unit_holds_has_every_bit_inverted ... ok
+test mpu::v7::tests::encodes_read_execute_code_region ... ok
+test mpu::v7::tests::encodes_read_only_region ... ok
+test mpu::v7::tests::encodes_read_write_data_region ... ok
+test mpu::v7::tests::no_kind_of_access_is_writable_and_executable ... ok
+test mpu::v7::tests::rejects_requests_that_cannot_be_exact ... ok
+test mpu::v7::tests::the_largest_region_is_half_the_address_space ... ok
+test mpu::v7::tests::the_regions_of_a_task_are_encoded_one_by_one ... ok
+test mpu::v8::tests::encodes_read_execute_code_region ... ok
+test mpu::v8::tests::encodes_read_only_region ... ok
+test mpu::v8::tests::encodes_read_write_data_region ... ok
+test mpu::v8::tests::no_kind_of_access_is_writable_and_executable ... ok
+test mpu::v8::tests::region_may_end_at_top_of_address_space ... ok
+test mpu::v8::tests::rejects_requests_that_cannot_be_exact ... ok
+test mpu::v8::tests::the_regions_of_a_task_are_encoded_one_by_one ... ok
+test nvic::tests::a_line_has_one_bit_in_one_register ... ok
+test nvic::tests::an_exception_that_is_no_interrupt_line_has_none ... ok
+test nvic::tests::the_active_line_is_the_exception_number_less_sixteen ... ok
+test rtc::tests::a_due_alarm_is_set_where_the_counter_is ... ok
+test rtc::tests::a_far_or_absent_alarm_is_set_the_longest_ahead ... ok
+test rtc::tests::a_near_alarm_is_waited_for ... ok
+test rtc::tests::a_target_is_reached_when_the_counter_gets_there ... ok
+test rtc::tests::the_alarm_is_exact_within_reach ... ok
+test rtc::tests::the_counter_advances_across_its_top ... ok
+test settings::tests::a_change_of_any_bit_changes_the_number ... ok
+test settings::tests::each_word_is_turned_by_its_place ... ok
+test systick::tests::alarm_is_never_late ... ok
+test systick::tests::elapsed_adds_a_full_period_after_a_wrap ... ok
+test systick::tests::elapsed_counts_down_from_the_period ... ok
+test systick::tests::elapsed_is_zero_while_stopped ... ok
+test systick::tests::far_or_absent_alarm_uses_the_longest_interval ... ok
+test systick::tests::past_alarm_fires_as_soon_as_possible ... ok
+test trap::tests::a_stack_that_cannot_hold_a_frame_is_refused ... ok
+test trap::tests::a_task_starts_from_a_frame_at_the_top_of_its_stack ... ok
+test trap::tests::the_mirror_of_saved_registers_has_every_bit_inverted ... ok
+test trap::tests::the_program_counter_has_no_thumb_bit ... ok
+test trap::tests::the_words_of_a_system_call_are_six_registers_of_the_context ... ok
+test trap::tests::traps_are_decoded ... ok
+
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.10s
+
+     Running unittests src/lib.rs (target/miri/aarch64-apple-darwin/debug/build/dertos-arch-riscv32/d82b7a72ad1bf7c8/out/dertos_arch_riscv32-d82b7a72ad1bf7c8)
+
+running 16 tests
+test plic::tests::a_source_has_one_bit_in_one_register ... ok
+test plic::tests::what_is_no_source_has_none ... ok
+test pmp::tests::a_task_gets_its_own_regions_and_no_others ... ok
+test pmp::tests::encodes_read_execute_code_region ... ok
+test pmp::tests::encodes_read_write_data_region ... ok
+test pmp::tests::encodes_the_smallest_read_only_region ... ok
+test pmp::tests::no_kind_of_access_is_writable_and_executable ... ok
+test pmp::tests::regions_that_the_entries_cannot_hold_are_refused ... ok
+test pmp::tests::rejects_requests_that_cannot_be_exact ... ok
+test pmp::tests::the_largest_region_is_half_the_address_space ... ok
+test pmp::tests::the_mirror_of_what_the_unit_holds_has_every_bit_inverted ... ok
+test trap::tests::a_stack_that_ends_where_no_stack_may_end_is_refused ... ok
+test trap::tests::a_task_starts_at_the_top_of_its_stack_which_is_left_alone ... ok
+test trap::tests::the_mirror_of_saved_registers_has_every_bit_inverted ... ok
+test trap::tests::the_words_of_a_system_call_are_six_registers_of_the_context ... ok
+test trap::tests::traps_are_decoded ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.18s
+
+     Running unittests src/lib.rs (target/miri/aarch64-apple-darwin/debug/build/dertos-core/f2dc301fb78ddee3/out/dertos_core-f2dc301fb78ddee3)
+
+running 124 tests
+test budget::tests::a_new_period_begins_when_the_task_runs_after_the_old_one_has_ended ... ok
+test budget::tests::a_task_is_charged_for_the_time_that_it_ran ... ok
+test budget::tests::a_task_is_overdrawn_when_it_has_a_budget_and_nothing_left ... ok
+test budget::tests::nobody_is_charged_without_a_budget_or_when_no_task_ran ... ok
+test budget::tests::the_limit_is_the_end_of_the_budget_or_of_the_period ... ok
+test checksum::tests::a_checksum_is_taken_byte_by_byte ... ok
+test checksum::tests::every_change_of_one_byte_changes_the_checksum ... ok
+test checksum::tests::the_checksum_is_crc_32c ... ok
+test config::tests::a_budget_is_more_than_nothing_and_no_more_than_its_period ... ok
+test config::tests::a_fault_stops_or_restarts_no_more_critical_task ... ok
+test config::tests::a_less_critical_task_is_never_more_urgent ... ok
+test config::tests::a_region_must_exist_and_have_an_owner_that_exists ... ok
+test config::tests::a_stack_holds_what_lies_between_its_ends ... ok
+test config::tests::a_stack_is_private_writable_memory_of_its_task ... ok
+test config::tests::a_stack_is_the_stack_of_one_task ... ok
+test config::tests::a_stack_may_end_where_the_address_space_ends ... ok
+test config::tests::a_task_may_overlap_its_own_regions ... ok
+test config::tests::a_task_sends_only_to_a_more_urgent_task ... ok
+test config::tests::every_channel_is_checked ... ok
+test config::tests::no_memory_is_written_through_one_region_and_executed_through_another ... ok
+test config::tests::no_task_reaches_into_the_kernel_or_into_another_task ... ok
+test config::tests::separate_regions_are_valid ... ok
+test config::tests::shared_memory_is_writable_only_from_the_more_critical_side ... ok
+test hmac::tests::a_key_made_ready_gives_the_same_as_the_key ... ok
+test hmac::tests::a_key_of_32_bytes_is_used_whole ... ok
+test hmac::tests::the_fifth_case_of_rfc_4231_cut_to_128_bits ... ok
+test hmac::tests::the_first_case_of_rfc_4231 ... ok
+test hmac::tests::the_fourth_case_of_rfc_4231 ... ok
+test hmac::tests::the_second_case_of_rfc_4231 ... ok
+test hmac::tests::the_third_case_of_rfc_4231 ... ok
+test idle::tests::a_machine_without_sleep_states_waits ... ok
+test idle::tests::a_task_that_waits_for_a_message_limits_the_sleep ... ok
+test idle::tests::nothing_can_run_again_unless_a_task_waits_for_a_time_or_for_its_device ... ok
+test idle::tests::the_deepest_sleep_that_ends_before_the_wake_up_time_is_chosen ... ok
+test kernel::tests::a_call_in_the_name_of_a_task_that_waits_is_ignored ... ok
+test kernel::tests::a_fault_notifies_the_supervisor_of_the_task ... ok
+test kernel::tests::a_fault_that_has_nobody_to_tell_tells_nobody ... ok
+test kernel::tests::a_fault_that_means_the_safe_state_halts_the_system ... ok
+test kernel::tests::a_faulted_task_cannot_be_revived ... ok
+test kernel::tests::a_message_ends_a_wait_before_its_time ... ok
+test kernel::tests::a_message_goes_to_a_receiver_that_waits_and_the_answer_comes_back ... ok
+test kernel::tests::a_message_that_waits_is_taken_whatever_the_time_limit ... ok
+test kernel::tests::a_message_to_a_task_that_has_faulted_fails_at_once ... ok
+test kernel::tests::a_notification_for_a_task_that_has_faulted_is_dropped ... ok
+test kernel::tests::a_notification_goes_at_once_to_a_task_that_waits_for_a_message ... ok
+test kernel::tests::a_notification_is_kept_until_the_task_asks_for_a_message ... ok
+test kernel::tests::a_notification_wakes_no_task_that_waits_for_something_else ... ok
+test kernel::tests::a_sender_waits_until_its_message_is_taken ... ok
+test kernel::tests::a_state_that_no_step_leaves_is_not_consistent ... ok
+test kernel::tests::a_step_leaves_a_consistent_state ... ok
+test kernel::tests::a_supervisor_restarts_a_task_that_has_faulted ... ok
+test kernel::tests::a_task_lets_an_interrupt_of_its_own_through_again ... ok
+test kernel::tests::a_task_restarted_with_nothing_left_starts_when_its_period_is_over ... ok
+test kernel::tests::a_task_that_answers_a_task_that_does_not_wait_for_it_is_stopped ... ok
+test kernel::tests::a_task_that_asks_for_an_interrupt_of_another_is_stopped ... ok
+test kernel::tests::a_task_that_notifies_as_no_signal_lets_it_is_stopped ... ok
+test kernel::tests::a_task_that_restarts_a_task_of_another_is_stopped ... ok
+test kernel::tests::a_task_that_sends_where_it_has_no_channel_is_stopped ... ok
+test kernel::tests::a_task_that_still_runs_when_its_budget_is_used_up_has_faulted ... ok
+test kernel::tests::a_task_that_stops_in_time_keeps_what_is_left_until_its_period_ends ... ok
+test kernel::tests::a_task_that_waits_although_it_has_a_notification_is_not_consistent ... ok
+test kernel::tests::a_task_that_waits_for_a_message_until_a_time_runs_again_at_that_time ... ok
+test kernel::tests::a_task_that_waits_where_it_has_no_channel_is_not_consistent ... ok
+test kernel::tests::a_wait_until_a_time_that_has_come_does_not_wait ... ok
+test kernel::tests::a_wait_whose_time_had_passed_or_with_a_notification_is_not_consistent ... ok
+test kernel::tests::an_interrupt_notifies_the_task_that_it_belongs_to ... ok
+test kernel::tests::an_interrupt_that_belongs_to_no_task_changes_nothing ... ok
+test kernel::tests::event_from_unknown_task_changes_nothing ... ok
+test kernel::tests::event_in_the_name_of_a_sleeping_task_is_ignored ... ok
+test kernel::tests::everyone_faulted_means_idle_forever ... ok
+test kernel::tests::faults_and_restarts_leave_a_consistent_state ... ok
+test kernel::tests::interrupts_leave_a_consistent_state ... ok
+test kernel::tests::messages_leave_a_consistent_state ... ok
+test kernel::tests::notifications_are_taken_before_a_message ... ok
+test kernel::tests::notifications_end_a_wait_before_its_time_and_are_taken_first ... ok
+test kernel::tests::notifications_leave_a_consistent_state ... ok
+test kernel::tests::sleep_call_becomes_sleep_event ... ok
+test kernel::tests::sleeping_hands_over_to_the_next_task ... ok
+test kernel::tests::sleeping_until_the_past_keeps_running ... ok
+test kernel::tests::the_call_for_an_interrupt_names_its_line ... ok
+test kernel::tests::the_call_to_restart_names_the_task ... ok
+test kernel::tests::the_calls_for_messages_name_their_partner ... ok
+test kernel::tests::the_fault_of_a_task_lets_those_continue_that_wait_for_it ... ok
+test kernel::tests::the_message_of_the_most_urgent_sender_is_taken_first ... ok
+test kernel::tests::the_processor_sleeps_while_no_task_runs_and_wakes_in_time ... ok
+test kernel::tests::the_timer_is_set_for_a_wake_up_time_that_is_before_the_end_of_the_budget ... ok
+test kernel::tests::timer_wakes_and_preempts ... ok
+test kernel::tests::unknown_call_is_a_fault ... ok
+test kernel::tests::with_nothing_left_no_call_lets_a_task_run_on_and_only_an_interrupt_is_not_its_fault ... ok
+test lms::tests::a_bit_changed_at_the_end_of_the_key_or_of_the_signature_makes_it_none ... ok
+test lms::tests::a_key_or_a_signature_of_another_length_is_refused ... ok
+test lms::tests::a_leaf_that_the_tree_does_not_have_is_refused ... ok
+test lms::tests::a_number_is_read_and_hashed_with_its_most_significant_byte_first ... ok
+test lms::tests::another_type_of_signature_or_of_tree_is_refused ... ok
+test lms::tests::the_digits_of_a_hash_and_of_its_checksum_are_four_bits_each ... ok
+test lms::tests::the_five_heights_of_the_rfc_are_known_and_no_other ... ok
+test lms::tests::the_form_of_a_key_and_a_signature_gives_the_height_and_the_leaf ... ok
+test lms::tests::the_signature_of_the_rfc_is_one_of_its_message_and_of_no_other ... ok
+test sched::tests::empty_table_idles ... ok
+test sched::tests::equal_priority_lowest_index_wins ... ok
+test sched::tests::most_urgent_runnable_wins ... ok
+test sched::tests::nothing_runnable_idles ... ok
+test sha256::tests::no_bytes_have_a_hash ... ok
+test sha256::tests::the_examples_of_the_standard_have_their_hashes ... ok
+test sha256::tests::the_padding_takes_a_block_of_its_own_when_the_last_one_is_too_full ... ok
+test task::tests::a_changed_bit_in_the_kind_is_noticed ... ok
+test task::tests::a_partner_where_none_belongs_is_noticed ... ok
+test task::tests::a_state_is_restored_as_it_was_stored ... ok
+test task::tests::a_time_where_none_belongs_is_noticed ... ok
+test timer::tests::a_wait_for_a_message_until_a_time_is_a_deadline_too ... ok
+test timer::tests::earliest_deadline_is_reported ... ok
+test timer::tests::no_sleepers_no_deadline ... ok
+test timer::tests::only_expired_sleepers_wake ... ok
+test update::tests::a_new_device_settles_on_the_system_that_it_has ... ok
+test update::tests::a_newer_system_that_is_asked_for_starts_on_trial ... ok
+test update::tests::a_system_is_good_only_if_it_was_on_trial ... ok
+test update::tests::a_system_older_than_what_may_start_does_not_start ... ok
+test update::tests::a_trial_can_be_asked_for_again_and_end_at_the_start_of_the_next ... ok
+test update::tests::a_trial_that_is_not_said_to_have_gone_well_ends_with_the_system_before ... ok
+test update::tests::a_trial_that_went_well_is_settled_on_and_the_older_system_starts_no_more ... ok
+test update::tests::nothing_is_tried_that_is_not_asked_for_not_newer_or_not_there ... ok
+test update::tests::the_system_that_was_settled_on_starts_whatever_else_is_there ... ok
+test update::tests::whatever_is_kept_said_and_there_a_start_keeps_its_promises ... ok
+test update::tests::when_the_settled_system_is_gone_the_newer_of_what_may_start_is_settled_on ... ok
+
+test result: ok. 124 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 171.87s
+
+     Running unittests src/lib.rs (target/miri/aarch64-apple-darwin/debug/build/dertos-kernel/9ca32c965ca3fd7c/out/dertos_kernel-9ca32c965ca3fd7c)
+
+running 68 tests
+test tests::a_change_is_found_when_the_image_has_been_read_to_its_end_after_it ... ok
+test tests::a_change_to_one_copy_of_what_is_kept_halts_the_system ... ok
+test tests::a_changed_bit_anywhere_in_an_image_or_its_trailer_is_noticed ... ok
+test tests::a_changed_bit_in_the_kind_of_a_state_halts_the_system ... ok
+test tests::a_changed_bit_in_the_running_task_halts_the_system ... ok
+test tests::a_faulting_task_never_runs_again ... ok
+test tests::a_message_and_its_answer_travel_between_the_registers_that_the_kernel_keeps ... ok
+test tests::a_message_and_notifications_reach_a_task_that_waits_until_a_time ... ok
+test tests::a_message_waits_in_the_registers_of_its_sender_until_it_is_taken ... ok
+test tests::a_part_that_is_later_than_the_time_between_two_is_not_made_up_for ... ok
+test tests::a_state_that_the_kernel_left_is_accepted ... ok
+test tests::a_state_that_the_scheduler_would_not_have_left_halts_the_system ... ok
+test tests::a_supervisor_is_told_of_a_fault_and_the_task_it_restarts_starts_anew ... ok
+test tests::a_system_call_made_with_a_stray_stack_pointer_is_not_carried_out ... ok
+test tests::a_system_that_is_never_checked_again_sets_no_timer_for_a_check ... ok
+test tests::a_task_is_charged_from_entry_to_entry_and_stopped_when_its_budget_is_used_up ... ok
+test tests::a_task_lets_its_interrupt_through_again_and_no_other ... ok
+test tests::a_task_resumes_with_all_the_registers_it_was_interrupted_with ... ok
+test tests::a_task_starts_where_its_code_starts ... ok
+test tests::a_task_that_notifies_as_no_signal_lets_it_is_stopped ... ok
+test tests::a_task_that_sends_where_it_has_no_channel_is_stopped ... ok
+test tests::a_task_that_waits_as_the_kernel_would_not_have_let_it_halts_the_system ... ok
+test tests::a_task_that_waits_for_a_message_although_it_has_a_notification_halts_the_system ... ok
+test tests::a_task_whose_message_failed_finds_its_registers_as_they_were ... ok
+test tests::a_task_whose_stack_pointer_has_left_its_stack_is_stopped ... ok
+test tests::a_time_that_the_kernel_would_not_have_left_halts_the_system ... ok
+test tests::a_trailer_that_changes_while_its_image_is_read_is_noticed ... ok
+test tests::a_wait_that_ends_at_its_time_leaves_the_registers_as_they_were ... ok
+test tests::an_image_with_its_length_and_checksum_is_intact ... ok
+test tests::an_interrupt_is_held_back_and_its_task_notified ... ok
+test tests::an_interrupt_that_finds_a_stray_stack_pointer_is_left_to_come_again ... ok
+test tests::an_interrupt_while_nothing_runs_wakes_its_task ... ok
+test tests::an_unknown_system_call_is_a_fault_of_the_caller ... ok
+test tests::boots_when_the_image_of_every_code_region_is_intact ... ok
+test tests::changed_registers_halt_the_system_when_they_are_needed ... ok
+test tests::changed_registers_of_a_task_that_does_not_run_halt_the_system_at_the_next_check - should panic ... ok
+test tests::each_task_starts_on_the_stack_of_its_own_region ... ok
+test tests::halts_before_a_task_is_prepared_when_an_image_has_changed - should panic ... ok
+test tests::halts_on_a_configuration_that_the_validator_refuses - should panic ... ok
+test tests::halts_on_a_fault_outside_any_task - should panic ... ok
+test tests::halts_when_a_task_cannot_start_on_its_stack - should panic ... ok
+test tests::halts_when_a_task_may_send_to_a_less_urgent_one - should panic ... ok
+test tests::halts_when_a_task_that_is_restarted_cannot_start_again - should panic ... ok
+test tests::halts_when_no_task_can_ever_run_again - should panic ... ok
+test tests::halts_when_the_only_task_that_waits_has_no_interrupt - should panic ... ok
+test tests::memory_that_holds_no_image_is_not_intact ... ok
+test tests::no_more_of_an_image_is_read_at_once_than_declared ... ok
+test tests::nothing_is_checked_again_before_its_time_has_come ... ok
+test tests::notifications_are_kept_by_the_kernel_until_the_task_asks_for_a_message ... ok
+test tests::notifications_reach_the_registers_of_a_task_that_waits_for_a_message ... ok
+test tests::registers_that_are_written_anew_need_not_be_as_they_were ... ok
+test tests::runs_what_the_core_selects_and_programs_the_timer ... ok
+test tests::the_board_is_told_how_deep_the_machine_may_sleep_whenever_no_task_runs ... ok
+test tests::the_kernel_waits_without_a_timer_while_only_a_device_can_make_a_task_run ... ok
+test tests::the_mirror_of_how_far_the_check_has_come_is_every_bit_of_it_inverted ... ok
+test tests::the_mirror_of_the_tables_shows_where_each_is_and_how_long ... ok
+test tests::the_mirror_of_what_is_kept_of_a_task_has_every_bit_inverted ... ok
+test tests::the_regions_of_a_task_are_those_it_owns ... ok
+test tests::the_stack_may_be_used_up_to_both_ends ... ok
+test tests::the_system_stops_when_the_fault_of_a_task_means_the_safe_state - should panic ... ok
+test tests::the_time_of_a_call_is_two_words_low_half_first ... ok
+test tests::the_time_to_the_next_part_counts_from_when_the_last_one_was_due ... ok
+test tests::the_timer_is_set_for_the_next_check_or_for_a_task_that_is_due_before ... ok
+test tests::the_timer_preempts_a_less_urgent_task ... ok
+test twice::tests::a_changed_bit_in_either_copy_is_noticed ... ok
+test twice::tests::a_value_is_read_as_it_was_written ... ok
+test twice::tests::copies_that_have_become_the_same_are_noticed ... ok
+test twice::tests::the_mirror_of_a_number_has_every_bit_inverted ... ok
+
+test result: ok. 68 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 232.55s
+
+   Doc-tests dertos_arch_cortex_m
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dertos_arch_riscv32
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dertos_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests dertos_kernel
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+== kani ==
+$ cargo kani -p dertos-arch-cortex-m -p dertos-arch-riscv32 -p dertos-model --jobs 4 --output-format terse
+Kani Rust Verifier 0.68.0 (cargo plugin)
+CBMC 6.11.0
+   Compiling dertos-arch-cortex-m v0.0.0 (<work tree>/crates/dertos-arch-cortex-m)
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+warning: use of an unstable feature
+ --> <crate attribute>:1:12
+  |
+1 | #![feature(register_tool)]
+  |            ^^^^^^^^^^^^^
+  |
+  = note: requested on the command line with `--force-warn unstable-features`
+
+   Compiling dertos-kernel v0.0.0 (<work tree>/crates/dertos-kernel)
+warning: use of an unstable feature
+ --> <crate attribute>:1:12
+  |
+1 | #![feature(register_tool)]
+  |            ^^^^^^^^^^^^^
+  |
+  = note: requested on the command line with `--force-warn unstable-features`
+
+warning: use of an unstable feature
+ --> <crate attribute>:1:12
+  |
+1 | #![feature(register_tool)]
+  |            ^^^^^^^^^^^^^
+  |
+  = note: requested on the command line with `--force-warn unstable-features`
+
+warning: Found the following unsupported constructs:
+             - caller_location (1)
+             - foreign function (1)
+         
+         Verification will fail if one or more of these constructs is reachable.
+         See https://model-checking.github.io/kani/rust-feature-support.html for more details.
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.11s
+   Compiling dertos-arch-riscv32 v0.0.0 (<work tree>/crates/dertos-arch-riscv32)
+warning: use of an unstable feature
+ --> <crate attribute>:1:12
+  |
+1 | #![feature(register_tool)]
+  |            ^^^^^^^^^^^^^
+  |
+  = note: requested on the command line with `--force-warn unstable-features`
+
+warning: use of an unstable feature
+ --> <crate attribute>:1:12
+  |
+1 | #![feature(register_tool)]
+  |            ^^^^^^^^^^^^^
+  |
+  = note: requested on the command line with `--force-warn unstable-features`
+
+warning: use of an unstable feature
+ --> <crate attribute>:1:12
+  |
+1 | #![feature(register_tool)]
+  |            ^^^^^^^^^^^^^
+  |
+  = note: requested on the command line with `--force-warn unstable-features`
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.38s
+   Compiling dertos-model v0.0.0 (<work tree>/crates/dertos-model)
+warning: use of an unstable feature
+ --> <crate attribute>:1:12
+  |
+1 | #![feature(register_tool)]
+  |            ^^^^^^^^^^^^^
+  |
+  = note: requested on the command line with `--force-warn unstable-features`
+
+warning: use of an unstable feature
+ --> <crate attribute>:1:12
+  |
+1 | #![feature(register_tool)]
+  |            ^^^^^^^^^^^^^
+  |
+  = note: requested on the command line with `--force-warn unstable-features`
+
+warning: Found the following unsupported constructs:
+             - caller_location (1)
+             - foreign function (1)
+         
+         Verification will fail if one or more of these constructs is reachable.
+         See https://model-checking.github.io/kani/rust-feature-support.html for more details.
+
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.06s
+Thread 0: Checking harness systick::proofs::elapsed_never_fails_and_is_zero_while_stopped...
+Thread 1: Checking harness mpu::v7::proofs::no_region_is_writable_and_executable...
+Thread 3: Checking harness proofs::syscall_agrees_with_model...
+Thread 0: 
+VERIFICATION RESULT:
+ ** 0 of 1 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.015916875s
+
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 14 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.06673767s
+
+Thread 0: Checking harness systick::proofs::elapsed_is_bounded_and_monotonic...
+Thread 1: Checking harness mpu::v7::proofs::encode_region_is_exact...
+Thread 0: 
+VERIFICATION RESULT:
+ ** 0 of 5 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.08608921s
+
+Thread 3: 
+VERIFICATION RESULT:
+ ** 0 of 172 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.21656263s
+
+Thread 3: Checking harness proofs::a_state_is_kept_as_the_model_says_and_nothing_else_is_taken_for_one...
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 38 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.28405115s
+
+Thread 1: Checking harness mpu::v8::proofs::no_region_is_writable_and_executable...
+Thread 3: 
+VERIFICATION RESULT:
+ ** 0 of 75 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.29336548s
+
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 14 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.05511783s
+
+Thread 0: Checking harness systick::proofs::ticks_until_is_in_range_and_never_late...
+Thread 1: Checking harness mpu::v8::proofs::encode_region_is_exact...
+Thread 0: 
+VERIFICATION RESULT:
+ ** 0 of 8 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.14750966s
+
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 35 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.21642634s
+
+Thread 0: Checking harness plic::proofs::sources_have_bits_of_their_own_in_registers_that_exist...
+Thread 0: 
+VERIFICATION RESULT:
+ ** 0 of 56 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.050936878s
+
+Thread 1: Checking harness nvic::proofs::the_active_line_is_one_that_has_a_bit...
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 26 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.04869575s
+
+Thread 2: Checking harness proofs::apply_agrees_with_model_on_a_fault...
+Thread 0: Checking harness pmp::proofs::no_region_is_writable_and_executable...
+Thread 0: 
+VERIFICATION RESULT:
+ ** 0 of 13 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.060450416s
+
+Thread 1: Checking harness nvic::proofs::lines_have_bits_of_their_own_in_registers_that_exist...
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 56 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.058109663s
+
+Thread 0: Checking harness pmp::proofs::encode_region_is_exact...
+Thread 3: Checking harness proofs::consistent_agrees_with_model...
+Thread 1: Checking harness rtc::proofs::the_alarm_is_reached_exactly_at_the_wake_up...
+Thread 0: 
+VERIFICATION RESULT:
+ ** 0 of 31 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.19569387s
+
+Thread 0: Checking harness checksum::proofs::checksum_agrees_with_model...
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 42 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.70081013s
+
+Thread 1: Checking harness rtc::proofs::counting_and_reaching_agree_with_the_distance...
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 4 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.6806568s
+
+Thread 1: Checking harness rtc::proofs::the_alarm_is_never_late_and_never_far...
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 30 failed
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.1429493s
+
+Thread 0: 
+VERIFICATION RESULT:
+ ** 0 of 101 failed (1 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 1.3736978s
+
+Thread 1: Checking harness checksum::proofs::with_agrees_with_model...
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 53 failed (1 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 0.28390646s
+
+Thread 0: Checking harness config::proofs::stack_holds_agrees_with_model...
+Thread 1: Checking harness proofs::bill_agrees_with_model...
+Thread 0: 
+VERIFICATION RESULT:
+ ** 0 of 253 failed (1 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 4.0224805s
+
+Thread 0: Checking harness config::proofs::validate_agrees_with_model...
+Thread 3: 
+VERIFICATION RESULT:
+ ** 0 of 801 failed (1 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 22.940235s
+
+Thread 3: Checking harness proofs::apply_agrees_with_model_on_a_restart...
+Thread 2: 
+VERIFICATION RESULT:
+ ** 0 of 2154 failed (33 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 98.14482s
+
+Thread 2: Checking harness proofs::apply_agrees_with_model_on_a_sleep...
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 1170 failed (4 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 112.95463s
+
+Thread 1: Checking harness proofs::wake_expired_agrees_with_model...
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 583 failed (4 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 6.02916s
+
+Thread 1: Checking harness proofs::next_deadline_agrees_with_model...
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 290 failed (1 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 13.277346s
+
+Thread 1: Checking harness proofs::pick_next_agrees_with_model...
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 406 failed (1 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 6.788528s
+
+Thread 1: Checking harness update::proofs::start_agrees_with_model...
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 316 failed (1 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 1.6108978s
+
+Thread 1: Checking harness proofs::decide_agrees_with_model...
+Thread 2: 
+VERIFICATION RESULT:
+ ** 0 of 2154 failed (41 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 54.167538s
+
+Thread 2: Checking harness proofs::rest_agrees_with_model...
+Thread 2: 
+VERIFICATION RESULT:
+ ** 0 of 736 failed (2 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 42.843884s
+
+Thread 2: Checking harness proofs::expiry_agrees_with_model...
+Thread 2: 
+VERIFICATION RESULT:
+ ** 0 of 337 failed (1 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 10.593818s
+
+Thread 2: Checking harness proofs::apply_agrees_with_model_on_an_interrupt...
+Thread 3: 
+VERIFICATION RESULT:
+ ** 0 of 2037 failed (27 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 250.67896s
+
+Thread 3: Checking harness proofs::apply_agrees_with_model_on_an_interrupt_let_through...
+Thread 2: 
+VERIFICATION RESULT:
+ ** 0 of 2156 failed (38 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 85.09578s
+
+Thread 2: Checking harness proofs::apply_agrees_with_model_on_a_notification...
+Thread 0: 
+VERIFICATION RESULT:
+ ** 0 of 1062 failed (1 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 296.14633s
+
+Thread 0: Checking harness proofs::apply_agrees_with_model_on_an_answer...
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 2689 failed (38 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 159.28416s
+
+Thread 1: Checking harness proofs::apply_agrees_with_model_on_a_message_asked_for...
+Thread 3: 
+VERIFICATION RESULT:
+ ** 0 of 2156 failed (31 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 128.98692s
+
+Thread 3: Checking harness proofs::apply_agrees_with_model_on_a_message_sent...
+Thread 1: 
+VERIFICATION RESULT:
+ ** 0 of 2161 failed (32 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 104.33714s
+
+Thread 0: 
+VERIFICATION RESULT:
+ ** 0 of 2154 failed (31 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 123.53661s
+
+Thread 2: 
+VERIFICATION RESULT:
+ ** 0 of 2156 failed (31 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 153.73924s
+
+Thread 3: 
+VERIFICATION RESULT:
+ ** 0 of 2155 failed (27 unreachable)
+
+VERIFICATION:- SUCCESSFUL
+Verification Time: 121.14205s
+
+Manual Harness Summary:
+Complete - 39 successfully verified harnesses, 0 failures, 39 total.
+
+== extract-check ==
+$ ~/.local/share/dertos-tools/aeneas/charon/bin/charon cargo --preset=aeneas --dest-file=<work tree>/target/extract/dertos_core.llbc
+   Compiling dertos-core v0.0.0 (<work tree>/crates/dertos-core)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.97s
+$ ~/.local/share/dertos-tools/aeneas/bin/aeneas -backend lean <work tree>/target/extract/dertos_core.llbc -dest <work tree>/target/extract/lean
+[Info ] Imported: <work tree>/target/extract/dertos_core.llbc
+
+
+
+
+
+Applied prepasses:  [################################################] 218/218 ✔️
+Translated globals:  [#################################################] 38/38 ✔️
+Translated opaque functions:  [########################################] 17/17 ✔️
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Translated transparent functions:  [#################################] 173/173 ✔️
+Translated trait declarations:  [########################################] 5/5 ✔️
+Translated trait impls:  [##############################---------------] 43/64 ✔️
+
+Post-processed translated opaque functions:  [#########################] 17/17 ✔️
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Post-processed translated transparent functions:  [##################] 173/173 ✔️
+[Info ] Generated: <work tree>/target/extract/lean/DertosCore.lean
+[Info ] Total execution time: 11.460488 seconds
+$ diff -r <work tree>/proofs/DeRTOS/Extracted <work tree>/target/extract/lean
+
+== lean ==
+$ lake build
+ℹ [3661/3665] Replayed DeRTOS.Audit
+info: DeRTOS/Audit.lean:52:0: axiom audit: 2672 theorems depend only on [propext, Classical.choice, Quot.sound]
+info: DeRTOS/Audit.lean:64:0: specification audit: 279 declarations use only types of the generated code
+Build completed successfully (3665 jobs).
+
+== qemu ==
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv8m.main-none-eabi --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.39s
+mps2-an505 schedule: as expected
+mps2-an505 forged: as expected
+mps2-an505 relisted: as expected
+mps2-an505 faults: as expected
+mps2-an505 isolation: as expected
+mps2-an505 ipc: as expected
+mps2-an505 notify: as expected
+mps2-an505 irq: as expected
+mps2-an505 supervisor: as expected
+mps2-an505 sleep: as expected
+mps2-an505 budget: as expected
+mps2-an505 timeout: as expected
+mps2-an505 image: as expected
+mps2-an505 check: as expected
+mps2-an505 selftest: as expected
+mps2-an505 keys: as expected
+mps2-an505 update: as expected
+mps2-an505 misplaced: as expected
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target thumbv7em-none-eabi --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.13s
+mps2-an386 schedule: as expected
+mps2-an386 forged: as expected
+mps2-an386 relisted: as expected
+mps2-an386 faults: as expected
+mps2-an386 isolation: as expected
+mps2-an386 ipc: as expected
+mps2-an386 notify: as expected
+mps2-an386 irq: as expected
+mps2-an386 supervisor: as expected
+mps2-an386 sleep: as expected
+mps2-an386 budget: as expected
+mps2-an386 timeout: as expected
+mps2-an386 image: as expected
+mps2-an386 check: as expected
+mps2-an386 selftest: as expected
+mps2-an386 keys: as expected
+mps2-an386 update: as expected
+mps2-an386 misplaced: as expected
+$ cargo build --release -p dertos-board-qemu -p dertos-qemu-tasks --target riscv32imac-unknown-none-elf --config target.'cfg(target_os = "none")'.rustflags=["--emit=llvm-ir"]
+    Finished `release` profile [optimized + debuginfo] target(s) in 0.13s
+riscv32-virt schedule: as expected
+riscv32-virt forged: as expected
+riscv32-virt relisted: as expected
+riscv32-virt faults: as expected
+riscv32-virt isolation: as expected
+riscv32-virt ipc: as expected
+riscv32-virt notify: as expected
+riscv32-virt irq: as expected
+riscv32-virt supervisor: as expected
+riscv32-virt sleep: as expected
+riscv32-virt budget: as expected
+riscv32-virt timeout: as expected
+riscv32-virt image: as expected
+riscv32-virt check: as expected
+riscv32-virt selftest: as expected
+riscv32-virt keys: as expected
+riscv32-virt update: as expected
+riscv32-virt misplaced: as expected
+
+==== stage: images, tests and proofs: 991 s ====
+
+All checks passed. Seconds: fmt 0, tools 0, deny 1, lint 20, rustdoc 1, tasks 0, core-surface 0, trace 0, seeds 0, documents 0, constructs 0, build 26, qualifiable 27, size 1, stack 6, certified 4, hoisted 8, reproducible 16, test 40, coverage 48, miri 172, kani 536, extract-check 13, lean 6, qemu 135.
