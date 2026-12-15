@@ -1,0 +1,17 @@
+[package]
+name = "dertos-qemu-keys"
+description = "The key of a device, kept by one task of a DeRTOS system, which answers others with HMAC tags"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+dertos-core = { path = "../../../crates/dertos-core" }
+
+[build-dependencies]
+dertos-config = { path = "../../../crates/dertos-config" }
+
+[lints]
+workspace = true

@@ -15,7 +15,7 @@ const OUTER: u8 = 0x5C;
 
 /// The hash, not yet finished, of a block: `key` filled up with zeros,
 /// every byte joined with `pad` by exclusive or.
-fn keyed(key: &[u8; 32], pad: u8) -> Hash {
+fn block(key: &[u8; 32], pad: u8) -> Hash {
     let mut hash = sha256::NONE;
     let mut i = 0;
     while i < 32 {
@@ -29,6 +29,52 @@ fn keyed(key: &[u8; 32], pad: u8) -> Hash {
     hash
 }
 
+/// A key made ready for HMAC: the hashes, not yet finished, of its block
+/// joined with each pad. RFC 2104 (section 4) suggests keeping these, so
+/// that each message costs two blocks fewer.
+#[derive(Clone, Copy)]
+pub struct Keyed {
+    /// The hash of the key's block joined with the inner pad.
+    inner: Hash,
+    /// The hash of the key's block joined with the outer pad.
+    outer: Hash,
+}
+
+/// `key` made ready for HMAC.
+///
+/// Proven in `proofs/DeRTOS/Proofs/Hmac.lean`.
+// IMPLEMENTS: REQ-MAC-001
+// IMPLEMENTS: REQ-KRN-001
+pub fn keyed(key: &[u8; 32]) -> Keyed {
+    Keyed {
+        inner: block(key, INNER),
+        outer: block(key, OUTER),
+    }
+}
+
+/// HMAC-SHA-256 of `message` with the key that `keyed` was made of, for
+/// every message of fewer than 2^61 - 64 bytes.
+///
+/// Proven in `proofs/DeRTOS/Proofs/Hmac.lean`.
+// IMPLEMENTS: REQ-MAC-001
+// IMPLEMENTS: REQ-KRN-001
+pub fn mac(keyed: &Keyed, message: &[u8]) -> [u8; 32] {
+    let mut inner = keyed.inner;
+    let mut i = 0;
+    while i < message.len() {
+        inner = sha256::with(inner, message[i]);
+        i += 1;
+    }
+    let inner = sha256::finish(inner);
+    let mut outer = keyed.outer;
+    let mut i = 0;
+    while i < 32 {
+        outer = sha256::with(outer, inner[i]);
+        i += 1;
+    }
+    sha256::finish(outer)
+}
+
 /// HMAC-SHA-256 of `message` with `key`, for every message of fewer than
 /// 2^61 - 64 bytes.
 ///
@@ -36,20 +82,7 @@ fn keyed(key: &[u8; 32], pad: u8) -> Hash {
 // IMPLEMENTS: REQ-MAC-001
 // IMPLEMENTS: REQ-KRN-001
 pub fn hmac(key: &[u8; 32], message: &[u8]) -> [u8; 32] {
-    let mut inner = keyed(key, INNER);
-    let mut i = 0;
-    while i < message.len() {
-        inner = sha256::with(inner, message[i]);
-        i += 1;
-    }
-    let inner = sha256::finish(inner);
-    let mut outer = keyed(key, OUTER);
-    let mut i = 0;
-    while i < 32 {
-        outer = sha256::with(outer, inner[i]);
-        i += 1;
-    }
-    sha256::finish(outer)
+    mac(&keyed(key), message)
 }
 
 #[cfg(test)]
@@ -111,6 +144,16 @@ mod tests {
     fn the_fifth_case_of_rfc_4231_cut_to_128_bits() {
         let tag = hmac(&key(&[0x0C; 20]), b"Test With Truncation");
         assert_eq!(tag[..16], bytes::<16>("a3b6167473100ee06e0c796c2955552b"));
+    }
+
+    // TESTS: REQ-MAC-001
+    #[test]
+    fn a_key_made_ready_gives_the_same_as_the_key() {
+        let key = key(b"Jefe");
+        let ready = keyed(&key);
+        for message in [&b""[..], b"what do ya want for nothing?", &[0x5A; 200]] {
+            assert_eq!(mac(&ready, message), hmac(&key, message));
+        }
     }
 
     // TESTS: REQ-MAC-001

@@ -42,8 +42,8 @@ about a real device.
 
 | | |
 |---|---|
-| Argument | The core is 31 public functions of safe Rust without dependencies. Each is translated to Lean and proven against a specification, for every input, with no run-time error |
-| Evidence | The 45 requirements with a proof, REQ-KRN-001 first; 2650 theorems, none resting on more than Lean's three axioms; no specification calls the code it specifies |
+| Argument | The core is 33 public functions of safe Rust without dependencies. Each is translated to Lean and proven against a specification, for every input, with no run-time error |
+| Evidence | The 45 requirements with a proof, REQ-KRN-001 first; 2669 theorems, none resting on more than Lean's three axioms; no specification calls the code it specifies |
 | Check | `cargo xtask lean`, `cargo xtask extract-check`, `cargo xtask core-surface` |
 | Rests on | Lean's checker; the translation by Charon and Aeneas (`docs/verification/trusted-base.md`) |
 | Open | Nothing known |
@@ -63,7 +63,7 @@ about a real device.
 | | |
 |---|---|
 | Argument | The compiler is not qualified. The compiled core is compared with a separately written model on each target, the settings are fixed, builds repeat, and the compiler's known faults were reviewed against what the code uses. The compiler's own tests and those of its `core` library are run, the second for the targets. Every kind of syntax in the shipped code has a test that runs on each target, or a reason for none |
-| Evidence | REQ-PORT-001; 3 046 710 cases agree on each of three emulated processors, and on a real Cortex-M33 when run by hand (REQ-PORT-002, ADR 0032); `docs/verification/compiler.md` |
+| Evidence | REQ-PORT-001; 3 046 903 cases agree on each of three emulated processors, and on a real Cortex-M33 when run by hand (REQ-PORT-002, ADR 0032); `docs/verification/compiler.md` |
 | Check | `cargo xtask qemu` (scenario `selftest`), `cargo xtask kani`, `cargo xtask test`, `cargo xtask reproducible`, `cargo xtask tools`, `cargo xtask hoisted`, `cargo xtask constructs` |
 | Rests on | The cases that run. The model being wrong in the same way is unlikely, not excluded |
 | Open | One known fault of the pinned compiler gives wrong code for the targets with other settings. A second, found by this project on 2026-12-09, gives wrong code for RISC-V with these settings, for multiplications of a form that no program of DeRTOS has; every build is searched for the form (`cargo xtask hoisted`, SM-R9), and its cause is not known. The core inside a kernel image is translated separately from the core inside `selftest`. A product that needs a qualified compiler has a step of its own (SM-R3). Planned: the project qualifies its tools itself, and for the core checks the machine code (ADR 0031) |
@@ -93,7 +93,7 @@ about a real device.
 | | |
 |---|---|
 | Argument | Memory: the protection unit holds the regions of the task that runs and no others. Messages and notifications: only along what the description allows, and a task that tries otherwise is stopped. Time: the most urgent task runs, a task with a budget gets no more, and a wake-up is never late by the kernel's doing. Faults: a task that misbehaves is stopped, only that task, and runs again only if its supervisor restarts it |
-| Evidence | REQ-MPU-005, REQ-SCHED-001, REQ-SCHED-002, REQ-TIME-001, REQ-TIME-002, REQ-SYS-001, REQ-IPC-001 to REQ-IPC-007, REQ-NTF-001 to REQ-NTF-004, REQ-IRQ-001 to REQ-IRQ-003, REQ-BUD-001 to REQ-BUD-004, REQ-FLT-001 to REQ-FLT-003, REQ-SUP-001 to REQ-SUP-003, REQ-KRN-002; scenarios `isolation`, `ipc`, `notify`, `irq`, `budget`, `timeout`, `faults`, `supervisor`. Tasks have no unsafe code |
+| Evidence | REQ-MPU-005, REQ-SCHED-001, REQ-SCHED-002, REQ-TIME-001, REQ-TIME-002, REQ-SYS-001, REQ-IPC-001 to REQ-IPC-007, REQ-NTF-001 to REQ-NTF-004, REQ-IRQ-001 to REQ-IRQ-003, REQ-BUD-001 to REQ-BUD-004, REQ-FLT-001 to REQ-FLT-003, REQ-SUP-001 to REQ-SUP-003, REQ-KRN-002, REQ-KEY-001; scenarios `isolation`, `ipc`, `notify`, `irq`, `budget`, `timeout`, `faults`, `supervisor`, `keys` (a device's key read by one task only). Tasks have no unsafe code |
 | Check | `cargo xtask lean`, `cargo xtask qemu`, `cargo xtask tasks` |
 | Rests on | C1 to C4. That a property of one kernel entry holds for ever needs the shell to pass each entry what the entry before left (`docs/verification/assumptions.md`) |
 | Open | No more than a budget in a period is argued, not one theorem (ADR 0020). Whether the budgets of a system fit its deadlines is nobody's calculation (SM-D2). A task without a budget that hangs is found only by another task or a watchdog |
@@ -116,7 +116,7 @@ about a real device.
 | Evidence | REQ-SHA-001, REQ-LMS-001, REQ-BOOT-001 to REQ-BOOT-008, REQ-UPD-001 to REQ-UPD-004; scenario `update` and the tampered runs `forged`, `relisted`, `misplaced`; bits changed in images, list and signature: all refused (ADR 0029) |
 | Check | `cargo xtask lean`, `cargo xtask qemu`, `cargo xtask inject`, `cargo xtask deep` |
 | Rests on | The strength of SHA-256 and LMS; a key that is kept as SM-R5 says; the conditions on the first stage and its words (SM-B16, SM-B17) |
-| Open | The chip can protect the first stage against writing, which the product sets and code with the kernel's rights can take back (ADR 0040, SM-B16); nothing checks the first stage, and nothing protects the words it keeps (a log of records with a checksum, each written twice, ADR 0037); nothing installs a whole system; no place for secrets (SM-P7, SM-P8). THR-06 is partly open, THR-07 open |
+| Open | The chip can protect the first stage against writing, which the product sets and code with the kernel's rights can take back (ADR 0040, SM-B16); nothing checks the first stage, and nothing protects the words it keeps (a log of records with a checksum, each written twice, ADR 0037); nothing installs a whole system; a device's key is kept from every task but one (ADR 0047), not from the first stage, the kernel or a debug probe (SM-P7, SM-P8). THR-06 and THR-07 are partly open |
 
 ### C9. The processor sleeps as deep as allowed and wakes in time
 

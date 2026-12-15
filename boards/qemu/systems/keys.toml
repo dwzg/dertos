@@ -1,0 +1,26 @@
+# The tasks of the `keys` scenario (tasks/src/bin/keys-*.rs). The keeper has
+# the device's key, the page of flash in which it lies. The asker may send to
+# the keeper and gets tags. The snoop may not, and reads the page itself.
+
+[[task]]
+name = "keeper"
+priority = 0
+criticality = 0
+stack = 2048
+code = 8192
+devices = [{ device = "key" }]
+
+[[task]]
+name = "asker"
+priority = 1
+criticality = 0
+stack = 2048
+code = 8192
+sends = ["keeper"]
+
+[[task]]
+name = "snoops"
+priority = 2
+criticality = 0
+stack = 2048
+code = 8192

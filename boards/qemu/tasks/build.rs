@@ -17,6 +17,32 @@ use std::{env, fs};
 )]
 mod layout;
 
+/// For the scenario `keys`: two messages, each with the tag that the task
+/// `asker` must get for it, and the tag of the first if another task had
+/// said it, made here with the key that the boards are given. The task
+/// then compares and computes nothing, which takes a millisecond on the
+/// device and none in an emulator.
+fn tagged(names: &[String]) -> String {
+    let number = |name: &str| {
+        let found = names.iter().position(|named| named == name);
+        found.expect("the scenario `keys` has the task")
+    };
+    let key = dertos_core::hmac::keyed(&dertos_qemu_keys::TEST);
+    let tag = |from, message| dertos_qemu_keys::tag(&key, from, message);
+    let said: [[u32; 4]; 2] = [
+        [0x0123_4567, 0x89AB_CDEF, 0, 1],
+        [0x0123_4567, 0x89AB_CDEF, 0, 2],
+    ];
+    let tagged = said.map(|message| (message, tag(number("asker"), message)));
+    let other = tag(number("snoops"), said[0]);
+    format!(
+        "/// Two messages, each with the tag that the asker must get for it.\n\
+         pub const TAGGED: [([u32; 4], [u32; 4]); 2] = {tagged:?};\n\
+         /// The tag of the first message, had the snoop said it.\n\
+         pub const NOT_OWN: [u32; 4] = {other:?};\n"
+    )
+}
+
 fn main() {
     let board = layout::board();
     // The scenarios of one board alone are binaries that only the feature
@@ -38,7 +64,10 @@ fn main() {
             let constant = name.to_uppercase();
             format!("/// Task `{name}`.\npub const {constant}: usize = {tid};\n")
         };
-        let numbers: String = system.names.iter().enumerate().map(number).collect();
+        let mut numbers: String = system.names.iter().enumerate().map(number).collect();
+        if scenario == "keys" {
+            numbers += &tagged(&system.names);
+        }
         fs::write(out.join(format!("{scenario}.rs")), numbers)
             .expect("the numbers of the tasks can be written");
         // The linker script for tasks includes `memory.x`: the code region

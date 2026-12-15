@@ -46,8 +46,8 @@ The same scenarios give the same trace on all three architectures.
   check of a signature, and which system starts after an update.
 - **Model-checked and tested, not proven**: the shell, and with it the step
   from the configuration to the registers of the protection unit.
-- **Not there yet**: measured currents, tests of the memory, a way to
-  receive a whole system. The key on the boards is a public test key.
+- **Not there yet**: measured currents, a way to receive a whole system.
+  The keys on the boards are public test keys.
 
 Requirements, code, proofs and tests are tied together by checks that fail
 when one changes without the others, and the checks are themselves tested
@@ -64,7 +64,7 @@ evidence and with what is open.
 | 4 | Energy | the sleep decision is done; on the board the chip sleeps in Stop with its clock on the crystal (ADR 0036); no current measured |
 | 5 | Safety mechanisms | done as far as an emulator allows |
 | 6 | Security: signed start, updates | done as far as an emulator allows |
-| 7 | Sensor stack: drivers, one industrial protocol, keys for one task | begun: a temperature and humidity sensor on the board (ADR 0035), HMAC proven for the key service (ADR 0046); protocol: Modbus RTU |
+| 7 | Sensor stack: drivers, one industrial protocol, keys for one task | begun: a temperature and humidity sensor on the board (ADR 0035), HMAC proven, a key that one task keeps (ADR 0046, 0047); protocol: Modbus RTU |
 | 8 | Assurance: proof audit, safety manual, assurance case | first versions; a second pass after hardware |
 | 9 | Tool qualification (ADR 0031) | the plan is written; the compiler is validated where we use it; research on proving the machine code itself is paused |
 | | Real hardware: a board, measurements, watchdog | begun: twenty scenarios run on an STM32U575 (ADR 0032), with a watchdog that a task feeds (ADR 0034) and whose clock it compares with the kernel's (ADR 0039), a sensor on its I2C bus (ADR 0035), sleep in Stop (ADR 0036), words kept in flash (ADR 0037) and RAM that the chip checks (ADR 0045) |

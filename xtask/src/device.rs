@@ -82,6 +82,7 @@ const ON_DEVICE: &[&str] = &[
     "image",
     "check",
     "selftest",
+    "keys",
     layout::UPDATE.0,
 ];
 
@@ -406,7 +407,7 @@ fn hex(pieces: &[(u32, Vec<u8>)]) -> String {
 /// its signature, erased pages where the first stage keeps its words and
 /// over the head of the second place, as on a new device (ADR 0037), and
 /// the system that the scenario of an update has received, whose list is
-/// in that head.
+/// in that head, and the device's key, which is there too (ADR 0047).
 fn flash(scenario: &str, system: &Loaded) -> Result {
     let (board, laid_out) = (&DEVICE, DEVICE.laid_out());
     let (kept, size) = laid_out.kept();
@@ -416,7 +417,7 @@ fn flash(scenario: &str, system: &Loaded) -> Result {
         (kept, vec![ERASED; usize::try_from(size)?]),
         (system.list.1, fs::read(&system.list.0)?),
     ];
-    for (file, address) in &system.received {
+    for (file, address) in system.received.iter().chain([&system.key]) {
         let bytes = fs::read(file)?;
         let offset = usize::try_from(address.wrapping_sub(head))?;
         match second.get_mut(offset..offset.saturating_add(bytes.len())) {

@@ -1370,10 +1370,10 @@ def sha256.NONE : sha256.Hash :=
   let a := Array.repeat 64#usize 0#u8
   { state := sha256.INITIAL, block := a, length := 0#u64 }
 
-/-- [dertos_core::hmac::keyed]: loop body 0:
+/-- [dertos_core::hmac::block]: loop body 0:
     Source: 'crates/dertos-core/src/hmac.rs', lines 21:4-24:5 -/
 @[rust_loop_body]
-def hmac.keyed_loop0.body
+def hmac.block_loop0.body
   (key : Array Std.U8 32#usize) (pad : Std.U8) (hash : sha256.Hash)
   (i : Std.Usize) :
   Result (ControlFlow (sha256.Hash × Std.Usize) (sha256.Hash × Std.Usize))
@@ -1387,22 +1387,22 @@ def hmac.keyed_loop0.body
     ok (cont (hash1, i3))
   else ok (done (hash, i))
 
-/-- [dertos_core::hmac::keyed]: loop 0:
+/-- [dertos_core::hmac::block]: loop 0:
     Source: 'crates/dertos-core/src/hmac.rs', lines 21:4-24:5 -/
 @[rust_loop]
-def hmac.keyed_loop0
+def hmac.block_loop0
   (key : Array Std.U8 32#usize) (pad : Std.U8) (hash : sha256.Hash)
   (i : Std.Usize) :
   Result (sha256.Hash × Std.Usize)
   := do
   loop
-    (fun (hash1, i1) => hmac.keyed_loop0.body key pad hash1 i1)
+    (fun (hash1, i1) => hmac.block_loop0.body key pad hash1 i1)
     (hash, i)
 
-/-- [dertos_core::hmac::keyed]: loop body 1:
+/-- [dertos_core::hmac::block]: loop body 1:
     Source: 'crates/dertos-core/src/hmac.rs', lines 25:4-28:5 -/
 @[rust_loop_body]
-def hmac.keyed_loop1.body
+def hmac.block_loop1.body
   (pad : Std.U8) (hash : sha256.Hash) (i : Std.Usize) :
   Result (ControlFlow (sha256.Hash × Std.Usize) sha256.Hash)
   := do
@@ -1413,23 +1413,59 @@ def hmac.keyed_loop1.body
     ok (cont (hash1, i1))
   else ok (done hash)
 
-/-- [dertos_core::hmac::keyed]: loop 1:
+/-- [dertos_core::hmac::block]: loop 1:
     Source: 'crates/dertos-core/src/hmac.rs', lines 25:4-28:5 -/
 @[rust_loop]
-def hmac.keyed_loop1
+def hmac.block_loop1
   (pad : Std.U8) (hash : sha256.Hash) (i : Std.Usize) :
   Result sha256.Hash
   := do
   loop
-    (fun (hash1, i1) => hmac.keyed_loop1.body pad hash1 i1)
+    (fun (hash1, i1) => hmac.block_loop1.body pad hash1 i1)
     (hash, i)
 
-/-- [dertos_core::hmac::keyed]:
+/-- [dertos_core::hmac::block]:
     Source: 'crates/dertos-core/src/hmac.rs', lines 18:0-30:1 -/
-def hmac.keyed
+def hmac.block
   (key : Array Std.U8 32#usize) (pad : Std.U8) : Result sha256.Hash := do
-  let (hash, i) ← hmac.keyed_loop0 key pad sha256.NONE 0#usize
-  hmac.keyed_loop1 pad hash i
+  let (hash, i) ← hmac.block_loop0 key pad sha256.NONE 0#usize
+  hmac.block_loop1 pad hash i
+
+/-- [dertos_core::hmac::Keyed]
+    Source: 'crates/dertos-core/src/hmac.rs', lines 36:0-41:1
+    Visibility: public -/
+structure hmac.Keyed where
+  inner : sha256.Hash
+  outer : sha256.Hash
+
+/-- [dertos_core::hmac::{impl core::clone::Clone for dertos_core::hmac::Keyed}::clone]:
+    Source: 'crates/dertos-core/src/hmac.rs', lines 35:9-35:14
+    Visibility: public -/
+def hmac.Keyed.Insts.CoreCloneClone.clone
+  (self : hmac.Keyed) : Result hmac.Keyed := do
+  ok self
+
+/-- Trait implementation: [dertos_core::hmac::{impl core::clone::Clone for dertos_core::hmac::Keyed}]
+    Source: 'crates/dertos-core/src/hmac.rs', lines 35:9-35:14 -/
+@[reducible]
+def hmac.Keyed.Insts.CoreCloneClone : core.clone.Clone hmac.Keyed := {
+  clone := hmac.Keyed.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [dertos_core::hmac::{impl core::marker::Copy for dertos_core::hmac::Keyed}]
+    Source: 'crates/dertos-core/src/hmac.rs', lines 35:16-35:20 -/
+@[reducible]
+def hmac.Keyed.Insts.CoreMarkerCopy : core.marker.Copy hmac.Keyed := {
+  cloneInst := hmac.Keyed.Insts.CoreCloneClone
+}
+
+/-- [dertos_core::hmac::keyed]:
+    Source: 'crates/dertos-core/src/hmac.rs', lines 48:0-53:1
+    Visibility: public -/
+def hmac.keyed (key : Array Std.U8 32#usize) : Result hmac.Keyed := do
+  let h ← hmac.block key hmac.INNER
+  let h1 ← hmac.block key hmac.OUTER
+  ok { inner := h, outer := h1 }
 
 /-- [dertos_core::sha256::finish]: loop body 0:
     Source: 'crates/dertos-core/src/sha256.rs', lines 249:4-251:5
@@ -1536,11 +1572,11 @@ def sha256.finish (hash : sha256.Hash) : Result (Array Std.U8 32#usize) := do
   let bytes := Array.repeat 32#usize 0#u8
   sha256.finish_loop2 padded1 bytes 0#usize
 
-/-- [dertos_core::hmac::hmac]: loop body 0:
-    Source: 'crates/dertos-core/src/hmac.rs', lines 41:4-44:5
+/-- [dertos_core::hmac::mac]: loop body 0:
+    Source: 'crates/dertos-core/src/hmac.rs', lines 64:4-67:5
     Visibility: public -/
 @[rust_loop_body]
-def hmac.hmac_loop0.body
+def hmac.mac_loop0.body
   (message : Slice Std.U8) (inner : sha256.Hash) (i : Std.Usize) :
   Result (ControlFlow (sha256.Hash × Std.Usize) sha256.Hash)
   := do
@@ -1553,23 +1589,23 @@ def hmac.hmac_loop0.body
     ok (cont (inner1, i3))
   else ok (done inner)
 
-/-- [dertos_core::hmac::hmac]: loop 0:
-    Source: 'crates/dertos-core/src/hmac.rs', lines 41:4-44:5
+/-- [dertos_core::hmac::mac]: loop 0:
+    Source: 'crates/dertos-core/src/hmac.rs', lines 64:4-67:5
     Visibility: public -/
 @[rust_loop]
-def hmac.hmac_loop0
+def hmac.mac_loop0
   (message : Slice Std.U8) (inner : sha256.Hash) (i : Std.Usize) :
   Result sha256.Hash
   := do
   loop
-    (fun (inner1, i1) => hmac.hmac_loop0.body message inner1 i1)
+    (fun (inner1, i1) => hmac.mac_loop0.body message inner1 i1)
     (inner, i)
 
-/-- [dertos_core::hmac::hmac]: loop body 1:
-    Source: 'crates/dertos-core/src/hmac.rs', lines 48:4-51:5
+/-- [dertos_core::hmac::mac]: loop body 1:
+    Source: 'crates/dertos-core/src/hmac.rs', lines 71:4-74:5
     Visibility: public -/
 @[rust_loop_body]
-def hmac.hmac_loop1.body
+def hmac.mac_loop1.body
   (inner : Array Std.U8 32#usize) (outer : sha256.Hash) (i : Std.Usize) :
   Result (ControlFlow (sha256.Hash × Std.Usize) sha256.Hash)
   := do
@@ -1581,31 +1617,39 @@ def hmac.hmac_loop1.body
     ok (cont (outer1, i2))
   else ok (done outer)
 
-/-- [dertos_core::hmac::hmac]: loop 1:
-    Source: 'crates/dertos-core/src/hmac.rs', lines 48:4-51:5
+/-- [dertos_core::hmac::mac]: loop 1:
+    Source: 'crates/dertos-core/src/hmac.rs', lines 71:4-74:5
     Visibility: public -/
 @[rust_loop]
-def hmac.hmac_loop1
+def hmac.mac_loop1
   (inner : Array Std.U8 32#usize) (outer : sha256.Hash) (i : Std.Usize) :
   Result sha256.Hash
   := do
   loop
-    (fun (outer1, i1) => hmac.hmac_loop1.body inner outer1 i1)
+    (fun (outer1, i1) => hmac.mac_loop1.body inner outer1 i1)
     (outer, i)
 
+/-- [dertos_core::hmac::mac]:
+    Source: 'crates/dertos-core/src/hmac.rs', lines 61:0-76:1
+    Visibility: public -/
+def hmac.mac
+  (keyed : hmac.Keyed) (message : Slice Std.U8) :
+  Result (Array Std.U8 32#usize)
+  := do
+  let inner ← hmac.mac_loop0 message keyed.inner 0#usize
+  let inner1 ← sha256.finish inner
+  let outer ← hmac.mac_loop1 inner1 keyed.outer 0#usize
+  sha256.finish outer
+
 /-- [dertos_core::hmac::hmac]:
-    Source: 'crates/dertos-core/src/hmac.rs', lines 38:0-53:1
+    Source: 'crates/dertos-core/src/hmac.rs', lines 84:0-86:1
     Visibility: public -/
 def hmac.hmac
   (key : Array Std.U8 32#usize) (message : Slice Std.U8) :
   Result (Array Std.U8 32#usize)
   := do
-  let inner ← hmac.keyed key hmac.INNER
-  let inner1 ← hmac.hmac_loop0 message inner 0#usize
-  let inner2 ← sha256.finish inner1
-  let outer ← hmac.keyed key hmac.OUTER
-  let outer1 ← hmac.hmac_loop1 inner2 outer 0#usize
-  sha256.finish outer1
+  let k ← hmac.keyed key
+  hmac.mac k message
 
 /-- [dertos_core::idle::bound]: loop body 0:
     Source: 'crates/dertos-core/src/idle.rs', lines 19:4-27:5 -/

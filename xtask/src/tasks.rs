@@ -58,6 +58,10 @@ const EXCEPTIONS: &[(&str, &str)] = &[
         "the line of the supply monitor, which a task that has it raises",
     ),
     (
+        "boards/qemu/keys/src/lib.rs",
+        "the page of the device's key, which the task that has it reads",
+    ),
+    (
         "boards/qemu/ram/src/lib.rs",
         "the registers of the RAM's error correction and a word of the task's own, into which it plants wrong bits",
     ),

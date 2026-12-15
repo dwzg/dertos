@@ -617,6 +617,20 @@ key is that key with zeros at its end, as RFC 2104 has it."""
 verification = ["proof", "test"]
 
 [[requirement]]
+id = "REQ-KEY-001"
+title = "A device's key is read by one task, which answers others with tags"
+text = """
+On every board a device keeps a key of 32 bytes in a page of flash that no \
+system's flash covers, given as the device `key` to at most one task of a \
+system; every other task that reads it is stopped. The task that has the \
+key answers a message of four words with its tag: the first 16 bytes of \
+HMAC-SHA-256 with the key (REQ-MAC-001) of the number of the task that \
+sent it and the four words, each in four bytes with the least significant \
+first. A task gets the tag of what it says itself, and none of what \
+another task says. `cargo xtask` puts a key that is no secret there."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-LMS-001"
 title = "A signature is accepted exactly if it is valid as RFC 8554 defines"
 text = """

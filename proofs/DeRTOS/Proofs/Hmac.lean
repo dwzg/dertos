@@ -51,17 +51,17 @@ theorem padded_getElem (key : Array U8 32#usize) (pad : BitVec 8) (i : Nat)
     rw [List.getElem_append_right (by omega)]
     simp
 
-/-- The first loop of `keyed`. Invariant: the hash has taken the first `i`
+/-- The first loop of `block`. Invariant: the hash has taken the first `i`
 bytes of the block, those of the key. -/
-theorem keyed_loop0_spec (key : Array U8 32#usize) (pad : U8) (hash : sha256.Hash) (i : Usize)
+theorem block_loop0_spec (key : Array U8 32#usize) (pad : U8) (hash : sha256.Hash) (i : Usize)
     (h : i.val ≤ 32 ∧ Hashes hash ((padded (bs key) pad.bv).take i.val)) :
-    hmac.keyed_loop0 key pad hash i
+    hmac.block_loop0 key pad hash i
       ⦃ r => r.2.val = 32 ∧ Hashes r.1 ((padded (bs key) pad.bv).take 32) ⦄ := by
-  unfold hmac.keyed_loop0
+  unfold hmac.block_loop0
   apply loop.spec_decr_nat (fun p => 32 - p.2.val)
     (fun p => p.2.val ≤ 32 ∧ Hashes p.1 ((padded (bs key) pad.bv).take p.2.val)) _ _ _ ?_ h
   rintro ⟨hash, i⟩ ⟨hle, h⟩
-  simp only [hmac.keyed_loop0.body]
+  simp only [hmac.block_loop0.body]
   simp only at hle h
   have hlen := length_padded key pad.bv
   split
@@ -84,17 +84,17 @@ theorem keyed_loop0_spec (key : Array U8 32#usize) (pad : U8) (hash : sha256.Has
     rw [← hb]
     exact hhash1
 
-/-- The second loop of `keyed`. Invariant: the hash has taken the first `i`
+/-- The second loop of `block`. Invariant: the hash has taken the first `i`
 bytes of the block. -/
-theorem keyed_loop1_spec (key : Array U8 32#usize) (pad : U8) (hash : sha256.Hash) (i : Usize)
+theorem block_loop1_spec (key : Array U8 32#usize) (pad : U8) (hash : sha256.Hash) (i : Usize)
     (h : 32 ≤ i.val ∧ i.val ≤ 64 ∧ Hashes hash ((padded (bs key) pad.bv).take i.val)) :
-    hmac.keyed_loop1 pad hash i ⦃ r => Hashes r (padded (bs key) pad.bv) ⦄ := by
-  unfold hmac.keyed_loop1
+    hmac.block_loop1 pad hash i ⦃ r => Hashes r (padded (bs key) pad.bv) ⦄ := by
+  unfold hmac.block_loop1
   apply loop.spec_decr_nat (fun p => 64 - p.2.val)
     (fun p => 32 ≤ p.2.val ∧ p.2.val ≤ 64 ∧ Hashes p.1 ((padded (bs key) pad.bv).take p.2.val))
     _ _ _ ?_ h
   rintro ⟨hash, i⟩ ⟨hge, hle, h⟩
-  simp only [hmac.keyed_loop1.body]
+  simp only [hmac.block_loop1.body]
   simp only at hge hle h
   have hlen := length_padded key pad.bv
   split
@@ -112,26 +112,45 @@ theorem keyed_loop1_spec (key : Array U8 32#usize) (pad : U8) (hash : sha256.Has
     rw [hi1, htake]
     exact hhash1
 
-/-- `keyed` never fails and gives the hash, not yet finished, of the block
+/-- `block` never fails and gives the hash, not yet finished, of the block
 of the key. -/
-theorem keyed_spec (key : Array U8 32#usize) (pad : U8) :
-    hmac.keyed key pad ⦃ r => Hashes r (padded (bs key) pad.bv) ⦄ := by
-  unfold hmac.keyed
-  step with keyed_loop0_spec key pad sha256.NONE 0#usize ⟨by simp, by simpa using none_spec⟩
+theorem block_spec (key : Array U8 32#usize) (pad : U8) :
+    hmac.block key pad ⦃ r => Hashes r (padded (bs key) pad.bv) ⦄ := by
+  unfold hmac.block
+  step with block_loop0_spec key pad sha256.NONE 0#usize ⟨by simp, by simpa using none_spec⟩
     as ⟨hash, i, hi, hhash⟩
-  exact keyed_loop1_spec key pad hash i ⟨by omega, by omega, by rw [hi]; exact hhash⟩
+  exact block_loop1_spec key pad hash i ⟨by omega, by omega, by rw [hi]; exact hhash⟩
 
-/-- The first loop of `hmac`. Invariant: the hash has taken what it had and
+/-- What a key made ready for HMAC has to do with the key: its two hashes
+have taken the key's block joined with the inner and with the outer pad. -/
+def Ready (keyed : hmac.Keyed) (key : List (BitVec 8)) : Prop :=
+  Hashes keyed.inner (padded key 0x36#8) ∧ Hashes keyed.outer (padded key 0x5c#8)
+
+-- PROVES: REQ-KRN-001
+-- PROVES: REQ-MAC-001
+/-- `keyed` never fails and makes the key ready. The fields of a key made
+ready are private, and the core has no unsafe code: `keyed` is the only way
+to one. -/
+@[step]
+theorem keyed_spec (key : Array U8 32#usize) :
+    hmac.keyed key ⦃ r => Ready r (bs key) ⦄ := by
+  unfold hmac.keyed
+  step with block_spec key hmac.INNER as ⟨inner, hinner⟩
+  step with block_spec key hmac.OUTER as ⟨outer, houter⟩
+  simp only [hmac.INNER, hmac.OUTER] at hinner houter
+  exact ⟨hinner, houter⟩
+
+/-- The first loop of `mac`. Invariant: the hash has taken what it had and
 the first `i` bytes of the message. -/
-theorem hmac_loop0_spec (message : Slice U8) (before : List (BitVec 8)) (hash : sha256.Hash)
+theorem mac_loop0_spec (message : Slice U8) (before : List (BitVec 8)) (hash : sha256.Hash)
     (i : Usize) (h : i.val ≤ message.length ∧ Hashes hash (before ++ (input message).take i.val)) :
-    hmac.hmac_loop0 message hash i ⦃ r => Hashes r (before ++ input message) ⦄ := by
-  unfold hmac.hmac_loop0
+    hmac.mac_loop0 message hash i ⦃ r => Hashes r (before ++ input message) ⦄ := by
+  unfold hmac.mac_loop0
   apply loop.spec_decr_nat (fun p => message.length - p.2.val)
     (fun p => p.2.val ≤ message.length ∧ Hashes p.1 (before ++ (input message).take p.2.val))
     _ _ _ ?_ h
   rintro ⟨hash, i⟩ ⟨hle, h⟩
-  simp only [hmac.hmac_loop0.body]
+  simp only [hmac.mac_loop0.body]
   simp only at hle h
   split
   case isFalse =>
@@ -148,17 +167,17 @@ theorem hmac_loop0_spec (message : Slice U8) (before : List (BitVec 8)) (hash : 
     rw [hi1, List.take_succ_eq_append_getElem hlen, ← List.append_assoc]
     simpa [input, hbyte] using hhash1
 
-/-- The second loop of `hmac`. Invariant: the hash has taken what it had and
+/-- The second loop of `mac`. Invariant: the hash has taken what it had and
 the first `i` bytes of the inner hash. -/
-theorem hmac_loop1_spec (inner : Array U8 32#usize) (before : List (BitVec 8))
+theorem mac_loop1_spec (inner : Array U8 32#usize) (before : List (BitVec 8))
     (hash : sha256.Hash) (i : Usize)
     (h : i.val ≤ 32 ∧ Hashes hash (before ++ (bs inner).take i.val)) :
-    hmac.hmac_loop1 inner hash i ⦃ r => Hashes r (before ++ bs inner) ⦄ := by
-  unfold hmac.hmac_loop1
+    hmac.mac_loop1 inner hash i ⦃ r => Hashes r (before ++ bs inner) ⦄ := by
+  unfold hmac.mac_loop1
   apply loop.spec_decr_nat (fun p => 32 - p.2.val)
     (fun p => p.2.val ≤ 32 ∧ Hashes p.1 (before ++ (bs inner).take p.2.val)) _ _ _ ?_ h
   rintro ⟨hash, i⟩ ⟨hle, h⟩
-  simp only [hmac.hmac_loop1.body]
+  simp only [hmac.mac_loop1.body]
   simp only at hle h
   have hk : (bs inner).length = 32 := by simp [bs]
   split
@@ -176,22 +195,30 @@ theorem hmac_loop1_spec (inner : Array U8 32#usize) (before : List (BitVec 8))
 
 -- PROVES: REQ-KRN-001
 -- PROVES: REQ-MAC-001
+/-- `mac` never fails and returns HMAC-SHA-256 of the message with the key
+that was made ready. -/
+@[step]
+theorem mac_spec (keyed : hmac.Keyed) (key : List (BitVec 8)) (message : Slice U8)
+    (h : Ready keyed key) :
+    hmac.mac keyed message ⦃ r => bs r = Spec.Hmac.hmac key (input message) ⦄ := by
+  unfold hmac.mac
+  step with mac_loop0_spec message _ keyed.inner 0#usize ⟨by simp, by simpa using h.1⟩
+    as ⟨inner1, hinner1⟩
+  step with finish_spec inner1 _ hinner1 as ⟨inner2, hinner2⟩
+  step with mac_loop1_spec inner2 _ keyed.outer 0#usize ⟨by simp, by simpa using h.2⟩
+    as ⟨outer1, houter1⟩
+  rw [hinner2] at houter1
+  exact finish_spec outer1 _ houter1
+
+-- PROVES: REQ-KRN-001
+-- PROVES: REQ-MAC-001
 /-- `hmac` never fails and returns HMAC-SHA-256 of the message with the
 key. -/
 @[step]
 theorem hmac_spec (key : Array U8 32#usize) (message : Slice U8) :
     hmac.hmac key message ⦃ r => bs r = Spec.Hmac.hmac (bs key) (input message) ⦄ := by
   unfold hmac.hmac
-  step with keyed_spec key hmac.INNER as ⟨inner, hinner⟩
-  step with hmac_loop0_spec message _ inner 0#usize ⟨by simp, by simpa using hinner⟩
-    as ⟨inner1, hinner1⟩
-  step with finish_spec inner1 _ hinner1 as ⟨inner2, hinner2⟩
-  step with keyed_spec key hmac.OUTER as ⟨outer, houter⟩
-  step with hmac_loop1_spec inner2 _ outer 0#usize ⟨by simp, by simpa using houter⟩
-    as ⟨outer1, houter1⟩
-  rw [hinner2] at houter1
-  have h := finish_spec outer1 _ houter1
-  simp only [hmac.INNER, hmac.OUTER] at h
-  exact h
+  step with keyed_spec key as ⟨ready, hready⟩
+  exact mac_spec ready _ message hready
 
 end DeRTOS.Proofs.Hmac

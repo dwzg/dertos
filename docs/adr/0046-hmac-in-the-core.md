@@ -1,10 +1,10 @@
 # ADR 0046: HMAC-SHA-256 is part of the proven core
 
-Date: 2026-12-15. Status: accepted and built. Nothing on a device uses it yet.
+Date: 2026-12-15. Status: accepted and built. The task that keeps a device's key uses it (ADR 0047).
 
 ## TL;DR
 
-Phase 7 begins with what a secret key is used for: HMAC-SHA-256, which proves that a message comes from whoever holds the key and has not been changed. It is in the proven core, 50 lines on top of the proven SHA-256 (ADR 0027), for a key of 32 bytes. Lean proves that it never fails and computes exactly what RFC 2104 defines, and checks that statement against a test case of RFC 4231. A second statement in the reference model is compared with the compiled code on every board. Next come a task that keeps the key and lends nobody else its bytes, and Modbus RTU as the first industrial protocol, whose readings carry such a tag.
+Phase 7 begins with what a secret key is used for: HMAC-SHA-256, which proves that a message comes from whoever holds the key and has not been changed. It is in the proven core, 70 lines on top of the proven SHA-256 (ADR 0027), for a key of 32 bytes, which can be made ready once for many messages. Lean proves that it never fails and computes exactly what RFC 2104 defines, and checks that statement against a test case of RFC 4231. A second statement in the reference model is compared with the compiled code on every board. Next come a task that keeps the key and lends nobody else its bytes (ADR 0047), and Modbus RTU as the first industrial protocol, whose readings carry such a tag.
 
 ## ELI5
 
@@ -40,12 +40,17 @@ A seal on a letter that only the sender can press, because only the sender has t
    SHA-256. The block of the key is hashed by two loops, the key's bytes
    and then the pad's, so that the generated code has no branch inside a
    loop.
-4. **Proven** (REQ-MAC-001): `hmac_spec` in
-   `proofs/DeRTOS/Proofs/Hmac.lean` says that it never fails and gives the
+4. **A key can be made ready once**, as RFC 2104 suggests in its section
+   4: `keyed(key)` hashes the key's block with each pad, and `mac(ready,
+   message)` goes on from those two hashes, two blocks fewer for every
+   message. `hmac(key, message)` is `mac(&keyed(key), message)`. A key
+   made ready has private fields: `keyed` is the only way to one.
+5. **Proven** (REQ-MAC-001): `keyed_spec`, `mac_spec` and `hmac_spec` in
+   `proofs/DeRTOS/Proofs/Hmac.lean` say that they never fail and give the
    HMAC of `Spec/Hmac.lean` (eleven lines: the key filled up to a block,
    joined with each pad, two hashes). `hmac_jefe` checks that statement
    against the second case of RFC 4231, computed by Lean's kernel.
-5. **Compared on the boards**: the reference model states HMAC once more
+6. **Compared on the boards**: the reference model states HMAC once more
    from RFC 2104, with its own SHA-256 over whole messages, and `selftest`
    compares the two on 193 messages and keys.
 
@@ -53,16 +58,16 @@ A seal on a letter that only the sender can press, because only the sender has t
 
 - Host tests: RFC 4231 cases 1 to 5 (case 5 cut to 128 bits), and that a
   key of 32 bytes is used whole.
-- Lean: nine theorems; the whole build has 2650, each resting on Lean's
+- Lean: eleven theorems; the whole build has them each resting on Lean's
   three axioms only.
 - `selftest` on three emulated boards and the device: 3 046 903 cases (193
   more).
+- The scenario `keys` uses it on every board (ADR 0047).
 
 ## Consequences
 
 - HMAC can be used by a task without unsafe code: the core is a library
   that forbids it.
-- Not done here: a task that keeps a key, the place on the device where a
-  key lies and that no other task can read, putting a key there, the
-  protocol. They are the next steps of Phase 7.
+- The task that keeps a key, and where it lies, are ADR 0047. The
+  protocol is the next step of Phase 7.
 - Keys longer than a block, and other hashes, are not provided.

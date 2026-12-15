@@ -271,7 +271,8 @@ const MIRI_TOOLCHAIN: &str = "nightly-2026-12-06";
 /// Crates with host tests and no unsafe code, so that Miri has nothing to
 /// find: the generator of the static tables of a system, which also lists
 /// and signs its images, what the first stage checks before it starts a
-/// system, and what a task makes of the bytes of the device's sensor. Their tests sign, which hashes more than an interpreter does
+/// system, what a task makes of the bytes of the device's sensor, and the
+/// tags of the task that keeps a key. Their tests sign, which hashes more than an interpreter does
 /// in an hour.
 const SAFE_TESTED: &[&str] = &[
     "-p",
@@ -280,6 +281,8 @@ const SAFE_TESTED: &[&str] = &[
     "dertos-boot",
     "-p",
     "dertos-qemu-sht45",
+    "-p",
+    "dertos-qemu-keys",
 ];
 
 /// Other crates with host tests that Miri does not run: the reference model
@@ -634,6 +637,9 @@ pub(crate) struct Loaded {
     /// files of bytes and where each is loaded: the image and the trailer
     /// of each program, and the list with its signature.
     pub received: Vec<(PathBuf, u32)>,
+    /// The file that is the device's key, and where it is loaded: the
+    /// page of the key, which no image covers (ADR 0047).
+    pub key: (PathBuf, u32),
 }
 
 /// The tool `name` of LLVM that comes with the compiler.
@@ -747,8 +753,9 @@ fn listed(board: &Board, scenario: &str, programs: &[PathBuf]) -> Result<Vec<u8>
 }
 
 /// Makes of what the build has linked for `scenario` what the emulator is
-/// given: every program with its trailer, and the list of their images
-/// with its signature, made with the key of the emulated boards. With
+/// given: every program with its trailer, the list of their images
+/// with its signature, made with the key of the emulated boards, and the
+/// key that the device keeps. With
 /// `tampering`, the system is then changed as an attacker would. The
 /// scenario of an update is given the system that it installs as well:
 /// its images where they are linked, which is the second place, and its
@@ -789,11 +796,14 @@ pub(crate) fn load(board: &Board, scenario: &str, tampering: Tampering) -> Resul
             received.push((next.list.0, laid_out.staged()));
         }
     }
+    let key = dir.join("key");
+    fs::write(&key, layout::TEST_KEY)?;
     Ok(Loaded {
         first: privileged(board, FIRST)?,
         programs,
         list: (file, laid_out.list(0).0),
         received,
+        key: (key, laid_out.key()),
     })
 }
 
@@ -825,7 +835,8 @@ pub(crate) fn emulator(board: &Board, system: &Loaded) -> Result<Command> {
         loaded.push("-device".to_owned());
         loaded.push(format!("loader,file={}", path_str(program)?));
     }
-    for (bytes, place) in [&system.list].into_iter().chain(&system.received) {
+    let raw = [&system.list].into_iter().chain(&system.received);
+    for (bytes, place) in raw.chain([&system.key]) {
         loaded.push("-device".to_owned());
         loaded.push(format!(
             "loader,file={},addr={place:#x},force-raw=on",

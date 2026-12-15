@@ -10,6 +10,8 @@ publish.workspace = true
 [dependencies]
 dertos-qemu-uart = { path = "../uart" }
 dertos-qemu-update = { path = "../update" }
+dertos-qemu-keys = { path = "../keys" }
+dertos-core = { path = "../../../crates/dertos-core" }
 dertos-qemu-counter = { path = "../counter", optional = true }
 dertos-qemu-supply = { path = "../supply", optional = true }
 dertos-qemu-ram = { path = "../ram", optional = true }
@@ -21,6 +23,8 @@ dertos-user = { path = "../../../crates/dertos-user" }
 
 [build-dependencies]
 dertos-config = { path = "../../../crates/dertos-config" }
+dertos-core = { path = "../../../crates/dertos-core" }
+dertos-qemu-keys = { path = "../keys" }
 
 [features]
 # The tasks of the scenarios of the device alone (`../layout.rs`): `cargo

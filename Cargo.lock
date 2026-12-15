@@ -135,6 +135,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "dertos-qemu-keys"
+version = "0.0.0"
+dependencies = [
+ "dertos-config",
+ "dertos-core",
+]
+
+[[package]]
 name = "dertos-qemu-ram"
 version = "0.0.0"
 dependencies = [
@@ -157,8 +165,10 @@ name = "dertos-qemu-tasks"
 version = "0.0.0"
 dependencies = [
  "dertos-config",
+ "dertos-core",
  "dertos-qemu-counter",
  "dertos-qemu-i2c",
+ "dertos-qemu-keys",
  "dertos-qemu-ram",
  "dertos-qemu-sht45",
  "dertos-qemu-supply",

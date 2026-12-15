@@ -50,7 +50,7 @@ about its output in place of a certificate.
 4. **The compiled core against a model, on every target.** The scenario
    `selftest` runs on each of the three emulated processors and compares
    the compiled core with `dertos-model`, which was written separately
-   and in another style: 3 046 710 cases, the same number on all three
+   and in another style: 3 046 903 cases, the same number on all three
    (REQ-PORT-001). Two back ends of the compiler, Arm and RISC-V, must
    give the same answers.
 5. **The same comparison on two more back ends.** The tests of the
@@ -65,7 +65,7 @@ about its output in place of a certificate.
 
 ## What exercises the compiled core on the targets
 
-The core has 31 public functions. In `selftest`, on each target:
+The core has 33 public functions. In `selftest`, on each target:
 
 | Functions | Compared with the model |
 |---|---|
@@ -77,7 +77,7 @@ The core has 31 public functions. In `selftest`, on each target:
 | `hmac::hmac` | 193 messages, every length up to three blocks, each with another key |
 | `lms::verify` | 30 signatures that the model makes, valid and changed |
 | `update::start` | 22 500 cases |
-| `kernel::apply`, `kernel::decide`, `sched::most_urgent`, `budget::charge`, `budget::overdrawn`, `timer::wake_time`, `timer::span`, `checksum::with`, `sha256::with`, `sha256::finish` | Not on their own: only as part of the functions above, which call them |
+| `kernel::apply`, `kernel::decide`, `sched::most_urgent`, `budget::charge`, `budget::overdrawn`, `timer::wake_time`, `timer::span`, `checksum::with`, `sha256::with`, `sha256::finish`, `hmac::keyed`, `hmac::mac` | Not on their own: only as part of the functions above, which call them |
 
 Besides, every scenario starts through the first stage and a kernel, so
 on every run the compiled `lms::verify` and `sha256` check a real

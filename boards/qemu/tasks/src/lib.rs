@@ -17,6 +17,17 @@ pub mod ipc {
     include!(concat!(env!("OUT_DIR"), "/ipc.rs"));
 }
 
+/// The tasks of the scenario `keys`, as its system numbers them, and the
+/// time in which each of them does one thing, in milliseconds: computing a
+/// tag takes a millisecond on the device and next to nothing in an
+/// emulator, so each computes, and then waits for the next slot to act.
+pub mod keys {
+    include!(concat!(env!("OUT_DIR"), "/keys.rs"));
+
+    /// The time from one step of the scenario to the next.
+    pub const SLOT: u64 = 10;
+}
+
 /// The tasks of the scenario `irq`, as its system numbers them, and the
 /// notification that the interrupt of the UART sets for the driver.
 pub mod irq {

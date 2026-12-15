@@ -114,6 +114,16 @@ impl Board {
         (begin.saturating_add(self.pages(HEAD - 1)), end)
     }
 
+    /// Where the device's key is: the device `key`.
+    pub fn key(&self) -> u32 {
+        let key = self
+            .machine
+            .devices
+            .iter()
+            .find(|device| device.name == "key");
+        key.map_or(0, |key| key.registers.base)
+    }
+
     /// Where the words are that a system leaves for the first stage: the
     /// device `words`.
     pub fn words(&self) -> u32 {
@@ -171,7 +181,11 @@ const BOARDS: &[Board] = &[
             flash: M33_FLASH,
             ram: memory(0x3800_0000, 2 * MIB),
             clock_hz: 20_000_000,
-            devices: &[uart(0x5020_0000, 0x1000, 33), words(M33_FLASH, PAGE)],
+            devices: &[
+                uart(0x5020_0000, 0x1000, 33),
+                words(M33_FLASH, PAGE),
+                key(M33_FLASH, PAGE),
+            ],
             sleeps: SLEEPS,
         },
         gate: Some((0x5008_00C4, 1 << 5)),
@@ -186,7 +200,11 @@ const BOARDS: &[Board] = &[
             flash: M4_FLASH,
             ram: memory(0x2000_0000, 4 * MIB),
             clock_hz: 25_000_000,
-            devices: &[uart(0x4000_4000, 0x1000, 1), words(M4_FLASH, PAGE)],
+            devices: &[
+                uart(0x4000_4000, 0x1000, 1),
+                words(M4_FLASH, PAGE),
+                key(M4_FLASH, PAGE),
+            ],
             sleeps: SLEEPS,
         },
         gate: None,
@@ -201,7 +219,11 @@ const BOARDS: &[Board] = &[
             flash: RV32_FLASH,
             ram: memory(0x8010_0000, MIB),
             clock_hz: 10_000_000,
-            devices: &[uart(0x1000_0000, 0x100, 10), words(RV32_FLASH, PAGE)],
+            devices: &[
+                uart(0x1000_0000, 0x100, 10),
+                words(RV32_FLASH, PAGE),
+                key(RV32_FLASH, PAGE),
+            ],
             sleeps: SLEEPS,
         },
         gate: None,
@@ -233,6 +255,7 @@ const BOARDS: &[Board] = &[
             clock_hz: 32_768,
             devices: &[
                 uart(0x4001_3800, 0x400, 61),
+                key(NUCLEO_FLASH, 8 * KIB),
                 Device {
                     name: "words",
                     registers: memory(0x4600_7D00, 32),
@@ -328,6 +351,29 @@ const fn words(flash: Memory, page: u32) -> Device {
     }
 }
 
+/// The page in which a device keeps its secret key, as a device for the
+/// task that keeps it (ADR 0047): the third page of the second half of
+/// `flash`, in the head of the second place, which no system's flash
+/// covers and which an update leaves as it is. It is the task's to read
+/// and write; the flash of a device refuses to be written that way, and
+/// on the emulated boards a task could only change its own key. It works
+/// in every sleep state.
+const fn key(flash: Memory, page: u32) -> Device {
+    let second = flash.base.saturating_add(flash.size / 2);
+    Device {
+        name: "key",
+        registers: memory(second.saturating_add(page.saturating_mul(2)), page),
+        line: None,
+        depth: SLEEPS.len(),
+    }
+}
+
+/// The key that `cargo xtask` puts where every board keeps its key, on the
+/// emulated boards and on the device on the desk. Like the key that signs
+/// their systems, it is no secret: a product puts a key of its own there,
+/// one for each device, and never one from this repository.
+pub const TEST_KEY: [u8; 32] = *b"DeRTOS test key; it is no secret";
+
 /// The scenario in which a system is updated, and the system that it is
 /// updated to. That one is built as a scenario, for the second place, and
 /// runs only as part of the first.
@@ -349,6 +395,7 @@ pub const SCENARIOS: &[&str] = &[
     "image",
     "check",
     "selftest",
+    "keys",
     UPDATE.0,
     UPDATE.1,
 ];
