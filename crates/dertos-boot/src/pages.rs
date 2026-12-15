@@ -413,6 +413,16 @@ mod tests {
         }
     }
 
+    // TESTS: REQ-BOOT-010
+    #[test]
+    fn a_start_after_the_greatest_number_has_none() {
+        let mut flash = Flash::new(6, ERASED);
+        for slot in places(0) {
+            flash.places[0][slot] = Place::Firm(record(value(1), u32::MAX));
+        }
+        assert_eq!(keep(&mut flash, value(2)), 0);
+    }
+
     // TESTS: REQ-BOOT-006
     #[test]
     fn a_record_that_the_flash_does_not_take_goes_elsewhere() {

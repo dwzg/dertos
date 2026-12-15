@@ -900,6 +900,7 @@ IMPLEMENTS = "boards/qemu/update/src/lib.rs: fn this_start"
 IMPLEMENTS = "crates/dertos-boot/src/pages.rs: fn keep"
 TESTS = "boards/qemu/tasks/src/bin/modbus-slave.rs: fn main"
 TESTS = "crates/dertos-boot/src/pages.rs: fn a_loss_of_power_leaves_the_old_words_or_the_new"
+TESTS = "crates/dertos-boot/src/pages.rs: fn a_start_after_the_greatest_number_has_none"
 TESTS = "crates/dertos-boot/src/pages.rs: fn a_start_whose_pair_the_flash_takes_nowhere_has_no_number"
 TESTS = "crates/dertos-boot/src/pages.rs: fn every_start_writes_a_pair_with_a_greater_number"
 
