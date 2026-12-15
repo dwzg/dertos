@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-DeRTOS is built in phases. Phases 0 to 3 are complete: the tools, boot and scheduling, isolation, and communication between tasks. Of phases 4, 5 and 6 (energy, safety mechanisms, security) everything is built that an emulator allows; what is left needs a real board, and the phase on one (a NUCLEO-U575ZI-Q) has begun. Phase 8 (assurance) has second versions of the safety manual and the assurance case, phase 9 (qualifying the tools ourselves) is in work with its research step paused, and phase 7 (the sensor stack) has its first example driver, on the board, HMAC in the proven core, a key that one task keeps, a slave of Modbus RTU whose answers carry a tag over the master's challenge, and a reference application. This document says for each phase what was built, where the decision is recorded, and what was left open. The short form is the roadmap in `README.md`.
+DeRTOS is built in phases. Phases 0 to 3 are complete: the tools, boot and scheduling, isolation, and communication between tasks. Of phases 4, 5 and 6 (energy, safety mechanisms, security) everything is built that an emulator allows; what is left needs a real board, and the phase on one (a NUCLEO-U575ZI-Q) has begun. Phase 8 (assurance) has second versions of the safety manual and the assurance case, phase 9 (qualifying the tools ourselves) is in work with its research step paused, and phase 7 (the sensor stack) has its first example driver, on the board, HMAC in the proven core, a key that one task keeps, a slave of Modbus RTU whose answers carry a tag over the master's challenge, and a reference application. Since 2026-12-15 the work is paused: every open item waits for material that is not here yet (see "Paused" at the end). This document says for each phase what was built, where the decision is recorded, and what was left open. The short form is the roadmap in `README.md`.
 
 ## ELI5
 
@@ -180,7 +180,7 @@ application.
   bytes, a model check from the wake-up to the alarm, a keeper of the key
   that no message stops, a register field that the chip shows wider than
   the vendor's header, and wording.
-- Open: the proof audit repeated before a release; a mapping to the
+- Open: the proof audit again before a release; a mapping to the
   clauses of IEC 61508-3 and IEC 62443-4-2; a review by someone
   independent of the project, which the project cannot do for itself.
 
@@ -483,3 +483,20 @@ its debug probe with probe-rs (ADR 0032).
   protection of the words that the first stage keeps and
   of secrets.
   The run on the device is done by hand.
+
+## Paused (2026-12-15)
+
+Everything that can be done with what is on the desk is done. Each open item
+waits for something from outside:
+
+| Open | Waits for |
+|---|---|
+| Driver interfaces (Phase 7) | a second driver, to show what two drivers share |
+| A bus shared by several sensors (Phase 7) | more sensors on the board |
+| The true random number generator | something in the system that needs random numbers |
+| Current in each sleep state (Phase 4) | an instrument for current |
+| A mapping to the clauses of IEC 61508-3 and IEC 62443-4-2 (Phase 8) | the texts of the standards |
+| A review by someone independent (Phase 8) | a reviewer outside the project |
+| Proving the machine code itself (Phase 9, step 3) | a new idea; paused on 2026-12-13 |
+| The Cortex-M4 and RISC-V ports on real hardware | boards for them |
+
