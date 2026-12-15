@@ -1,0 +1,12 @@
+# The task of the `ram` scenario (tasks/src/bin/ram-tester.rs), which runs
+# only on the device, and only on request, while the chip checks its memory
+# (ADR 0045). It has the registers of the error correction, and plants wrong
+# bits in its own memory.
+
+[[task]]
+name = "tester"
+priority = 0
+criticality = 0
+stack = 1024
+code = 4096
+devices = [{ device = "ram" }]

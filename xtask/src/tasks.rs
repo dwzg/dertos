@@ -58,6 +58,10 @@ const EXCEPTIONS: &[(&str, &str)] = &[
         "the line of the supply monitor, which a task that has it raises",
     ),
     (
+        "boards/qemu/ram/src/lib.rs",
+        "the registers of the RAM's error correction and a word of the task's own, into which it plants wrong bits",
+    ),
+    (
         "boards/qemu/tasks/src/bin/schedule-background.rs",
         "test: puts a known value into every register",
     ),

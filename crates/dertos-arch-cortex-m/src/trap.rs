@@ -148,6 +148,10 @@ pub fn decode(code: u32) -> Trap {
 //
 // The board must provide:
 //   __stack_top, __sbss, __ebss, __sdata, __edata, __sidata   (linker script)
+//   dertos_clear()                called first after a reset, before any RAM
+//                                 is used, which it may not use either: to
+//                                 make RAM that the chip checks ready. May be
+//                                 left out
 //   dertos_init()                 called once from reset, to set up the kernel
 //   dertos_nmi()                  called on an NMI, whatever ran: a kernel that
 //                                 was interrupted is not entered again. May be
@@ -189,6 +193,7 @@ dertos_reset:
     @ No interrupt is taken while the kernel starts: the trap handler would
     @ find a kernel that is not there yet.
     cpsid i
+    bl dertos_clear
     @ Zero .bss.
     ldr r0, =__sbss
     ldr r1, =__ebss
@@ -228,6 +233,13 @@ dertos_reset:
 dertos_idle:
     wfi
     b dertos_idle
+
+    @ What a program has that leaves the RAM as it is after a reset.
+    .global dertos_cleared
+    .type dertos_cleared, %function
+    .thumb_func
+dertos_cleared:
+    bx lr
 
     .section .text.dertos_trap_entry, "ax", %progbits
     .type dertos_svcall, %function

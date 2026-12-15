@@ -28,10 +28,11 @@
 //! Stop, so one run goes without it: the chip is started, left alone, and
 //! asked afterwards how long it slept (`alone`).
 //!
-//! Two runs are made only when they are asked for by name, because they
+//! Three runs are made only when they are asked for by name, because they
 //! change settings of the chip that outlive the loss of power, and put them
 //! back: `guarded` has the chip protect the first stage against writing
-//! (ADR 0040), `watched` has it start its watchdog at reset (ADR 0041).
+//! (ADR 0040), `watched` has it start its watchdog at reset (ADR 0041),
+//! `corrected` has it check the RAM that the system uses (ADR 0045).
 
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -103,6 +104,11 @@ const GUARDED: (&str, &str) = ("guarded", layout::UPDATE.0);
 /// nobody feeds it (ADR 0041).
 const WATCHED: (&str, &str, &str) = ("watched", "watchdog", "schedule");
 
+/// The run with the RAM that the system uses checked by the chip, the
+/// scenario in which wrong bits are planted in it, and one that runs as
+/// ever (ADR 0045).
+const CORRECTED: (&str, &str, &str) = ("corrected", layout::PLANTED, "schedule");
+
 /// How long the chip is left alone: that program waits for a second, is in
 /// Standby for half a one and sleeps for one, or the watchdog ends it
 /// after four.
@@ -122,8 +128,9 @@ pub fn check(scenario: Option<&str>) -> Result {
         .chain(DEVICE.laid_out().own)
         .chain([&CUT.0, &ALONE])
         .copied()
+        .filter(|run| *run != CORRECTED.1)
         .collect();
-    let on_request = [GUARDED.0, WATCHED.0];
+    let on_request = [GUARDED.0, WATCHED.0, CORRECTED.0];
     let chosen = match scenario {
         None => runs.clone(),
         Some(one) if runs.contains(&one) || on_request.contains(&one) => vec![one],
@@ -150,8 +157,10 @@ pub fn check(scenario: Option<&str>) -> Result {
             delivered()?;
             let ran = if name == GUARDED.0 {
                 guarded()
-            } else {
+            } else if name == WATCHED.0 {
                 watched()
+            } else {
+                corrected()
             };
             delivered()?;
             ran?;
@@ -461,10 +470,11 @@ const FLASH_STATUS: &str = "0x40022020";
 const FLASH_CONTROL: &str = "0x40022028";
 const FLASH_GUARDED: &str = "0x40022058";
 
-/// The other option bytes, and the bit of them that says that software
-/// starts the watchdog, and not the reset.
+/// The other option bytes, and two bits of them: software starts the
+/// watchdog, and not the reset; the third RAM block is not checked.
 const FLASH_CHOSEN: &str = "0x40022040";
 const WATCHDOG_BY_SOFTWARE: u32 = 1 << 16;
+const UNCHECKED: u32 = 1 << 23;
 
 /// The words that unlock the control register, and the option bytes.
 const FLASH_KEYS: [u32; 2] = [0x4567_0123, 0xCDEF_89AB];
@@ -546,7 +556,7 @@ const STARTS: usize = 20;
 const WAITS_FOR_DEBUGGER: &str = "0xE0044008";
 const WATCHDOG_WAITS: u32 = 1 << 12;
 
-/// Puts the two settings of the chip that the runs on request change back
+/// Puts the three settings of the chip that the runs on request change back
 /// to what it is delivered with, also while the watchdog resets it again
 /// and again.
 fn delivered() -> Result {
@@ -644,6 +654,22 @@ fn watched() -> Result {
     run_scenario(&DEVICE, fed, fed, Tampering::None)?;
     watch()?;
     run_scenario(&DEVICE, name, fed, Tampering::Watched)
+}
+
+/// Has the chip check the RAM that the system uses. Before, the scenario in
+/// which wrong bits are planted must find the one bit not corrected. Then a
+/// system runs as ever, and in that scenario one wrong bit is corrected
+/// and two in a word halt the system.
+// TESTS: REQ-RAM-001
+fn corrected() -> Result {
+    let (name, planted, ordinary) = CORRECTED;
+    if run_scenario(&DEVICE, planted, planted, Tampering::None).is_ok() {
+        let name = format!("{} {name}", DEVICE.name);
+        return Err(format!("{name}: wrong bits were corrected in RAM that is not checked").into());
+    }
+    option(FLASH_CHOSEN, read(FLASH_CHOSEN)? & !UNCHECKED)?;
+    run_scenario(&DEVICE, ordinary, ordinary, Tampering::None)?;
+    run_scenario(&DEVICE, planted, planted, Tampering::None)
 }
 
 /// Has the device sleep for a second in its deepest sleep without the

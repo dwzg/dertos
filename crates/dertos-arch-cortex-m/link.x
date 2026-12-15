@@ -14,6 +14,10 @@ __stack_top = ORIGIN(RAM) + LENGTH(RAM);
    one that goes on (ADR 0037). */
 PROVIDE(dertos_nmi = dertos_fault);
 
+/* Most programs leave the RAM as it is after a reset. The first stage of a
+   device whose chip checks its RAM clears it first (ADR 0045). */
+PROVIDE(dertos_clear = dertos_cleared);
+
 SECTIONS
 {
   .vector_table ORIGIN(FLASH) :

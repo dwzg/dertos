@@ -156,6 +156,49 @@ extern "C" fn dertos_init() {
     }
 }
 
+// The part of the device's RAM that the chip checks, once an option bit says
+// so, holds check bits that fit nothing after the power comes on, and a byte
+// that is written makes the chip read the whole word first. So before any RAM
+// is used, the first stage has the RAM controller clear the third RAM block,
+// with check bits that fit, and has two wrong bits in a word that is read
+// raise an NMI, until the next reset (RM0456, 6.3.2 and 6.3.5; ADR 0045). The
+// clock of the controller comes on first. Clearing takes a cycle of the
+// processor's reset clock for each word, 33 milliseconds; the control bit
+// that starts it stays set until it is done.
+// IMPLEMENTS: REQ-RAM-001
+#[cfg(nucleo)]
+mod clear {
+    core::arch::global_asm!(
+        r#"
+    .syntax unified
+    .section .text.dertos_clear, "ax", %progbits
+    .global dertos_clear
+    .type dertos_clear, %function
+    .thumb_func
+dertos_clear:
+    ldr r0, =0x46020C88         @ RCC_AHB1ENR
+    ldr r1, [r0]
+    orr r1, r1, #0x20000        @ RAMCFGEN
+    str r1, [r0]
+    ldr r1, [r0]                @ the clock is on once this is read back
+    ldr r0, =0x40026080         @ RAMCFG_M3CR
+    movs r1, #0xCA
+    str r1, [r0, #0x28]         @ RAMCFG_M3ERKEYR
+    movs r1, #0x53
+    str r1, [r0, #0x28]
+    ldr r1, [r0]
+    orr r1, r1, #0x100          @ SRAMER
+    str r1, [r0]
+1:  ldr r1, [r0]
+    tst r1, #0x100
+    bne 1b
+    movs r1, #0x8               @ ECCNMI
+    str r1, [r0, #0x04]         @ RAMCFG_M3IER
+    bx lr
+"#
+    );
+}
+
 /// The first stage takes no trap: any is a failure, and nothing is started.
 #[unsafe(no_mangle)]
 extern "C" fn dertos_trap(_code: u32, _context: *mut u32) -> u32 {

@@ -1015,6 +1015,12 @@ requirement = "db786166c0045c19"
 IMPLEMENTS = "boards/qemu/src/nucleo.rs: fn supply"
 TESTS = "boards/qemu/tasks/src/bin/supply-guard.rs: fn main"
 
+[REQ-RAM-001]
+requirement = "7f4c7832949979f5"
+IMPLEMENTS = "boards/qemu/src/bin/first.rs: mod clear"
+TESTS = "boards/qemu/tasks/src/bin/ram-tester.rs: fn main"
+TESTS = "xtask/src/device.rs: fn corrected"
+
 [REQ-SNS-001]
 requirement = "5a96114dc76fbf02"
 IMPLEMENTS = "boards/qemu/i2c/src/lib.rs: fn read"

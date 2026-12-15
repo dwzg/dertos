@@ -24,7 +24,8 @@ report says that it was the building.
 
 - The flash of the STM32U575 keeps a code for every 16 bytes, corrects one
   wrong bit and reports two by an NMI (ADR 0037). Other chips report a
-  failed clock or a memory error the same way.
+  failed clock or a memory error the same way, and so does the device's
+  RAM once the chip checks it (ADR 0045).
 - On Cortex-M the NMI entry was the fault entry. Tried on the device on
   2026-12-14, with a place that the flash cannot read:
   - A task read it: the task was stopped as faulted. The run ended as if

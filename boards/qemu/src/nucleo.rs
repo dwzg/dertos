@@ -68,6 +68,7 @@ const RCC_CR: usize = RCC;
 const RCC_CFGR1: usize = RCC + 0x1C;
 const RCC_PLL1CFGR: usize = RCC + 0x28;
 const RCC_PLL1DIVR: usize = RCC + 0x34;
+const RCC_AHB1ENR: usize = RCC + 0x88;
 const RCC_AHB2ENR1: usize = RCC + 0x8C;
 const RCC_AHB3ENR: usize = RCC + 0x94;
 const RCC_APB1ENR1: usize = RCC + 0x9C;
@@ -90,6 +91,10 @@ const EXTI_RTSR1: usize = 0x4602_2000;
 const EXTI_IMR1: usize = 0x4602_2080;
 const SUPPLY_LINE: u32 = 1 << 16;
 const FLASH_ACR: usize = 0x4002_2000;
+/// The error correction of the RAM that the system uses, and the bit that
+/// says that it is on (ADR 0045).
+const RAMCFG_M3CR: usize = 0x4002_6080;
+const ECCE: u32 = 1;
 /// The option bytes as they are loaded, and the bit that says that
 /// software starts the watchdog, and not the reset.
 const FLASH_OPTR: usize = 0x4002_2040;
@@ -296,14 +301,17 @@ fn change(address: usize, mask: u32, value: u32) {
     write(address, old & !mask | value);
 }
 
-/// What this module sets once for as long as the system runs, each with the
-/// bits that nothing else changes: not the chip, not the kernel, not a task
-/// that has a device (ADR 0044). The clock and the voltage of the processor
-/// are set again after Stop, before they are looked at.
+/// What this module, or the first stage before it, sets once for as long as
+/// the system runs, each with the bits that nothing else changes: not the
+/// chip, not the kernel, not a task that has a device (ADR 0044). The clock
+/// and the voltage of the processor are set again after Stop, before they
+/// are looked at. A task that has the device `ram` pauses the error
+/// correction only between two kernel entries (ADR 0045).
 pub const SETTINGS: &[(usize, u32)] = &[
     (RCC_CFGR1, u32::MAX),
     (RCC_PLL1CFGR, u32::MAX),
     (RCC_PLL1DIVR, u32::MAX),
+    (RCC_AHB1ENR, u32::MAX),
     (RCC_AHB2ENR1, u32::MAX),
     (RCC_AHB3ENR, u32::MAX),
     (RCC_APB1ENR1, u32::MAX),
@@ -324,6 +332,7 @@ pub const SETTINGS: &[(usize, u32)] = &[
     (GPIOB_PUPDR, u32::MAX),
     (GPIOB_AFRH, u32::MAX),
     (RTC_PRER, u32::MAX),
+    (RAMCFG_M3CR, ECCE),
 ];
 
 /// Gives the first I2C bus its clock, its pins and its rate, and turns it

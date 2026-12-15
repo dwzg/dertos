@@ -422,7 +422,13 @@ its debug probe with probe-rs (ADR 0032).
 - Done (ADR 0044, 2026-12-15): on Cortex-M every kernel entry compares the
   settings that never change with what they were at the start: priorities,
   clocks, the supply monitor, pins.
-- Open: measured currents, tests of the memory,
+- Done (ADR 0045, 2026-12-15): all memory of a system on the device is in
+  RAM that the chip checks once an option bit says so. The first stage
+  clears it at every start; one wrong bit in a word is corrected, two halt
+  the system. `cargo xtask board corrected` sets the bit, plants wrong bits
+  and puts the bit back. A product sets it; here it stays off. Kernel
+  entries take some 12 % longer with it.
+- Open: measured currents,
   protection of the words that the first stage keeps and
   of secrets.
   The run on the device is done by hand.

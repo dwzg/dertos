@@ -1002,6 +1002,18 @@ it when the board turns the comparison on, the interrupt of the device \
 verification = ["test"]
 
 [[requirement]]
+id = "REQ-RAM-001"
+title = "On the device, a system's memory is in RAM that the chip can check"
+text = """
+On the NUCLEO-U575ZI-Q the first stage, the kernel and the tasks have their \
+memory in the part of the third RAM block that the chip checks when its \
+option bit `SRAM3_ECC` is on. Before any RAM is used, the first stage has \
+the RAM controller clear that block, and has the chip raise an NMI when it \
+reads a word with two wrong bits (REQ-FLT-003). With the option bit on, a \
+word with one wrong bit is read with that bit corrected."""
+verification = ["test"]
+
+[[requirement]]
 id = "REQ-SNS-001"
 title = "On the device, a task reads the sensor and keeps only answers that can be right"
 text = """

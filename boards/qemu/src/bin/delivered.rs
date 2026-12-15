@@ -1,13 +1,14 @@
-//! Puts two settings of the chip back to what it is delivered with: the
-//! protection of the first stage against writing (ADR 0040), and the start
-//! of the watchdog by software and not by the reset (ADR 0041).
+//! Puts three settings of the chip back to what it is delivered with: the
+//! protection of the first stage against writing (ADR 0040), the start of
+//! the watchdog by software and not by the reset (ADR 0041), and the error
+//! correction of the RAM that the system uses, off (ADR 0045).
 //!
 //! A chip that starts its watchdog at reset resets itself every half
 //! second unless something feeds it, also while a debugger works on it.
 //! So this is a program and not a sequence of accesses by the debug probe:
 //! it gives itself time first and does the rest in one go. The probe loads
 //! it into the RAM of the device. It ends well if there is nothing to put
-//! back. Otherwise it puts both back, which resets the chip, and whoever
+//! back. Otherwise it puts all back, which resets the chip, and whoever
 //! has started it starts it again to hear that it is done.
 
 #![no_std]
@@ -46,8 +47,11 @@ const WRITE: u32 = 1 << 17;
 const LOAD: u32 = 1 << 27;
 const LOCKED: u32 = 1 << 31;
 
-/// The watchdog is started by software.
+/// The watchdog is started by software; the third RAM block is not
+/// checked.
 const BY_SOFTWARE: u32 = 1 << 16;
+const UNCHECKED: u32 = 1 << 23;
+const DELIVERED: u32 = BY_SOFTWARE | UNCHECKED;
 
 /// No page is protected. The topmost bit stays one: written as zero it
 /// would make the protection one that cannot be taken back.
@@ -67,7 +71,7 @@ fn write(address: usize, value: u32) {
 extern "C" fn dertos_init() {
     watchdog::start(TIME, 0);
     let options = read(OPTIONS);
-    if options & BY_SOFTWARE != 0 && read(GUARDED) == NO_PAGE {
+    if options & DELIVERED == DELIVERED && read(GUARDED) == NO_PAGE {
         exit(true);
     }
     while read(STATUS) & BUSY != 0 {}
@@ -79,7 +83,7 @@ extern "C" fn dertos_init() {
     write(OPTION_KEY, 0x0819_2A3B);
     write(OPTION_KEY, 0x4C5D_6E7F);
     // Every other option stays as it is read.
-    write(OPTIONS, options | BY_SOFTWARE);
+    write(OPTIONS, options | DELIVERED);
     write(GUARDED, NO_PAGE);
     write(CONTROL, WRITE);
     while read(STATUS) & BUSY != 0 {}

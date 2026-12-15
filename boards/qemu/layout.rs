@@ -207,8 +207,10 @@ const BOARDS: &[Board] = &[
         gate: None,
         own: &[],
     },
-    // NUCLEO-U575ZI-Q (STM32U575, Cortex-M33): the first of its static RAM
-    // blocks. The kernel image gives the processor 160 MHz; the kernel's
+    // NUCLEO-U575ZI-Q (STM32U575, Cortex-M33): the part of its third static
+    // RAM block that the chip can check and correct, once an option bit
+    // says so (ADR 0045); the first stage clears it at every start. The
+    // kernel image gives the processor 160 MHz; the kernel's
     // clock is the real-time clock, which counts the board's crystal of
     // 32 768 Hz and runs on in Stop. Its two sleep states, with the waking
     // times of the emulated boards, which the chip beats, are the Sleep
@@ -227,7 +229,7 @@ const BOARDS: &[Board] = &[
         page: 8 * KIB,
         machine: Machine {
             flash: NUCLEO_FLASH,
-            ram: memory(0x2000_0000, 192 * KIB),
+            ram: memory(0x2004_0000, 256 * KIB),
             clock_hz: 32_768,
             devices: &[
                 uart(0x4001_3800, 0x400, 61),
@@ -268,6 +270,15 @@ const BOARDS: &[Board] = &[
                     name: "supply",
                     registers: memory(0x4602_2000, 32),
                     line: Some(1),
+                    depth: SLEEPS.len(),
+                },
+                // The registers with which the error correction of that RAM
+                // is paused, so that a fault can be planted to try it (ADR
+                // 0045).
+                Device {
+                    name: "ram",
+                    registers: memory(0x4002_6080, 0x40),
+                    line: None,
                     depth: SLEEPS.len(),
                 },
                 // One of the basic timers (TIM6), which the board only
@@ -347,8 +358,16 @@ pub const SCENARIOS: &[&str] = &[
 /// feeds it compares its oscillator with the kernel's clock, until they do
 /// not agree (ADR 0039); in one a task reads the sensor on its I2C bus (ADR
 /// 0035); in one the interrupt of a timer finds its task waiting (ADR
-/// 0032); in one the supply is said to fall (ADR 0042).
-const NUCLEO: &[&str] = &[BITTEN[0], BITTEN[1], "clocks", "sensor", "timer", "supply"];
+/// 0032); in one the supply is said to fall (ADR 0042); in one a task
+/// plants wrong bits in its memory, which runs only where the chip checks
+/// it, and so only on request (ADR 0045).
+const NUCLEO: &[&str] = &[
+    BITTEN[0], BITTEN[1], "clocks", "sensor", "timer", "supply", PLANTED,
+];
+
+/// The scenario in which wrong bits are planted in memory that the chip
+/// checks, and two in one word halt the system (ADR 0045).
+pub const PLANTED: &str = "ram";
 
 /// The scenarios that end when the watchdog resets the chip.
 pub const BITTEN: &[&str] = &["watchdog", "window"];

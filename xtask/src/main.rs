@@ -900,7 +900,9 @@ fn run_scenario(board: &Board, name: &str, scenario: &str, tampering: Tampering)
         tampering,
         Tampering::None | Tampering::Cut | Tampering::Guarded | Tampering::Watched
     );
-    let must_fail = scenario == SPOILED.0 || refused || bites;
+    // In one scenario of the device, two wrong bits in RAM halt it.
+    let planted = on_device && scenario == layout::PLANTED;
+    let must_fail = scenario == SPOILED.0 || refused || bites || planted;
     let name = format!("{} {name}", board.name);
     let system = load(board, scenario, tampering)?;
     let output = root().join(format!("target/qemu/{}.txt", name.replace(' ', "-")));
